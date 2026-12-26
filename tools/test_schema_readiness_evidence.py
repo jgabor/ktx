@@ -116,6 +116,39 @@ class MeasureTest(unittest.TestCase):
 
         self.assertEqual(result["stdout"], "done")
 
+    def test_lock_holds_survive_split_calls_and_thread_changes(self):
+        trace = "\n".join(
+            [
+                "[pid   11] 100.000 flock(6</db>, LOCK_EX|LOCK_NB <unfinished ...>",
+                "[pid   12] 100.001 flock(7</other>, LOCK_SH) = 0",
+                "[pid   11] 100.002 <... flock resumed>) = 0",
+                "[pid   13] 100.004 flock(9</db>, LOCK_EX|LOCK_NB) = -1 EAGAIN (Resource temporarily unavailable)",
+                "[pid   12] 100.010 flock(6</db>, LOCK_UN <unfinished ...>",
+                "[pid   13] 100.011 flock(8</third>, LOCK_UN) = 0",
+                "[pid   12] 100.012 <... flock resumed>) = 0",
+                "[pid   13] 100.300 flock(9</db>, LOCK_EX|LOCK_NB) = 0",
+                "[pid   13] 100.305 flock(9</db>, LOCK_UN) = 0",
+            ]
+        )
+        starts, intervals, observations, _ = (
+            schema_readiness_evidence.exclusive_lock_observations(trace, "flock")
+        )
+        self.assertEqual(starts, [100.002, 100.300])
+        self.assertEqual([round(value / 1e6) for value in intervals], [10, 5])
+        self.assertEqual([item["started_epoch"] for item in observations], starts)
+
+    def test_lock_without_a_visible_release_is_not_dropped(self):
+        trace = "\n".join(
+            [
+                "100.000 flock(6</db>, LOCK_EX) = 0",
+                "100.020 flock(7</other>, LOCK_SH) = 0",
+            ]
+        )
+        _, intervals, _, _ = schema_readiness_evidence.exclusive_lock_observations(
+            trace, "flock"
+        )
+        self.assertEqual([round(value / 1e6) for value in intervals], [20])
+
     def test_consumed_fixture_must_match_recomputed_manifest_record(self):
         actual = {
             "bytes": 3205681152,
@@ -204,7 +237,7 @@ class MeasureTest(unittest.TestCase):
             output = Path(root) / "report.json"
             schema_readiness_evidence.publish_release_report(report, output)
             retained = json.loads(output.read_text())
-        samples = retained["raw_samples"]["schema15_to_16_production"]
+        samples = retained["raw_samples"]["schema15_to_17_production"]
         self.assertEqual(len(samples), schema_readiness_evidence.SAMPLES + 1)
         self.assertTrue(
             all("exclusive_lock_intervals_ns" in sample for sample in samples)
@@ -238,15 +271,22 @@ class MeasureTest(unittest.TestCase):
     def test_combined_sample_requires_query_hook_telemetry_and_exact_evidence(self):
         report = self.release_report()
         schema_readiness_evidence.validate_release_report(report)
-        report["raw_samples"]["schema15_to_16_production"][1]["combined_workload"][
+        report["raw_samples"]["schema15_to_17_production"][1]["combined_workload"][
             "attributed"
         ] = False
         with self.assertRaisesRegex(ValueError, "combined-workload attribution"):
             schema_readiness_evidence.validate_release_report(report)
 
+    def test_every_prior_schema_needs_its_own_measured_samples(self):
+        for name in ("schema15_to_17_production", "schema16_to_17_production"):
+            report = self.release_report()
+            del report["raw_samples"][name]
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, name):
+                schema_readiness_evidence.validate_release_report(report)
+
     def test_combined_memory_criterion_rejects_one_process_value(self):
         report = self.release_report()
-        sample = report["raw_samples"]["schema15_to_16_production"][1]
+        sample = report["raw_samples"]["schema15_to_17_production"][1]
         sample["peak_rss_bytes"] = sample["combined_workload"][
             "maximum_individual_peak_rss_bytes"
         ]
@@ -261,14 +301,14 @@ class MeasureTest(unittest.TestCase):
                 schema_readiness_evidence.digest(artifact, "test artifact"),
                 hashlib.sha256(b"built artifact").hexdigest(),
             )
-        workloads = {"migration": [{"final_schema": 16}]}
+        workloads = {"migration": [{"final_schema": 17}]}
         self.assertEqual(
             schema_readiness_evidence.supported_schema_evidence(workloads),
-            {"maximum": 16, "evidence": "measured workload final_schema"},
+            {"maximum": 17, "evidence": "measured workload final_schema"},
         )
         with self.assertRaisesRegex(ValueError, "supported database schema"):
             schema_readiness_evidence.supported_schema_evidence(
-                {"migration": [{"final_schema": 15}, {"final_schema": 16}]}
+                {"migration": [{"final_schema": 16}, {"final_schema": 17}]}
             )
 
     def test_automatic_interruption_result_rejects_later_migrate(self):
@@ -354,12 +394,12 @@ class MeasureTest(unittest.TestCase):
                 }
             criteria.append(schema_readiness_evidence.criterion(name, True, evidence))
         return {
-            "schema_version": 4,
+            "schema_version": 5,
             "report_role": "current_passing_authority",
             "release_gate": "PASS",
             "binary": {"sha256": digest},
             "supported_database_schema": {
-                "maximum": 16,
+                "maximum": 17,
                 "evidence": "measured workload final_schema",
             },
             "repository": {"commit": "b" * 40, "worktree_dirty": True},
@@ -371,7 +411,10 @@ class MeasureTest(unittest.TestCase):
             "policy": {},
             "host": {},
             "criteria": criteria,
-            "raw_samples": {"schema15_to_16_production": samples},
+            "raw_samples": {
+                "schema15_to_17_production": samples,
+                "schema16_to_17_production": copy.deepcopy(samples),
+            },
         }
 
 

@@ -89,6 +89,13 @@ func IsSQLiteLockError(err error) bool {
 
 func isSQLiteLockError(err error) bool { return IsSQLiteLockError(err) }
 
+// isSQLiteRollbackError reports that a read-only connection found a rollback
+// journal it would have to apply first.
+func isSQLiteRollbackError(err error) bool {
+	var sqliteErr *sqlite.Error
+	return errors.As(err, &sqliteErr) && sqliteErr.Code() == sqlite3.SQLITE_READONLY_ROLLBACK
+}
+
 func waitWriteRetry(ctx context.Context, attempt int) bool {
 	delay := time.Duration(attempt+1) * 10 * time.Millisecond
 	if delay > 100*time.Millisecond {

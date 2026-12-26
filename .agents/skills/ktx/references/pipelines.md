@@ -121,8 +121,9 @@ nested `tool_response` fields cannot override it. A trusted Claude Code 2.1.304
 `PostToolUse` occurrence from `ktx hook --runtime claude-code` is success; an
 interrupted result is unknown. Claude Code receives compressed Bash `stdout`
 through `updatedToolOutput`, with every other `tool_response` key unchanged.
-Background, image, interrupted, and non-string results pass through without
-running the pipeline. Route Claude Code shell calls with `tool = "Bash"`;
+Background, image, interrupted, and non-string results, and results with a
+`persistedOutputPath` (Claude Code shows the model its own preview), pass through
+without running the pipeline. Route Claude Code shell calls with `tool = "Bash"`;
 matching is case-sensitive. Nonconforming or untrusted payloads are unknown.
 Flat sidecar `is_error` is a caller assertion whose
 authority the caller must establish. Missing `is_error` persists as unknown;

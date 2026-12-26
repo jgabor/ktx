@@ -58,7 +58,7 @@ func dbMigrateLogic(pathOverride string, args []string, format string, stdout io
 	if err != nil {
 		return nil, internalError("ktx db migrate: canonicalize database path: %v", err)
 	}
-	readOnly, err := dbpkg.OpenReadOnly(target.Path)
+	readOnly, err := dbpkg.OpenReadOnlyRecovered(target.Path)
 	if err != nil {
 		if _, statErr := os.Stat(target.Path); errors.Is(statErr, os.ErrNotExist) {
 			return nil, notFoundError("ktx db migrate: database %q does not exist", canonical)

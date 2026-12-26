@@ -90,11 +90,42 @@ test("validates and maps the compact schema 10 summary", () => {
   });
 });
 
+test("validates schema 11 and its count of replaced calls", () => {
+  const current = fixture();
+  current.schema_version = 11;
+  assert.throws(
+    () => validateKtxSummary(current),
+    /calls.replaced_by_runtime must be a finite number/,
+  );
+
+  current.calls = {
+    total_with_output: 62,
+    with_compressed_artifact: 42,
+    replaced_by_runtime: 3,
+  };
+  assert.deepEqual(validateKtxSummary(current), {
+    ...summary(),
+    schemaVersion: 11,
+  });
+
+  current.calls = {
+    total_with_output: 3,
+    with_compressed_artifact: 0,
+    replaced_by_runtime: 3,
+  };
+  assert.throws(
+    () => validateKtxSummary(current),
+    /tokens must be zero totals when no call has a known delivered output/,
+  );
+  current.tokens = { raw_estimated: 0, delivered_estimated: 0 };
+  assert.equal(validateKtxSummary(current).calls.totalWithOutput, 3);
+});
+
 test("fails closed on unknown schemas, percentage corruption, and unavailable states", () => {
-  for (const schemaVersion of [9, 11]) {
+  for (const schemaVersion of [9, 12]) {
     const unknown = fixture();
     unknown.schema_version = schemaVersion;
-    assert.throws(() => validateKtxSummary(unknown), /schema_version must be 10/);
+    assert.throws(() => validateKtxSummary(unknown), /schema_version must be 10 or 11/);
   }
 
   for (const [state, contributingModelSteps] of [
@@ -172,7 +203,7 @@ test("validates compact token and window invariants", () => {
   noCalls.calls = { total_with_output: 0, with_compressed_artifact: 0 };
   assert.throws(
     () => validateKtxSummary(noCalls),
-    /tokens must be zero totals when calls.total_with_output is zero/,
+    /tokens must be zero totals when no call has a known delivered output/,
   );
 
   const interval = fixture();

@@ -92,13 +92,13 @@ func TestGeneratedOpenCodeAdapterReadinessOverlap(t *testing.T) {
 }
 
 func TestGeneratedOpenCodeAdapterProductionReadiness(t *testing.T) {
-	database := os.Getenv("KTX_TEST_SCHEMA15_DATABASE")
+	database := os.Getenv("KTX_TEST_PRIOR_SCHEMA_DATABASE")
 	if database == "" {
-		t.Skip("KTX_TEST_SCHEMA15_DATABASE is required for the production-scale release rehearsal")
+		t.Skip("KTX_TEST_PRIOR_SCHEMA_DATABASE is required for the production-scale release rehearsal")
 	}
-	expectedRows, err := strconv.ParseInt(os.Getenv("KTX_TEST_SCHEMA15_EXPECTED_ROWS"), 10, 64)
+	expectedRows, err := strconv.ParseInt(os.Getenv("KTX_TEST_PRIOR_SCHEMA_EXPECTED_ROWS"), 10, 64)
 	if err != nil || expectedRows <= 0 {
-		t.Fatal("KTX_TEST_SCHEMA15_EXPECTED_ROWS must be a positive integer")
+		t.Fatal("KTX_TEST_PRIOR_SCHEMA_EXPECTED_ROWS must be a positive integer")
 	}
 	binary := builtKTXBinary(t)
 	bun := testjs.Runtime(t, "bun", true)

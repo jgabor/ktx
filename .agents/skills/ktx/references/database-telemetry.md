@@ -105,6 +105,8 @@ delivered estimated tokens are excluded.
 - Selects calls with non-null output and RFC3339 timestamps in that interval.
 - Uses the first compressed artifact by timestamp and smallest ID tie-breaker.
 - Uses raw output when no artifact exists.
+- Counts calls whose output the runtime replaced as `calls.replaced_by_runtime`
+  and leaves them out of token totals, because what the model read is unknown.
 - Does not double-count recompressions.
 - Reports `prompt_cache_token_hit_rate_pct` in percentage units from 0 to 100
   when `measured`; measured zero remains `0`.
@@ -119,7 +121,8 @@ delivered estimated tokens are excluded.
 `stats breakdown` reports the same window call and token totals with up to 100
 token-weighted delivery groups. Groups use safe tool, command, subcommand,
 profile, route, disposition, and raw-output-size dimensions; `other` reconciles
-omitted groups exactly. It does not query or emit model-step telemetry.
+omitted groups exactly, and `replaced_by_runtime` holds the replaced calls and the
+size ktx received. It does not query or emit model-step telemetry.
 `unobserved` means no retained disposition evidence exists; do not infer a cause
 from absent artifact coverage.
 
@@ -131,7 +134,7 @@ requires closed run and continuity authority. Blocked evidence exits 3 after
 emitting the complete report. Readiness can prepare a supported older schema;
 the query itself is read-only afterward.
 
-Summary schema 10 is compact. The breakdown schema 4 includes aggregate `outcomes`.
+Summary schema 11 is compact. The breakdown schema 5 includes aggregate `outcomes`.
 Both report trusted ingress attribution coverage over the same output-bearing
 call population. Historical and unverified sessions remain unknown. Text output
 has no separate schema version.

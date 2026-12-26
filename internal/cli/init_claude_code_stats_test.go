@@ -71,6 +71,15 @@ const out = {
       v.window.from = "2026-10-22T12:15:00Z";
     }),
     timestamp: change((v) => (v.window.to = "2026-10-22 12:00:00")),
+    replacedMissing: change((v) => (v.schema_version = 11)),
+    replaced: change((v) => {
+      v.schema_version = 11;
+      v.calls.replaced_by_runtime = 301;
+    }),
+    replacedTokens: change((v) => {
+      v.schema_version = 11;
+      v.calls.replaced_by_runtime = 300;
+    }),
     compressed: change((v) => (v.calls.with_compressed_artifact = 301)),
     negative: change((v) => (v.calls.total_with_output = -1)),
     fraction: change((v) => (v.tokens.raw_estimated = 1.5)),
@@ -171,20 +180,23 @@ func TestClaudeCodeStatsHelpersUnderNode(t *testing.T) {
 	})
 	expect("minimum", "v0.1.0")
 	expect("invalid", map[string]any{
-		"array":        "response must be an object",
-		"schema":       "schema_version must be 10",
-		"window":       "window.seconds must be equal to the requested 15m window",
-		"gap":          "window must be an interval matching window.seconds",
-		"order":        "window.to must be at or after window.from",
-		"timestamp":    "window.to must be a valid RFC3339 timestamp string",
-		"compressed":   "calls.with_compressed_artifact must be no greater than calls.total_with_output",
-		"negative":     "calls.total_with_output must be a non-negative safe integer",
-		"fraction":     "tokens.raw_estimated must be a non-negative safe integer",
-		"rawZero":      "tokens.delivered_estimated must be zero when tokens.raw_estimated is zero",
-		"noCalls":      "tokens must be zero totals when calls.total_with_output is zero",
-		"uncompressed": "tokens.delivered_estimated must be equal to tokens.raw_estimated when no call has a compressed artifact",
-		"cacheState":   `prompt_cache_token_hit_rate_pct.state must be "measured", "missing", "malformed", or "not_applicable"`,
-		"cacheValue":   "prompt_cache_token_hit_rate_pct.value must be a percentage from 0 to 100",
+		"array":           "response must be an object",
+		"schema":          "schema_version must be 10 or 11",
+		"window":          "window.seconds must be equal to the requested 15m window",
+		"gap":             "window must be an interval matching window.seconds",
+		"order":           "window.to must be at or after window.from",
+		"timestamp":       "window.to must be a valid RFC3339 timestamp string",
+		"replacedMissing": "calls.replaced_by_runtime must be a finite number",
+		"replaced":        "calls.replaced_by_runtime must be no greater than calls.total_with_output",
+		"replacedTokens":  "tokens must be zero totals when no call has a known delivered output",
+		"compressed":      "calls.with_compressed_artifact must be no greater than calls.total_with_output",
+		"negative":        "calls.total_with_output must be a non-negative safe integer",
+		"fraction":        "tokens.raw_estimated must be a non-negative safe integer",
+		"rawZero":         "tokens.delivered_estimated must be zero when tokens.raw_estimated is zero",
+		"noCalls":         "tokens must be zero totals when no call has a known delivered output",
+		"uncompressed":    "tokens.delivered_estimated must be equal to tokens.raw_estimated when no call has a compressed artifact",
+		"cacheState":      `prompt_cache_token_hit_rate_pct.state must be "measured", "missing", "malformed", or "not_applicable"`,
+		"cacheValue":      "prompt_cache_token_hit_rate_pct.value must be a percentage from 0 to 100",
 	})
 	expect("run", []any{
 		"ktx stats summary failed (exit 1): database is locked",

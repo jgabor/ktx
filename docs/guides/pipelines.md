@@ -448,8 +448,8 @@ Outcome authority depends on ingress:
   is unknown, and so is an untrusted payload. ktx records `tool_response.stdout`
   and returns compressed text through `updatedToolOutput`: the original
   `tool_response` with only `stdout` replaced. Background, image, interrupted,
-  and non-string results are recorded as passthrough without running the
-  pipeline. Claude Code names its shell tool `Bash`, and matching is
+  and non-string results, and results with a `persistedOutputPath`, are recorded
+  as passthrough without running the pipeline. Claude Code names its shell tool `Bash`, and matching is
   case-sensitive, so routes for it use `tool = "Bash"`. Without
   `--runtime claude-code`, a Claude Code payload takes the Codex path, fails its
   schema check, and is untrusted.
@@ -602,8 +602,8 @@ Installed operation may override those artifact paths with `--matrix` and
 `--receipt`. A blocked report exits with the conflict status after emitting the
 report. Readiness can prepare a supported older schema; the report itself is
 read-only afterward.
-Summary schema 10 omits outcomes, delivery rates, cost views, and cache detail.
-Callers that need delivery groups should invoke the breakdown schema 4 command.
+Summary schema 11 omits outcomes, delivery rates, cost views, and cache detail.
+Callers that need delivery groups should invoke the breakdown schema 5 command.
 
 The summary and breakdown commands use an inclusive trailing window (`[from,
 to]`) ending at one captured wall-clock time. Only calls with non-NULL output and
@@ -612,6 +612,15 @@ call's first compressed artifact by timestamp, breaking timestamp ties by the
 lexicographically smallest artifact ID; calls without an artifact use their raw
 output. Later recompressions cannot replace delivered evidence and are never
 double-counted.
+
+Raw and delivered totals cover only calls whose delivered output ktx knows. When
+Claude Code replaces a too-long output with its own preview, ktx records the
+passthrough reason `runtime_replaced`. All three views leave such a call out of
+token figures, and the ranking leaves it out completely. The summary and the
+breakdown still count it in `total_with_output`, outcomes, attribution, and
+latency, and report the number as `calls.replaced_by_runtime`. Rows recorded
+before database schema 17 have no reason and keep their earlier figures. See
+[What gets compressed](claude-code.md#what-gets-compressed).
 
 For hook-processed calls, `ktx stats breakdown` reports the retained compression
 disposition separately from artifact coverage. The source-keyed disposition is a
@@ -657,13 +666,13 @@ Text output reports the same counts, percentage, and `trusted_ingress` authority
 boundary.
 
 The default window is `30m`; `--window` accepts a positive Go duration. The
-current summary JSON contract is schema 10. Retained schema 6 summaries keep
+current summary JSON contract is schema 11. Retained schema 6 summaries keep
 their original bytes and meaning; this read-only query neither migrates nor
-rewrites them. The schema 10 contract is:
+rewrites them. The schema 11 contract is:
 
 ```json
 {
-  "schema_version": 10,
+  "schema_version": 11,
   "window": {
     "seconds": 1800,
     "from": "2026-07-21T11:30:00Z",
@@ -671,7 +680,8 @@ rewrites them. The schema 10 contract is:
   },
   "calls": {
     "total_with_output": 51,
-    "with_compressed_artifact": 42
+    "with_compressed_artifact": 42,
+    "replaced_by_runtime": 0
   },
   "tokens": {
     "raw_estimated": 37370,
@@ -717,7 +727,7 @@ the summary:
 
 ```json
 {
-  "schema_version": 4,
+  "schema_version": 5,
   "generated_at": "2026-07-21T12:00:00Z",
   "window": {
     "seconds": 1800,
@@ -726,7 +736,8 @@ the summary:
   },
   "calls": {
     "total_with_output": 51,
-    "with_compressed_artifact": 42
+    "with_compressed_artifact": 42,
+    "replaced_by_runtime": 0
   },
   "outcomes": {
     "successful_calls": 40,
@@ -788,6 +799,10 @@ the summary:
       "with_compressed_artifact": 0,
       "raw_estimated": 0,
       "delivered_estimated": 0
+    },
+    "replaced_by_runtime": {
+      "calls": 0,
+      "received_estimated": 0
     }
   },
   "latency": {
@@ -836,7 +851,7 @@ all-unknown population, error rate is `null`/`-` and coverage is `0`. For an
 all-known population with no errors, error rate is `0` and coverage is `100`.
 Breakdown groups do not carry per-group outcome rates.
 
-Summary schema 10 and breakdown schema 4 supersede their previous structured
+Summary schema 11 and breakdown schema 5 supersede their previous structured
 schemas without a compatibility bridge. Retained schema 6 summaries remain
 unchanged historical evidence. Summary text output has one literal row with its
 window, calls, token totals, `PROMPT_CACHE_TOKEN_HIT_RATE_PCT`, contributing
@@ -846,8 +861,10 @@ version. Breakdown text also has no separate schema version.
 
 Breakdown delivery groups are ranked by delivered estimate and capped at 100.
 `other` contains the exact totals for omitted groups, so detailed groups plus
-`other` reconcile exactly to the headline call count, artifact count, raw
-estimate, and delivered estimate. Estimates apply `ceil(characters / 4)` to
+`other` reconcile exactly to the headline artifact count, raw estimate, and
+delivered estimate. `replaced_by_runtime` holds the calls the runtime replaced and
+the estimated size ktx received for them; groups, `other`, and
+`replaced_by_runtime` together reconcile to the headline call count. Estimates apply `ceil(characters / 4)` to
 each call before grouping. Command and subcommand are derived at query time from
 a fixed reporting vocabulary so arbitrary arguments never become labels.
 Commands are limited to `cat`, `find`, `git`, `grep`, `ls`, and `rg`; only the

@@ -32,7 +32,8 @@ type StatsRow struct {
 // length and the delivered (compressed) output length. When no
 // compressed row exists, delivered equals raw. When multiple
 // compressed rows exist for the same source, the first by timestamp
-// and ID is authoritative.
+// and ID is authoritative. Calls whose output the runtime replaced are left
+// out because their delivered size is unknown.
 func (d *DB) StatsRows() ([]StatsRow, error) {
 	if d == nil || d.db == nil {
 		return nil, fmt.Errorf("db: stats: database is nil")
@@ -50,6 +51,10 @@ func (d *DB) StatsRows() ([]StatsRow, error) {
 		       )
 		FROM tool_calls tc
 		WHERE tc.output IS NOT NULL
+		  AND NOT EXISTS (
+			SELECT 1 FROM compression_dispositions cd
+			WHERE cd.source_id = tc.id AND cd.passthrough_reason = 'runtime_replaced'
+		  )
 	`
 	rows, err := d.db.Query(query)
 	if err != nil {
@@ -74,7 +79,8 @@ func (d *DB) StatsRows() ([]StatsRow, error) {
 // StatsSummaryRow is one source call in a bounded stats summary. SQLite LENGTH
 // counts characters rather than UTF-8 bytes, matching the existing stats token
 // estimate. HasCompressedArtifact reports retained-artifact coverage even when
-// the selected artifact output is NULL.
+// the selected artifact output is NULL. ReplacedByRuntime marks a call whose
+// output the runtime replaced; its DeliveredChars is not what the model saw.
 type StatsSummaryRow struct {
 	Tool                      string
 	Input                     string
@@ -86,6 +92,7 @@ type StatsSummaryRow struct {
 	RawChars                  int
 	DeliveredChars            int
 	HasCompressedArtifact     bool
+	ReplacedByRuntime         bool
 	LatencyMs                 *int64
 	LatencyState              string
 	LatencyAuthority          string
@@ -268,6 +275,7 @@ func statsSummaryLengths(database *sql.DB, ids []string, selected map[string]*st
 		       COALESCE(s.agent_attribution_authority, 'unknown'),
 		       LENGTH(tc.output),
 		       cd.profile, cd.route, cd.disposition,
+		       COALESCE(cd.passthrough_reason, '') = 'runtime_replaced',
 		       c.id, LENGTH(c.output)
 		FROM tool_calls tc
 		LEFT JOIN sessions s ON s.id = tc.session_id
@@ -292,13 +300,14 @@ func statsSummaryLengths(database *sql.DB, ids []string, selected map[string]*st
 			latencyState, latencyAuthority, agentAttributionAuthority string
 			rawChars                                                  int
 			profile, route, disposition                               sql.NullString
+			replacedByRuntime                                         bool
 			artifactID                                                sql.NullString
 			artifactChars                                             sql.NullInt64
 		)
 		if err := rows.Scan(
 			&sourceID, &tool, &input, &timestamp, &isError,
 			&latency, &latencyState, &latencyAuthority, &agentAttributionAuthority, &rawChars,
-			&profile, &route, &disposition,
+			&profile, &route, &disposition, &replacedByRuntime,
 			&artifactID, &artifactChars,
 		); err != nil {
 			_ = rows.Close()
@@ -331,6 +340,7 @@ func statsSummaryLengths(database *sql.DB, ids []string, selected map[string]*st
 			if disposition.Valid {
 				current.row.Disposition = disposition.String
 			}
+			current.row.ReplacedByRuntime = replacedByRuntime
 			current.row.RawChars = rawChars
 			current.row.DeliveredChars = rawChars
 		}

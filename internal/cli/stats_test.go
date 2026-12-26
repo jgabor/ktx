@@ -908,7 +908,7 @@ func TestStatsWindowLogic(t *testing.T) {
 		}
 		assertStatsJSONKeys(t, got, "schema_version", "window", "calls", "tokens", "prompt_cache_token_hit_rate_pct", "agent_attribution", "latency")
 		assertStatsJSONKeys(t, got["window"].(map[string]any), "seconds", "from", "to")
-		assertStatsJSONKeys(t, got["calls"].(map[string]any), "total_with_output", "with_compressed_artifact")
+		assertStatsJSONKeys(t, got["calls"].(map[string]any), "total_with_output", "with_compressed_artifact", "replaced_by_runtime")
 		assertStatsJSONKeys(t, got["tokens"].(map[string]any), "raw_estimated", "delivered_estimated")
 		assertStatsJSONKeys(t, got["prompt_cache_token_hit_rate_pct"].(map[string]any), "state", "value", "contributing_model_steps")
 		assertStatsJSONKeys(t, got["agent_attribution"].(map[string]any), "authority", "identified_calls", "unknown_calls", "total_calls", "coverage_pct")
@@ -932,7 +932,8 @@ func TestStatsWindowLogic(t *testing.T) {
 		assertStatsJSONKeys(t, got, "schema_version", "generated_at", "window", "calls", "outcomes", "agent_attribution", "tokens", "delivery_breakdown", "latency")
 		assertStatsJSONKeys(t, got["outcomes"].(map[string]any), "successful_calls", "error_calls", "unknown_calls", "known_calls", "total_calls", "error_rate_pct_of_known", "outcome_coverage_pct")
 		delivery := got["delivery_breakdown"].(map[string]any)
-		assertStatsJSONKeys(t, delivery, "detailed_group_limit", "distinct_groups", "omitted_distinct_groups", "groups", "other")
+		assertStatsJSONKeys(t, delivery, "detailed_group_limit", "distinct_groups", "omitted_distinct_groups", "groups", "other", "replaced_by_runtime")
+		assertStatsJSONKeys(t, delivery["replaced_by_runtime"].(map[string]any), "calls", "received_estimated")
 		assertStatsJSONKeys(t, delivery["other"].(map[string]any), "calls", "with_compressed_artifact", "raw_estimated", "delivered_estimated")
 		groups := delivery["groups"].([]any)
 		if len(groups) != 1 {
@@ -959,7 +960,7 @@ func TestStatsWindowLogic(t *testing.T) {
 		if _, err := statsSummaryLogic([]string{"--help"}, FormatJSON, 30*time.Minute, now, db, &summaryHelp); err != nil {
 			t.Fatalf("help: %v", err)
 		}
-		if !strings.Contains(summaryHelp.String(), "ktx stats summary") || !strings.Contains(summaryHelp.String(), "schema_version 10") || !strings.Contains(summaryHelp.String(), "compact") || !strings.Contains(summaryHelp.String(), "prompt_cache_token_hit_rate_pct") || !strings.Contains(summaryHelp.String(), "percentage units") || !strings.Contains(summaryHelp.String(), "measured zero") || !strings.Contains(summaryHelp.String(), "all accepted models and providers") || !strings.Contains(summaryHelp.String(), "weighting them by tokens") || !strings.Contains(summaryHelp.String(), "provider request hit rate") || strings.Contains(summaryHelp.String(), "cache_read_share") || strings.Contains(summaryHelp.String(), "sum(cache_read)") || strings.Contains(summaryHelp.String(), "runtime_reported_cost_usd") || strings.Contains(summaryHelp.String(), "api_equivalent_estimated_cost_usd") {
+		if !strings.Contains(summaryHelp.String(), "ktx stats summary") || !strings.Contains(summaryHelp.String(), "schema_version 11") || !strings.Contains(summaryHelp.String(), "compact") || !strings.Contains(summaryHelp.String(), "prompt_cache_token_hit_rate_pct") || !strings.Contains(summaryHelp.String(), "percentage units") || !strings.Contains(summaryHelp.String(), "measured zero") || !strings.Contains(summaryHelp.String(), "all accepted models and providers") || !strings.Contains(summaryHelp.String(), "weighting them by tokens") || !strings.Contains(summaryHelp.String(), "provider request hit rate") || strings.Contains(summaryHelp.String(), "cache_read_share") || strings.Contains(summaryHelp.String(), "sum(cache_read)") || strings.Contains(summaryHelp.String(), "runtime_reported_cost_usd") || strings.Contains(summaryHelp.String(), "api_equivalent_estimated_cost_usd") {
 			t.Errorf("summary help = %q", summaryHelp.String())
 		}
 
@@ -974,7 +975,7 @@ func TestStatsWindowLogic(t *testing.T) {
 		if _, err := statsBreakdownLogic([]string{"--help"}, FormatJSON, 30*time.Minute, now, db, &breakdownHelp); err != nil {
 			t.Fatalf("breakdown help: %v", err)
 		}
-		if !strings.Contains(breakdownHelp.String(), "ktx stats breakdown") || !strings.Contains(breakdownHelp.String(), "schema_version 4") || !strings.Contains(breakdownHelp.String(), "up to 100") {
+		if !strings.Contains(breakdownHelp.String(), "ktx stats breakdown") || !strings.Contains(breakdownHelp.String(), "schema_version 5") || !strings.Contains(breakdownHelp.String(), "up to 100") {
 			t.Errorf("breakdown help = %q", breakdownHelp.String())
 		}
 	})

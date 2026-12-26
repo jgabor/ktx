@@ -112,6 +112,13 @@
       "source_revision": "63db47220eb6f6b0af99e234bc31da217f98ed5b",
       "database_sha256": "a38807d092bdca091764ee75a32c9b61425f258fce3f8d304ce222b8aec816c5",
       "metadata_sha256": "88120b4f55c85e6335fc76dd87b715ba6c83b26119f4c5e04425cbd2d6e8df2a"
+    },
+    {
+      "version": 16,
+      "file": "schema-16.db.gz",
+      "source_revision": "1bc28242b996fdd2a7115275d8b9f0709f2c3289",
+      "database_sha256": "a53f821f1eff84afdad8eee271a3228f1b7449466c3d36c2225d0f90ce1cbdde",
+      "metadata_sha256": "704b3bb9025d91552a8299294f2f43d9d0fa3e1a758192d8486ad77f020aeeaf"
     }
   ]
 }

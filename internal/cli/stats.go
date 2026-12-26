@@ -8,6 +8,7 @@
 //
 // The query surfaces both compressed and uncompressed tool calls:
 // uncompressed calls appear with delivered tokens equal to raw tokens.
+// Calls whose output the runtime replaced are left out of token figures.
 // Groups with strictly fewer than 2 calls or strictly fewer than 50
 // delivered tokens are excluded as trivial.
 //
@@ -38,8 +39,8 @@ import (
 const (
 	statsDefaultLimit           = 20
 	statsDefaultWindow          = 30 * time.Minute
-	statsSummarySchemaVersion   = 10
-	statsBreakdownSchemaVersion = 4
+	statsSummarySchemaVersion   = 11
+	statsBreakdownSchemaVersion = 5
 	statsBreakdownDetailedLimit = 100
 )
 
@@ -257,6 +258,7 @@ type statsSummaryWindow struct {
 type statsSummaryCalls struct {
 	TotalWithOutput        int `json:"total_with_output"`
 	WithCompressedArtifact int `json:"with_compressed_artifact"`
+	ReplacedByRuntime      int `json:"replaced_by_runtime"`
 }
 
 type statsOutcomeTotals struct {
@@ -325,6 +327,14 @@ type statsBreakdownDelivery struct {
 	OmittedDistinctGroups int                   `json:"omitted_distinct_groups"`
 	Groups                []statsBreakdownGroup `json:"groups"`
 	Other                 statsBreakdownTotals  `json:"other"`
+	ReplacedByRuntime     statsReplacedTotals   `json:"replaced_by_runtime"`
+}
+
+// statsReplacedTotals describes calls whose output the runtime replaced. What
+// the model saw is unknown, so only the size ktx received is reported.
+type statsReplacedTotals struct {
+	Calls             int `json:"calls"`
+	ReceivedEstimated int `json:"received_estimated"`
 }
 
 type statsBreakdownGroup struct {
@@ -498,6 +508,10 @@ func aggregateStatsWindow(rows []dbpkg.StatsSummaryRow, window time.Duration, no
 		if row.HasCompressedArtifact {
 			calls.WithCompressedArtifact++
 		}
+		if row.ReplacedByRuntime {
+			calls.ReplacedByRuntime++
+			continue
+		}
 		tokens.RawEstimated += estimatedTokens(row.RawChars)
 		tokens.DeliveredEstimated += estimatedTokens(row.DeliveredChars)
 	}
@@ -596,7 +610,13 @@ func aggregateStatsBreakdown(rows []dbpkg.StatsSummaryRow) statsBreakdownDeliver
 		tool, command, subcommand, profile, route, disposition, sizeBand string
 	}
 	groupsByKey := make(map[key]*statsBreakdownGroup)
+	var replaced statsReplacedTotals
 	for _, row := range rows {
+		if row.ReplacedByRuntime {
+			replaced.Calls++
+			replaced.ReceivedEstimated += estimatedTokens(row.RawChars)
+			continue
+		}
 		command, subcommand := statsReportingDimensions(row.Input)
 		groupKey := key{
 			tool: row.Tool, command: command, subcommand: subcommand,
@@ -638,6 +658,7 @@ func aggregateStatsBreakdown(rows []dbpkg.StatsSummaryRow) statsBreakdownDeliver
 		Groups:             make([]statsBreakdownGroup, min(len(groups), statsBreakdownDetailedLimit)),
 	}
 	copy(breakdown.Groups, groups)
+	breakdown.ReplacedByRuntime = replaced
 	breakdown.OmittedDistinctGroups = len(groups) - len(breakdown.Groups)
 	for _, group := range groups[len(breakdown.Groups):] {
 		breakdown.Other.Calls += group.Calls
@@ -892,13 +913,14 @@ func printStatsText(w io.Writer, groups []statsGroup) {
 
 func printStatsSummaryText(w io.Writer, summary statsSummary) {
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "WINDOW_SECONDS\tWINDOW_FROM\tWINDOW_TO\tCALLS\tCOMPRESSED\tRAW_TOK\tDELIVERED_TOK\tPROMPT_CACHE_TOKEN_HIT_RATE_PCT\tCONTRIBUTING_MODEL_STEPS\tATTRIBUTION_AUTHORITY\tATTRIBUTION_IDENTIFIED\tATTRIBUTION_UNKNOWN\tATTRIBUTION_TOTAL\tATTRIBUTION_COVERAGE_PCT\tLATENCY_STATE\tLATENCY_UNIT\tLATENCY_AUTHORITY\tLATENCY_MEASURED\tLATENCY_UNKNOWN\tLATENCY_MALFORMED\tLATENCY_COVERAGE_PCT\tLATENCY_FROM\tLATENCY_TO\tLATENCY_MIN\tLATENCY_P50\tLATENCY_P95\tLATENCY_MAX\tLATENCY_AVERAGE")
+	fmt.Fprintln(tw, "WINDOW_SECONDS\tWINDOW_FROM\tWINDOW_TO\tCALLS\tCOMPRESSED\tREPLACED\tRAW_TOK\tDELIVERED_TOK\tPROMPT_CACHE_TOKEN_HIT_RATE_PCT\tCONTRIBUTING_MODEL_STEPS\tATTRIBUTION_AUTHORITY\tATTRIBUTION_IDENTIFIED\tATTRIBUTION_UNKNOWN\tATTRIBUTION_TOTAL\tATTRIBUTION_COVERAGE_PCT\tLATENCY_STATE\tLATENCY_UNIT\tLATENCY_AUTHORITY\tLATENCY_MEASURED\tLATENCY_UNKNOWN\tLATENCY_MALFORMED\tLATENCY_COVERAGE_PCT\tLATENCY_FROM\tLATENCY_TO\tLATENCY_MIN\tLATENCY_P50\tLATENCY_P95\tLATENCY_MAX\tLATENCY_AVERAGE")
 	fields := []string{
 		strconv.FormatFloat(summary.Window.Seconds, 'f', -1, 64),
 		summary.Window.From,
 		summary.Window.To,
 		strconv.Itoa(summary.Calls.TotalWithOutput),
 		strconv.Itoa(summary.Calls.WithCompressedArtifact),
+		strconv.Itoa(summary.Calls.ReplacedByRuntime),
 		strconv.Itoa(summary.Tokens.RawEstimated),
 		strconv.Itoa(summary.Tokens.DeliveredEstimated),
 		formatStatsSummaryPromptCacheTokenHitRatePct(summary.PromptCacheTokenHitRatePct),
@@ -916,10 +938,11 @@ func printStatsSummaryText(w io.Writer, summary statsSummary) {
 
 func printStatsBreakdownText(w io.Writer, breakdown statsBreakdown) {
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "WINDOW_FROM\tWINDOW_TO\tCALLS\tCOMPRESSED\tSUCCESSFUL\tERROR\tUNKNOWN\tKNOWN\tERROR_PCT_KNOWN\tOUTCOME_COVERAGE_PCT\tATTRIBUTION_AUTHORITY\tATTRIBUTION_IDENTIFIED\tATTRIBUTION_UNKNOWN\tATTRIBUTION_TOTAL\tATTRIBUTION_COVERAGE_PCT\tRAW_TOK\tDELIVERED_TOK\tRAW_TPS\tDELIVERED_TPS\tREDUCTION_PCT\tLATENCY_STATE\tLATENCY_UNIT\tLATENCY_AUTHORITY\tLATENCY_MEASURED\tLATENCY_UNKNOWN\tLATENCY_MALFORMED\tLATENCY_COVERAGE_PCT\tLATENCY_FROM\tLATENCY_TO\tLATENCY_MIN\tLATENCY_P50\tLATENCY_P95\tLATENCY_MAX\tLATENCY_AVERAGE")
+	fmt.Fprintln(tw, "WINDOW_FROM\tWINDOW_TO\tCALLS\tCOMPRESSED\tREPLACED\tSUCCESSFUL\tERROR\tUNKNOWN\tKNOWN\tERROR_PCT_KNOWN\tOUTCOME_COVERAGE_PCT\tATTRIBUTION_AUTHORITY\tATTRIBUTION_IDENTIFIED\tATTRIBUTION_UNKNOWN\tATTRIBUTION_TOTAL\tATTRIBUTION_COVERAGE_PCT\tRAW_TOK\tDELIVERED_TOK\tRAW_TPS\tDELIVERED_TPS\tREDUCTION_PCT\tLATENCY_STATE\tLATENCY_UNIT\tLATENCY_AUTHORITY\tLATENCY_MEASURED\tLATENCY_UNKNOWN\tLATENCY_MALFORMED\tLATENCY_COVERAGE_PCT\tLATENCY_FROM\tLATENCY_TO\tLATENCY_MIN\tLATENCY_P50\tLATENCY_P95\tLATENCY_MAX\tLATENCY_AVERAGE")
 	fields := []string{
 		breakdown.Window.From, breakdown.Window.To,
 		strconv.Itoa(breakdown.Calls.TotalWithOutput), strconv.Itoa(breakdown.Calls.WithCompressedArtifact),
+		strconv.Itoa(breakdown.Calls.ReplacedByRuntime),
 		strconv.Itoa(breakdown.Outcomes.SuccessfulCalls), strconv.Itoa(breakdown.Outcomes.ErrorCalls), strconv.Itoa(breakdown.Outcomes.UnknownCalls), strconv.Itoa(breakdown.Outcomes.KnownCalls),
 		formatStatsPercent(breakdown.Outcomes.ErrorRatePctOfKnown), formatStatsPercent(breakdown.Outcomes.OutcomeCoveragePct),
 		breakdown.AgentAttribution.Authority, strconv.Itoa(breakdown.AgentAttribution.IdentifiedCalls), strconv.Itoa(breakdown.AgentAttribution.UnknownCalls),
@@ -945,6 +968,9 @@ func printStatsBreakdownText(w io.Writer, breakdown statsBreakdown) {
 		other := breakdown.DeliveryBreakdown.Other
 		fmt.Fprintf(tw, "other\t-\t-\t-\t-\t-\t-\t%d\t%d\t%d\t%d\n",
 			other.Calls, other.WithCompressedArtifact, other.RawEstimated, other.DeliveredEstimated)
+	}
+	if replaced := breakdown.DeliveryBreakdown.ReplacedByRuntime; replaced.Calls > 0 {
+		fmt.Fprintf(tw, "replaced_by_runtime\t-\t-\t-\t-\t-\t-\t%d\t0\t%d\t-\n", replaced.Calls, replaced.ReceivedEstimated)
 	}
 	tw.Flush() //nolint:errcheck // best-effort formatting; errors are not actionable
 }
@@ -1029,6 +1055,7 @@ func printStatsHelp(w io.Writer) {
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Lists tool/command groups ranked by total delivered tokens (descending).")
 	fmt.Fprintln(w, "Uncompressed tool calls are included with delivered tokens equal to raw tokens.")
+	fmt.Fprintln(w, "Calls whose output the runtime replaced before the model saw it are excluded.")
 	fmt.Fprintln(w, "Groups with fewer than 2 calls or fewer than 50 delivered tokens are excluded.")
 	fmt.Fprintln(w, "Summary emits fixed-shape window aggregates; breakdown emits detailed delivery groups.")
 	fmt.Fprintln(w)
@@ -1094,6 +1121,8 @@ func printStatsSummaryHelp(w io.Writer) {
 	fmt.Fprintln(w, "[now-window, now] interval.")
 	fmt.Fprintln(w, "Each call uses its earliest retained compressed artifact; equal timestamps use")
 	fmt.Fprintln(w, "the lexicographically smallest artifact ID. Calls without one use raw output.")
+	fmt.Fprintln(w, "Calls whose output the runtime replaced before the model saw it count as calls,")
+	fmt.Fprintln(w, "are reported as replaced, and are left out of token totals.")
 	fmt.Fprintln(w, "The closed response contains window, call totals, estimated token totals, and")
 	fmt.Fprintln(w, "prompt_cache_token_hit_rate_pct. In percentage units it is 0 to 100 when measured;")
 	fmt.Fprintln(w, "measured zero stays 0, and unavailable states keep their state with a null value.")
@@ -1112,7 +1141,7 @@ func printStatsSummaryHelp(w io.Writer) {
 	fmt.Fprintln(w, "  --window DURATION  positive Go duration (default 30m)")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Output format:")
-	fmt.Fprintln(w, "  json (default)  schema_version 10 JSON object")
+	fmt.Fprintln(w, "  json (default)  schema_version 11 JSON object")
 	fmt.Fprintln(w, "  text            one literal header and row; no separate schema version")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Database path: KTX_DB env or $XDG_DATA_HOME/ktx/ktx.db (see 'ktx db --path').")
@@ -1128,7 +1157,8 @@ func printStatsBreakdownHelp(w io.Writer) {
 	fmt.Fprintln(w, "Each call uses its earliest retained compressed artifact; equal timestamps use")
 	fmt.Fprintln(w, "the lexicographically smallest artifact ID. Calls without one use raw output.")
 	fmt.Fprintln(w, "Reports up to 100 token-weighted disposition groups; omitted groups reconcile")
-	fmt.Fprintln(w, "through exact other totals. Model-step telemetry is not queried or emitted.")
+	fmt.Fprintln(w, "through exact other totals. Calls whose output the runtime replaced are reported")
+	fmt.Fprintln(w, "apart with the size ktx received and are left out of token totals. Model-step telemetry is not queried or emitted.")
 	fmt.Fprintln(w, "Aggregate outcomes report known-denominator error rate and full-population coverage.")
 	fmt.Fprintln(w, "is_error=false is success, true is error, and missing/invalid is unknown;")
 	fmt.Fprintln(w, "exit_code is diagnostic only. Known is success+error; total is known+unknown.")
@@ -1144,7 +1174,7 @@ func printStatsBreakdownHelp(w io.Writer) {
 	fmt.Fprintln(w, "  --window DURATION  positive Go duration (default 30m)")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Output format:")
-	fmt.Fprintln(w, "  json (default)  schema_version 4 JSON object")
+	fmt.Fprintln(w, "  json (default)  schema_version 5 JSON object")
 	fmt.Fprintln(w, "  text            same current headline fields plus groups; no separate schema version")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Database path: KTX_DB env or $XDG_DATA_HOME/ktx/ktx.db (see 'ktx db --path').")

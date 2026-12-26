@@ -25,10 +25,13 @@ PAYLOAD_BYTES = 1_000_000
 TIMESTAMP_START_NS = 1_704_067_200_000_000_000
 TIMESTAMP_STEP_NS = 19_719_224_757_757
 SAMPLES = 5
+CURRENT_SCHEMA = 17
+# Prior schemas measured at production scale: the oldest one with a batched
+# migration, and the one the last release published.
+PRIOR_SCHEMAS = (15, 16)
 CPU = "2"
 PREPARED_MANIFEST = "prepared-fixtures.json"
 HISTORICAL_MANIFEST = Path("internal/db/testdata/historical/manifest.json")
-HISTORICAL_FIXTURE = Path("internal/db/testdata/historical/schema-15.db.gz")
 HISTORICAL_FAILURE_REPORT = Path(
     "docs/evidence/schema-readiness/schema-readiness-release.json.failed.json"
 )
@@ -46,6 +49,14 @@ LIMIT_BASIS = (
     "user-approved combined-workload revision dated 2026-08-24; readiness latency and "
     "journal growth are unchanged, and memory is aggregate concurrent KTX RSS"
 )
+
+
+def historical_fixture(version):
+    return Path(f"internal/db/testdata/historical/schema-{version}.db.gz")
+
+
+def migration_workload(version):
+    return f"schema{version}-to-{CURRENT_SCHEMA}-production"
 
 
 def progress(phase, message):
@@ -151,6 +162,99 @@ def alpha_id(index):
     )
 
 
+def expand_historical(parent, version, session, payload_count, payload_bytes):
+    """Fill an exact historical database with production-scale evidence."""
+    path = parent / f"schema{version}.db"
+    historical = Path(__file__).resolve().parent.parent / historical_fixture(version)
+    progress("prepare", f"expanding exact historical schema-{version} fixture")
+    path.write_bytes(gzip.decompress(historical.read_bytes()))
+    database = sqlite3.connect(path)
+    database.execute("PRAGMA journal_mode=OFF")
+    database.execute("PRAGMA synchronous=OFF")
+    for table in ("compression_dispositions", "compressed", "tool_calls", "sessions"):
+        database.execute(f"DELETE FROM {table}")
+    database.execute(
+        "INSERT INTO sessions(id,agent,started_at,last_seen_at,tool_call_count) VALUES(?,?,?,?,?)",
+        (
+            session,
+            "unknown",
+            "2024-01-01T00:00:00Z",
+            "2026-01-01T00:00:00Z",
+            payload_count,
+        ),
+    )
+    for start in range(0, payload_count, 32):
+        rows = []
+        artifacts = []
+        for index in range(start, min(start + 32, payload_count)):
+            source_id = alpha_id(index)
+            seconds = (TIMESTAMP_START_NS + index * TIMESTAMP_STEP_NS) // 1_000_000_000
+            timestamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(seconds))
+            rows.append(
+                (
+                    source_id,
+                    session,
+                    "read",
+                    f"fixture-{index}",
+                    payload_bytes,
+                    "0" * 64,
+                    timestamp,
+                )
+            )
+            artifacts.append(
+                (
+                    source_id[1:] + chr(97 + (index % 26)),
+                    source_id,
+                    10,
+                    "0" * 64,
+                    "{}",
+                    timestamp,
+                    "hook",
+                )
+            )
+        database.executemany(
+            "INSERT INTO tool_calls(id,session_id,tool,input,output,content_hash,timestamp) VALUES(?,?,?,?,CAST(zeroblob(?) AS TEXT),?,?)",
+            rows,
+        )
+        database.executemany(
+            "INSERT INTO compressed(id,source_id,output,content_hash,pipeline,timestamp,producer) VALUES(?,?,CAST(zeroblob(?) AS TEXT),?,?,?,?)",
+            artifacts,
+        )
+        progress(
+            "prepare",
+            f"inserted {min(start + 32, payload_count)}/{payload_count} exact schema-{version} rows",
+        )
+    if version >= 16:
+        # Schema 16 already holds sortable artifact times, and the migration
+        # checks its new column against every retained disposition.
+        database.execute(
+            "UPDATE compressed SET timestamp_unix_nano = unixepoch(timestamp) * 1000000000"
+        )
+        database.execute(
+            """INSERT INTO compression_dispositions(source_id,disposition,artifact_id,observed_at)
+            SELECT source_id,'artifact_persisted',id,timestamp FROM compressed"""
+        )
+    database.commit()
+    database.execute("PRAGMA journal_mode=DELETE")
+    database.close()
+    return path
+
+
+def historical_record(path, label, phase="prepare"):
+    return fixture_record(
+        path,
+        "compressed",
+        "timestamp",
+        label,
+        timestamp_inputs={
+            "timestamp_start_unix_nano": TIMESTAMP_START_NS,
+            "timestamp_step_nanoseconds": TIMESTAMP_STEP_NS,
+        },
+        source_table="tool_calls",
+        phase=phase,
+    )
+
+
 def generate_fixtures(binary, parent, payload_count, payload_bytes):
     progress("prepare", "creating current-schema seed")
     current = parent / "current.db"
@@ -222,88 +326,13 @@ def generate_fixtures(binary, parent, payload_count, payload_bytes):
     database.execute("PRAGMA journal_mode=DELETE")
     database.close()
 
-    schema15 = parent / "schema15.db"
-    historical = Path(__file__).resolve().parent.parent / HISTORICAL_FIXTURE
-    progress("prepare", "expanding exact historical schema-15 fixture")
-    schema15.write_bytes(gzip.decompress(historical.read_bytes()))
-    database = sqlite3.connect(schema15)
-    database.execute("PRAGMA journal_mode=OFF")
-    database.execute("PRAGMA synchronous=OFF")
-    for table in ("compression_dispositions", "compressed", "tool_calls", "sessions"):
-        database.execute(f"DELETE FROM {table}")
-    database.execute(
-        "INSERT INTO sessions(id,agent,started_at,last_seen_at,tool_call_count) VALUES(?,?,?,?,?)",
-        (
-            session,
-            "unknown",
-            "2024-01-01T00:00:00Z",
-            "2026-01-01T00:00:00Z",
-            payload_count,
-        ),
-    )
-    for start in range(0, payload_count, 32):
-        rows = []
-        artifacts = []
-        for index in range(start, min(start + 32, payload_count)):
-            source_id = alpha_id(index)
-            timestamp = time.strftime(
-                "%Y-%m-%dT%H:%M:%SZ",
-                time.gmtime(
-                    (TIMESTAMP_START_NS + index * TIMESTAMP_STEP_NS) // 1_000_000_000
-                ),
-            )
-            rows.append(
-                (
-                    source_id,
-                    session,
-                    "read",
-                    f"fixture-{index}",
-                    payload_bytes,
-                    "0" * 64,
-                    timestamp,
-                )
-            )
-            artifacts.append(
-                (
-                    source_id[1:] + chr(97 + (index % 26)),
-                    source_id,
-                    10,
-                    "0" * 64,
-                    "{}",
-                    timestamp,
-                    "hook",
-                )
-            )
-        database.executemany(
-            "INSERT INTO tool_calls(id,session_id,tool,input,output,content_hash,timestamp) VALUES(?,?,?,?,CAST(zeroblob(?) AS TEXT),?,?)",
-            rows,
-        )
-        database.executemany(
-            "INSERT INTO compressed(id,source_id,output,content_hash,pipeline,timestamp,producer) VALUES(?,?,CAST(zeroblob(?) AS TEXT),?,?,?,?)",
-            artifacts,
-        )
-        progress(
-            "prepare",
-            f"inserted {min(start + 32, payload_count)}/{payload_count} exact schema-15 rows",
-        )
-    database.commit()
-    database.execute("PRAGMA journal_mode=DELETE")
-    database.close()
     fixtures = {
         "minimal": fixture_record(minimal, "tool_calls", "timestamp", "minimal"),
         "current": fixture_record(current, "tool_calls", "timestamp", "current"),
-        "schema15": fixture_record(
-            schema15,
-            "compressed",
-            "timestamp",
-            "schema15",
-            timestamp_inputs={
-                "timestamp_start_unix_nano": TIMESTAMP_START_NS,
-                "timestamp_step_nanoseconds": TIMESTAMP_STEP_NS,
-            },
-            source_table="tool_calls",
-        ),
     }
+    for version in PRIOR_SCHEMAS:
+        path = expand_historical(parent, version, session, payload_count, payload_bytes)
+        fixtures[f"schema{version}"] = historical_record(path, f"schema{version}")
     manifest = {
         "schema_version": 2,
         "fixture_inputs": {
@@ -368,52 +397,75 @@ def binary_database_rss(binary, database):
     return resident
 
 
+def completed_calls(stderr):
+    """Yield (thread, completion time, call), joining calls strace split in two."""
+    unfinished = {}
+    for line in stderr.splitlines():
+        match = re.match(r"(?:\[pid +(\d+)\] )?(\d+\.\d+) (.*)", line)
+        if not match:
+            continue
+        thread = match.group(1) or "main"
+        text = match.group(3)
+        if text.endswith("<unfinished ...>"):
+            unfinished[thread] = text.removesuffix("<unfinished ...>").rstrip()
+            continue
+        resumed = re.match(r"<\.\.\. \w+ resumed>(.*)", text)
+        if resumed:
+            if thread not in unfinished:
+                continue
+            text = unfinished.pop(thread) + resumed.group(1)
+        yield thread, float(match.group(2)), text
+
+
 def exclusive_lock_observations(stderr, lock_kind):
+    """Measure exclusive holds per locked file.
+
+    A Go process can release a lock from another thread than the one that took
+    it, so threads cannot pair the two calls. One file has at most one exclusive
+    holder, so its next release, or its next exclusive lock, ends the hold.
+    """
     active = {}
     starts = []
-    intervals = []
     observations = []
     unlocks = []
-    for line in stderr.splitlines():
-        timestamp = re.search(r"(?:\[pid +(\d+)\] )?(\d+\.\d+)", line)
-        if not timestamp:
-            continue
-        pid = timestamp.group(1) or "main"
-        stamp = float(timestamp.group(2))
+
+    def finish(path, stamp):
+        thread, started = active.pop(path)
+        observations.append(
+            {
+                "pid": thread,
+                "started_epoch": started,
+                "duration_ns": round((stamp - started) * 1e9),
+            }
+        )
+
+    last = 0
+    for thread, stamp, call in completed_calls(stderr):
+        last = stamp
         if lock_kind == "flock":
-            lock = re.search(
-                r"flock\((\d+), (LOCK_EX|LOCK_SH|LOCK_UN)(?:\|LOCK_NB)?\)\s+= 0$",
-                line,
+            lock = re.match(
+                r"flock\(\d+<(.*)>, (LOCK_EX|LOCK_SH|LOCK_UN)(?:\|LOCK_NB)?\)\s+= 0$",
+                call,
             )
-            if not lock:
-                continue
-            key = (pid, lock.group(1))
-            exclusive = lock.group(2) == "LOCK_EX"
         else:
-            lock = re.search(
-                r"fcntl\((\d+), F_SETLKW?, \{l_type=(F_WRLCK|F_RDLCK|F_UNLCK).*\}\)\s+= 0$",
-                line,
+            lock = re.match(
+                r"fcntl\(\d+<(.*)>, F_SETLKW?, \{l_type=(F_WRLCK|F_RDLCK|F_UNLCK).*\}\)\s+= 0$",
+                call,
             )
-            if not lock:
-                continue
-            key = (pid, lock.group(1))
-            exclusive = lock.group(2) == "F_WRLCK"
-        if exclusive:
-            if key not in active:
-                active[key] = stamp
-                starts.append(stamp)
-        else:
-            if (lock_kind == "flock" and "LOCK_UN" in line) or (
-                lock_kind == "fcntl" and "F_UNLCK" in line
-            ):
-                unlocks.append(stamp)
-            if key in active:
-                started = active.pop(key)
-                duration = round((stamp - started) * 1e9)
-                intervals.append(duration)
-                observations.append(
-                    {"pid": pid, "started_epoch": started, "duration_ns": duration}
-                )
+        if not lock:
+            continue
+        path, kind = lock.groups()
+        if path in active:
+            finish(path, stamp)
+        if kind in ("LOCK_EX", "F_WRLCK"):
+            active[path] = (thread, stamp)
+            starts.append(stamp)
+        elif kind in ("LOCK_UN", "F_UNLCK"):
+            unlocks.append(stamp)
+    # A hold with no visible release lasted at most until the last traced call.
+    for path in list(active):
+        finish(path, last)
+    intervals = [item["duration_ns"] for item in observations]
     return starts, intervals, observations, unlocks
 
 
@@ -432,6 +484,7 @@ def measure(
                 "-c",
                 CPU,
                 "strace",
+                "-y",
                 "-f",
                 "-ttt",
                 "-e",
@@ -734,65 +787,70 @@ def run_workloads(binary, parent, fixtures, phase, samples, adapter_driver=None)
             )
         workloads[name] = observations
 
-    migration_samples = []
-    for index in range(samples):
-        progress(phase, f"schema15-to-16-production sample {index + 1}/{samples}")
-        root = parent / run_name / f"migration-{index}"
-        env = roots(parent, f"{run_name}/migration-{index}-roots")
-        database = root / "schema15.db"
-        root.mkdir(parents=True)
-        copy_fixture(fixtures["schema15"], database, env, phase)
-        if adapter_driver:
-            with sqlite3.connect(database) as connection:
-                expected_rows = connection.execute(
-                    "SELECT count(*) FROM compressed"
+    for version in PRIOR_SCHEMAS:
+        migration_samples = []
+        for index in range(samples):
+            progress(
+                phase, f"{migration_workload(version)} sample {index + 1}/{samples}"
+            )
+            root = parent / run_name / f"migration-{version}-{index}"
+            env = roots(parent, f"{run_name}/migration-{version}-{index}-roots")
+            database = root / f"schema{version}.db"
+            root.mkdir(parents=True)
+            copy_fixture(fixtures[f"schema{version}"], database, env, phase)
+            if adapter_driver:
+                with sqlite3.connect(database) as connection:
+                    expected_rows = connection.execute(
+                        "SELECT count(*) FROM compressed"
+                    ).fetchone()[0]
+                observation = root / "combined-observation.json"
+                env["KTX_TEST_BUILT_BINARY"] = str(binary)
+                env["KTX_TEST_PRIOR_SCHEMA_DATABASE"] = str(database)
+                env["KTX_TEST_PRIOR_SCHEMA_EXPECTED_ROWS"] = str(expected_rows)
+                env["KTX_TEST_COMBINED_OBSERVATION"] = str(observation)
+                baseline_digest = compressed_evidence_digest(database)
+                sample = measure(
+                    [
+                        str(adapter_driver),
+                        "-test.run",
+                        "^TestGeneratedOpenCodeAdapterProductionReadiness$",
+                        "-test.count=1",
+                        "-test.timeout=30s",
+                    ],
+                    env,
+                    database,
+                    "flock",
+                    measured_binary=binary,
+                    combined_observation=observation,
+                )
+                sample["combined_evidence"] = combined_copy_evidence(
+                    database,
+                    expected_rows,
+                    baseline_digest,
+                    sample,
+                )
+            else:
+                sample = measure(
+                    [str(binary), "db", "--path", str(database), "migrate"],
+                    env,
+                    database,
+                    "flock",
+                )
+            sample["kind"] = (
+                "smoke"
+                if phase == "smoke"
+                else ("warmup" if index == 0 else "measured")
+            )
+            with sqlite3.connect(database) as migrated:
+                sample["final_schema"] = migrated.execute(
+                    "PRAGMA user_version"
                 ).fetchone()[0]
-            observation = root / "combined-observation.json"
-            env["KTX_TEST_BUILT_BINARY"] = str(binary)
-            env["KTX_TEST_SCHEMA15_DATABASE"] = str(database)
-            env["KTX_TEST_SCHEMA15_EXPECTED_ROWS"] = str(expected_rows)
-            env["KTX_TEST_COMBINED_OBSERVATION"] = str(observation)
-            baseline_digest = compressed_evidence_digest(database)
-            sample = measure(
-                [
-                    str(adapter_driver),
-                    "-test.run",
-                    "^TestGeneratedOpenCodeAdapterProductionReadiness$",
-                    "-test.count=1",
-                    "-test.timeout=30s",
-                ],
-                env,
-                database,
-                "flock",
-                measured_binary=binary,
-                combined_observation=observation,
+            migration_samples.append(sample)
+            progress(
+                phase,
+                f"{migration_workload(version)} sample {index + 1} complete; max lock {sample['exclusive_lock_hold_ns']} ns",
             )
-            sample["combined_evidence"] = combined_copy_evidence(
-                database,
-                expected_rows,
-                baseline_digest,
-                sample,
-            )
-        else:
-            sample = measure(
-                [str(binary), "db", "--path", str(database), "migrate"],
-                env,
-                database,
-                "flock",
-            )
-        sample["kind"] = (
-            "smoke" if phase == "smoke" else ("warmup" if index == 0 else "measured")
-        )
-        with sqlite3.connect(database) as migrated:
-            sample["final_schema"] = migrated.execute("PRAGMA user_version").fetchone()[
-                0
-            ]
-        migration_samples.append(sample)
-        progress(
-            phase,
-            f"schema15-to-16-production sample {index + 1} complete; max lock {sample['exclusive_lock_hold_ns']} ns",
-        )
-    workloads["schema15-to-16-production"] = migration_samples
+        workloads[migration_workload(version)] = migration_samples
     return workloads
 
 
@@ -827,7 +885,7 @@ def measure_prepared(binary, parent, output, adapter_driver=None):
     binary_hash = digest(binary, "measured binary", "measure")
     supported_schema = supported_schema_evidence(workloads)
     report = {
-        "schema_version": 4,
+        "schema_version": 5,
         "policy": {
             "cpu": int(CPU),
             "gomaxprocs": 1,
@@ -868,7 +926,8 @@ def measure_prepared(binary, parent, output, adapter_driver=None):
         )
         production_samples = [
             sample
-            for sample in workloads["schema15-to-16-production"]
+            for version in PRIOR_SCHEMAS
+            for sample in workloads[migration_workload(version)]
             if sample["kind"] == "measured"
         ]
         report["combined_production_samples_passed"] = all(
@@ -921,8 +980,8 @@ def validate_release_report(report):
         raise ValueError("failed release criteria: " + ", ".join(failed))
     if report.get("release_gate") != "PASS":
         raise ValueError("release_gate must be PASS")
-    if report.get("schema_version") != 4:
-        raise ValueError("release report schema_version must be 4")
+    if report.get("schema_version") != 5:
+        raise ValueError("release report schema_version must be 5")
     if report.get("report_role") != "current_passing_authority":
         raise ValueError("passing report role must be current_passing_authority")
     historical = report.get("historical_failure_evidence", {})
@@ -936,7 +995,7 @@ def validate_release_report(report):
         raise ValueError("release report lacks the artifact-bytes SHA-256")
     supported = report.get("supported_database_schema", {})
     if (
-        supported.get("maximum") != 16
+        supported.get("maximum") != CURRENT_SCHEMA
         or supported.get("evidence") != "measured workload final_schema"
     ):
         raise ValueError(
@@ -948,30 +1007,32 @@ def validate_release_report(report):
         raise ValueError(
             "release report does not retain the repository commit identity"
         )
-    samples = report.get("raw_samples", {}).get("schema15_to_16_production", [])
-    measured = [sample for sample in samples if sample.get("kind") == "measured"]
-    if len(measured) != SAMPLES:
-        raise ValueError(f"raw production samples = {len(measured)}, want {SAMPLES}")
-    if not all(
-        sample.get("combined_workload", {}).get("attributed")
-        and sample.get("combined_evidence", {}).get("passed")
-        for sample in measured
-    ):
-        raise ValueError(
-            "raw production samples lack combined-workload attribution or exact evidence"
-        )
-    if not all(
-        sample.get("peak_rss_bytes")
-        == sample.get("combined_workload", {}).get("aggregate_peak_rss_bytes")
-        and sample.get("combined_workload", {}).get("rss_criterion")
-        == "aggregate concurrent KTX RSS"
-        and sample.get("per_process_peak_rss_bytes")
-        == sample.get("combined_workload", {}).get("per_process_peak_rss_bytes")
-        for sample in measured
-    ):
-        raise ValueError(
-            "raw production samples do not use aggregate concurrent KTX RSS"
-        )
+    for version in PRIOR_SCHEMAS:
+        name = migration_workload(version).replace("-", "_")
+        samples = report.get("raw_samples", {}).get(name, [])
+        measured = [sample for sample in samples if sample.get("kind") == "measured"]
+        if len(measured) != SAMPLES:
+            raise ValueError(f"raw {name} samples = {len(measured)}, want {SAMPLES}")
+        if not all(
+            sample.get("combined_workload", {}).get("attributed")
+            and sample.get("combined_evidence", {}).get("passed")
+            for sample in measured
+        ):
+            raise ValueError(
+                "raw production samples lack combined-workload attribution or exact evidence"
+            )
+        if not all(
+            sample.get("peak_rss_bytes")
+            == sample.get("combined_workload", {}).get("aggregate_peak_rss_bytes")
+            and sample.get("combined_workload", {}).get("rss_criterion")
+            == "aggregate concurrent KTX RSS"
+            and sample.get("per_process_peak_rss_bytes")
+            == sample.get("combined_workload", {}).get("per_process_peak_rss_bytes")
+            for sample in measured
+        ):
+            raise ValueError(
+                "raw production samples do not use aggregate concurrent KTX RSS"
+            )
     for name, limit in APPROVED_LIMITS.items():
         evidence = checks[name].get("evidence", {})
         if (
@@ -991,29 +1052,31 @@ def physical_schema_digest(database):
     return bytes_digest(json.dumps(rows, separators=(",", ":")).encode())
 
 
-def historical_identity(repository, parent):
+def historical_identity(repository, parent, version):
     manifest_path = repository / HISTORICAL_MANIFEST
-    fixture_path = repository / HISTORICAL_FIXTURE
+    fixture_path = repository / historical_fixture(version)
     manifest = json.loads(manifest_path.read_text())
     record = next(
-        (item for item in manifest["fixtures"] if item["version"] == 15), None
+        (item for item in manifest["fixtures"] if item["version"] == version), None
     )
     if record is None or record["file"] != fixture_path.name:
-        raise ValueError("historical schema-15 fixture manifest entry is missing")
+        raise ValueError(
+            f"historical schema-{version} fixture manifest entry is missing"
+        )
     data = gzip.decompress(fixture_path.read_bytes())
     actual = bytes_digest(data)
     if actual != record["database_sha256"]:
         raise ValueError(
-            "historical schema-15 fixture hash does not match its revision manifest"
+            f"historical schema-{version} fixture hash does not match its revision manifest"
         )
-    reference = parent / "historical-schema15-reference.db"
+    reference = parent / f"historical-schema{version}-reference.db"
     reference.write_bytes(data)
     try:
         schema_digest = physical_schema_digest(reference)
     finally:
         reference.unlink()
     return {
-        "schema": 15,
+        "schema": version,
         "source_revision": record["source_revision"],
         "database_sha256": actual,
         "metadata_sha256": record["metadata_sha256"],
@@ -1030,48 +1093,44 @@ def validate_release_fixture(repository, parent):
         "timestamp_start_unix_nano": TIMESTAMP_START_NS,
         "timestamp_step_nanoseconds": TIMESTAMP_STEP_NS,
     }
-    actual = fixture_record(
-        fixtures["schema15"],
-        "compressed",
-        "timestamp",
-        "consumed schema15",
-        timestamp_inputs={
-            "timestamp_start_unix_nano": TIMESTAMP_START_NS,
-            "timestamp_step_nanoseconds": TIMESTAMP_STEP_NS,
-        },
-        source_table="tool_calls",
-        phase="release",
-    )
-    prepared = manifest.get("fixtures", {}).get("schema15")
     if manifest.get("fixture_inputs") != expected_inputs:
         raise ValueError(
             "prepared fixture inputs do not match the approved production-scale policy"
         )
-    compare_consumed_fixture(actual, prepared)
-    identity = historical_identity(repository, parent)
-    if actual["physical_schema_sha256"] != identity["physical_schema_sha256"]:
-        raise ValueError(
-            "consumed schema15 physical schema differs from exact historical authority"
+    records = {}
+    identities = {}
+    for version in PRIOR_SCHEMAS:
+        name = f"schema{version}"
+        actual = historical_record(fixtures[name], f"consumed {name}", phase="release")
+        compare_consumed_fixture(
+            actual, manifest.get("fixtures", {}).get(name), f"consumed {name}"
         )
-    scale_ok = (
-        actual["schema"] == 15
-        and actual["rows"] == PAYLOAD_COUNT
-        and actual["payload_bytes"] == PAYLOAD_COUNT * 10
-        and actual["source_rows"] == PAYLOAD_COUNT
-        and actual["source_payload_bytes"] == PAYLOAD_COUNT * PAYLOAD_BYTES
-        and actual["bytes"] >= PAYLOAD_COUNT * PAYLOAD_BYTES
-        and actual["integrity_check"] == "ok"
-        and actual["timestamp_distribution"]["matches_inputs"]
-    )
-    if not scale_ok:
-        raise ValueError(
-            "consumed schema15 fixture does not satisfy the approved scale and timestamp policy"
+        identity = historical_identity(repository, parent, version)
+        if actual["physical_schema_sha256"] != identity["physical_schema_sha256"]:
+            raise ValueError(
+                f"consumed {name} physical schema differs from exact historical authority"
+            )
+        scale_ok = (
+            actual["schema"] == version
+            and actual["rows"] == PAYLOAD_COUNT
+            and actual["payload_bytes"] == PAYLOAD_COUNT * 10
+            and actual["source_rows"] == PAYLOAD_COUNT
+            and actual["source_payload_bytes"] == PAYLOAD_COUNT * PAYLOAD_BYTES
+            and actual["bytes"] >= PAYLOAD_COUNT * PAYLOAD_BYTES
+            and actual["integrity_check"] == "ok"
+            and actual["timestamp_distribution"]["matches_inputs"]
         )
-    identity["consumed_physical_schema_sha256"] = actual["physical_schema_sha256"]
-    return manifest, fixtures, actual, identity
+        if not scale_ok:
+            raise ValueError(
+                f"consumed {name} fixture does not satisfy the approved scale and timestamp policy"
+            )
+        identity["consumed_physical_schema_sha256"] = actual["physical_schema_sha256"]
+        records[name] = actual
+        identities[name] = identity
+    return manifest, fixtures, records, identities
 
 
-def compare_consumed_fixture(actual, prepared):
+def compare_consumed_fixture(actual, prepared, label="consumed fixture"):
     if actual == prepared:
         return
     fields = sorted(
@@ -1079,9 +1138,7 @@ def compare_consumed_fixture(actual, prepared):
         for key in set(actual) | set(prepared or {})
         if actual.get(key) != (prepared or {}).get(key)
     )
-    raise ValueError(
-        "consumed schema15 fixture differs from prepared manifest: " + ", ".join(fields)
-    )
+    raise ValueError(f"{label} differs from prepared manifest: " + ", ".join(fields))
 
 
 def wait_for_durable_cursor(database, process, timeout=10):
@@ -1141,7 +1198,7 @@ def validate_migrated_copy(database, expected_rows, expected_evidence_digest):
         "cursor_tables": cursor,
         "hot_journal": hot_journal,
         "evidence_sha256": compressed_evidence_digest(database),
-        "passed": version == 16
+        "passed": version == CURRENT_SCHEMA
         and integrity == "ok"
         and rows == expected_rows
         and distinct_ids == expected_rows
@@ -1267,11 +1324,11 @@ def supported_schema_evidence(workloads):
         for sample in samples
         if sample.get("final_schema") is not None
     }
-    if final_schemas != {16}:
+    if final_schemas != {CURRENT_SCHEMA}:
         raise ValueError(
             "readiness workloads do not establish one supported database schema"
         )
-    return {"maximum": 16, "evidence": "measured workload final_schema"}
+    return {"maximum": CURRENT_SCHEMA, "evidence": "measured workload final_schema"}
 
 
 def release_report(
@@ -1287,7 +1344,7 @@ def release_report(
 ):
     passed = all(item["status"] == "PASS" for item in criteria)
     report = {
-        "schema_version": 4,
+        "schema_version": 5,
         "report_role": "current_passing_authority"
         if passed
         else "failed_release_attempt",
@@ -1367,7 +1424,7 @@ def release_prepared(binary, parent, output, repository):
     }
     criteria = []
     try:
-        manifest, fixtures, actual_fixture, identity = validate_release_fixture(
+        manifest, fixtures, actual_fixtures, identities = validate_release_fixture(
             repository, parent
         )
     except Exception as error:
@@ -1407,13 +1464,13 @@ def release_prepared(binary, parent, output, repository):
 
     criteria.extend(
         [
-            criterion("prior_schema_identity", True, identity),
+            criterion("prior_schema_identity", True, identities),
             criterion(
                 "representative_scale",
                 True,
                 {
                     "fixture_inputs": manifest["fixture_inputs"],
-                    "fixture": actual_fixture,
+                    "fixtures": actual_fixtures,
                 },
             ),
         ]
@@ -1421,7 +1478,7 @@ def release_prepared(binary, parent, output, repository):
 
     try:
         interruption = interruption_rehearsal(
-            binary, parent, fixtures["schema15"], actual_fixture["rows"]
+            binary, parent, fixtures["schema15"], actual_fixtures["schema15"]["rows"]
         )
         interruption_item = criterion(
             "interruption_restart", interruption["passed"], interruption
@@ -1449,11 +1506,12 @@ def release_prepared(binary, parent, output, repository):
         supported_schema = supported_schema_evidence(raw["workloads"])
         production_samples = [
             sample
-            for sample in raw["workloads"]["schema15-to-16-production"]
+            for version in PRIOR_SCHEMAS
+            for sample in raw["workloads"][migration_workload(version)]
             if sample["kind"] == "measured"
         ]
         combined_ok = (
-            len(production_samples) == SAMPLES
+            len(production_samples) == SAMPLES * len(PRIOR_SCHEMAS)
             and raw.get("combined_production_samples_passed") is True
         )
         combined_evidence = {
@@ -1552,11 +1610,12 @@ def main():
         _, fixtures = load_prepared(parent)
         workloads = run_workloads(binary, parent, fixtures, "smoke", 1)
         if any(
-            sample.get("final_schema") != 16
-            for sample in workloads["schema15-to-16-production"]
+            sample.get("final_schema") != CURRENT_SCHEMA
+            for version in PRIOR_SCHEMAS
+            for sample in workloads[migration_workload(version)]
         ):
             raise SystemExit(
-                "schema readiness smoke migration did not publish schema 16"
+                f"schema readiness smoke migration did not publish schema {CURRENT_SCHEMA}"
             )
         print(json.dumps({"smoke": "passed", "workloads": workloads}, indent=2))
         return

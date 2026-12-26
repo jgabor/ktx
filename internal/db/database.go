@@ -411,6 +411,53 @@ func OpenReadOnly(path string) (*DB, error) {
 	return &DB{db: database, lease: lease}, nil
 }
 
+// OpenReadOnlyRecovered is OpenReadOnly for a database ktx owns. When a killed
+// writer left a rollback journal, a read-only connection cannot apply it, so
+// this first rolls the unfinished transaction back and then opens read-only.
+// Retained archives must use OpenReadOnly, which never writes.
+func OpenReadOnlyRecovered(path string) (*DB, error) {
+	database, err := OpenReadOnly(path)
+	if !isSQLiteRollbackError(err) {
+		return database, err
+	}
+	if err := rollBackAbandonedJournal(path); err != nil {
+		return nil, fmt.Errorf("db: roll back interrupted write in %q: %w", path, err)
+	}
+	return OpenReadOnly(path)
+}
+
+// rollBackAbandonedJournal lets SQLite undo an interrupted transaction. The
+// exclusive lease keeps every ktx process out, and SQLite itself leaves a
+// journal alone while its writer still holds a lock. Nothing else is changed:
+// the database is neither created nor migrated.
+func rollBackAbandonedJournal(path string) error {
+	started := time.Now()
+	if err := auditDatabaseAccess("open", path); err != nil {
+		return err
+	}
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return err
+	}
+	writer, err := newWriterCoordinator(path)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), startupRetryDeadline)
+	defer cancel()
+	err = writer.withLock(ctx, false, func() error {
+		dsn := (&url.URL{Scheme: "file", Path: absolute}).String() + fmt.Sprintf("?mode=rw&_pragma=busy_timeout(%d)", sqliteBusyTimeoutMS)
+		database, err := openSQLiteWithRetry(dsn, 1, startupLockRetryPolicy())
+		if err != nil {
+			return err
+		}
+		// Any read applies the journal before it returns.
+		_, err = readSchemaVersionWithRetry(database, startupLockRetryPolicy())
+		return errors.Join(err, database.Close())
+	})
+	return AttributeDatabaseUnavailable(OperationOpen, started, err)
+}
+
 // OpenQuery returns a current-schema *DB that cannot modify persistent state.
 // An absent database is represented by an ephemeral empty current schema so
 // query commands preserve their empty/not-found results without creating a file.
@@ -429,7 +476,7 @@ func OpenQuery(path string) (*DB, error) {
 		return nil, fmt.Errorf("db: inspect query target %q: %w", path, err)
 	}
 
-	database, err := OpenReadOnly(path)
+	database, err := OpenReadOnlyRecovered(path)
 	if err != nil {
 		return nil, fmt.Errorf("db: open query %q: %w", path, err)
 	}
@@ -453,7 +500,7 @@ func OpenQuery(path string) (*DB, error) {
 		if err := prepared.Close(); err != nil {
 			return nil, fmt.Errorf("db: close prepared query database %q: %w", path, err)
 		}
-		database, err = OpenReadOnly(path)
+		database, err = OpenReadOnlyRecovered(path)
 		if err != nil {
 			return nil, fmt.Errorf("db: reopen prepared query database %q: %w", path, err)
 		}

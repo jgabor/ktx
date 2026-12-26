@@ -71,9 +71,26 @@ replaced. Every other field stays as Claude Code sent it. Routes in
 
 ktx leaves a call unchanged and records it as passthrough when it can't
 replace the output exactly: a background command, an image result, an
-interrupted call, or output that isn't plain text. Failed calls
-(`PostToolUseFailure`) are not recorded yet. If the hook fails, Claude reads
-the original output.
+interrupted call, output that isn't plain text, or output too long for Claude
+Code to show. Failed calls (`PostToolUseFailure`) are not recorded yet. If the
+hook fails, Claude reads the original output.
+
+When output is too long (about 30,000 characters by default), Claude Code saves
+all of it to a file and shows Claude the file's path and a short preview,
+whatever the hook returns. ktx detects this from the `persistedOutputPath` field
+and claims no savings. Two limits apply:
+
+- Claude Code cuts the output before ktx receives it, so ktx stores only the cut
+  version. The full output is in the file Claude Code names.
+- ktx doesn't see the preview, so it doesn't know how much Claude read. These
+  calls count in the call total but are left out of raw and delivered tokens and
+  the saved share. `ktx stats summary` and `breakdown` report how many there were
+  as `replaced_by_runtime`.
+
+ktx v0.1.0 did not check for this. It compressed these calls and counted savings
+Claude never received. Those older rows stay as they are: ktx did not record the
+field, and output length alone can't prove which calls were affected. Stats that
+include them can overstate savings, and don't count them as replaced.
 
 When a lossy profile sets `recover_footer = true`, Claude sees the usual
 one-line hint with the `ktx read <id>` command that returns the original.
@@ -90,6 +107,8 @@ ktx 15m: 46% saved · 1.2M→650k tok · 120/300 calls
 
 That reads as: 46% of the raw output tokens were saved, 1.2 million raw tokens
 became 650 thousand, and 120 of 300 calls with output had a compressed copy.
+Calls whose output Claude Code replaced with its own preview count among the 300
+but not in the tokens or the saved share.
 With no calls in the window it shows `ktx: no calls in 15m`. If a refresh
 fails, the mod keeps the last good figures and marks them `(stale)` until a
 later refresh works.

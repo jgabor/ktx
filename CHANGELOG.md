@@ -19,6 +19,7 @@
 
 ### Fixed
 
+- Read commands such as `ktx list`, `ktx stats` and `ktx doctor`, and `ktx db migrate`, now recover after a ktx process was killed in the middle of a database write. They failed with `attempt to write a readonly database` until some other command wrote to the database. ktx now undoes the unfinished write first; committed data is unaffected.
 - `ktx hook --runtime claude-code` no longer claims savings on Bash output that Claude Code replaces with its own preview. When output is too long, Claude Code saves it to a file and shows the model a preview whatever the hook returns; ktx now recognizes the `persistedOutputPath` field and records the call as passthrough, without an artifact. What the model read is unknown, so `ktx stats`, the band and the `/ktx` pane leave new calls like this out of raw and delivered tokens and the saved share. Rows recorded by earlier versions are unchanged, because the database can't show reliably which ones were affected, so stats that include them can overstate savings. The [Claude Code guide](docs/guides/claude-code.md#what-gets-compressed) describes the limits.
 
 ### Removed

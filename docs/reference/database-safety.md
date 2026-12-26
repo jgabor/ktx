@@ -74,8 +74,13 @@ their changes and the new version in one transaction. Schema 15 preparation is
 the exception: it commits resumable row batches while `user_version` remains 15.
 Each failed or interrupted transaction rolls back only its current unit; prior
 committed units remain valid and the next database-backed invocation resumes
-from the durable cursor. Its final transaction atomically publishes the current
+from the durable cursor. The final transaction atomically publishes the current
 schema.
+
+A process killed inside a transaction can leave a rollback journal that a
+read-only connection cannot apply. Queries, inspection, and `ktx db migrate` then
+take the exclusive lease, let SQLite undo the unfinished transaction, and continue
+read-only. Inspection of benchmark archives never does this.
 
 Every ordinary managed writer rechecks `user_version` inside its exclusive
 coordination lease and each retried SQLite transaction, before evidence mutation.

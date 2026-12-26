@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	dbpkg "github.com/jgabor/ktx/internal/db"
 	"github.com/jgabor/ktx/internal/identity"
@@ -415,6 +416,10 @@ func TestHookClaudeCodeNonReplaceableResultsSkipThePipeline(t *testing.T) {
 		{name: "background task", mutate: func(r map[string]any) { r["backgroundTaskId"] = "bg-1" }},
 		{name: "null background task", mutate: func(r map[string]any) { r["backgroundTaskId"] = nil }},
 		{name: "image", mutate: func(r map[string]any) { r["isImage"] = true }},
+		{name: "persisted output", mutate: func(r map[string]any) {
+			r["persistedOutputPath"] = "/home/user/.claude/projects/project/tool-results/output.txt"
+			r["persistedOutputSize"] = 43210
+		}},
 		{name: "interrupted", mutate: func(r map[string]any) { r["interrupted"] = true }, wantUnknown: true},
 		{name: "numeric stdout", mutate: func(r map[string]any) { r["stdout"] = 42 }},
 		{name: "null stdout", mutate: func(r map[string]any) { r["stdout"] = nil }},
@@ -458,6 +463,67 @@ func TestHookClaudeCodeNonReplaceableResultsSkipThePipeline(t *testing.T) {
 				t.Errorf("disposition = %+v, want intentional passthrough with no selected profile", disposition)
 			}
 		})
+	}
+}
+
+// TestHookClaudeCodePersistedOutputCountsNoSavings records one call Claude
+// Code delivers and one it replaces with its own preview, then checks that
+// only the delivered call contributes savings.
+func TestHookClaudeCodePersistedOutputCountsNoSavings(t *testing.T) {
+	d := setupClaudeCodeHookTest(t, claudeCodeHeadConfig)
+	long := claudeCodeLines(100)
+
+	out := mustRunClaudeCodeHook(t, d, claudeCodePayload(t, "toolu_delivered", long))
+	var delivered string
+	if err := json.Unmarshal(claudeCodeUpdatedOutput(t, out)["stdout"], &delivered); err != nil {
+		t.Fatalf("parse updated stdout: %v", err)
+	}
+
+	response := claudeCodeBashResponse(long)
+	response["persistedOutputPath"] = "/home/user/.claude/projects/project/tool-results/output.txt"
+	response["persistedOutputSize"] = 43210
+	persistedPayload := marshalClaudeCode(t, claudeCodeEvent(claudeCodeTestSession, "toolu_persisted", response))
+	assertClaudeCodePassthroughOutput(t, mustRunClaudeCodeHook(t, d, persistedPayload))
+
+	now := time.Now().Add(time.Second)
+	raw := estimatedTokens(len(long))
+	wantDelivered := estimatedTokens(len(delivered)) + raw
+
+	var summaryOut bytes.Buffer
+	if _, err := statsSummaryLogic(nil, "json", time.Hour, now, d, &summaryOut); err != nil {
+		t.Fatalf("stats summary: %v", err)
+	}
+	var summary statsSummary
+	if err := json.Unmarshal(summaryOut.Bytes(), &summary); err != nil {
+		t.Fatalf("parse summary: %v", err)
+	}
+	if summary.Calls.TotalWithOutput != 2 || summary.Calls.WithCompressedArtifact != 1 {
+		t.Errorf("summary calls = %+v, want 2 with 1 compressed", summary.Calls)
+	}
+	if summary.Tokens.RawEstimated != 2*raw || summary.Tokens.DeliveredEstimated != wantDelivered {
+		t.Errorf("summary tokens = %+v, want raw %d and delivered %d", summary.Tokens, 2*raw, wantDelivered)
+	}
+
+	var breakdownOut bytes.Buffer
+	if _, err := statsBreakdownLogic(nil, "json", time.Hour, now, d, &breakdownOut); err != nil {
+		t.Fatalf("stats breakdown: %v", err)
+	}
+	var breakdown statsBreakdown
+	if err := json.Unmarshal(breakdownOut.Bytes(), &breakdown); err != nil {
+		t.Fatalf("parse breakdown: %v", err)
+	}
+	found := false
+	for _, group := range breakdown.DeliveryBreakdown.Groups {
+		if group.Disposition != dbpkg.CompressionDispositionIntentionalPassthrough {
+			continue
+		}
+		found = true
+		if group.Calls != 1 || group.WithCompressedArtifact != 0 || group.RawEstimated != raw || group.DeliveredEstimated != raw {
+			t.Errorf("passthrough group = %+v, want one call with no reduction", group)
+		}
+	}
+	if !found {
+		t.Errorf("breakdown groups = %+v, want an intentional passthrough group", breakdown.DeliveryBreakdown.Groups)
 	}
 }
 

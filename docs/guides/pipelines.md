@@ -448,8 +448,8 @@ Outcome authority depends on ingress:
   is unknown, and so is an untrusted payload. ktx records `tool_response.stdout`
   and returns compressed text through `updatedToolOutput`: the original
   `tool_response` with only `stdout` replaced. Background, image, interrupted,
-  and non-string results are recorded as passthrough without running the
-  pipeline. Claude Code names its shell tool `Bash`, and matching is
+  and non-string results, and results with a `persistedOutputPath`, are recorded
+  as passthrough without running the pipeline. Claude Code names its shell tool `Bash`, and matching is
   case-sensitive, so routes for it use `tool = "Bash"`. Without
   `--runtime claude-code`, a Claude Code payload takes the Codex path, fails its
   schema check, and is untrusted.
@@ -612,6 +612,11 @@ call's first compressed artifact by timestamp, breaking timestamp ties by the
 lexicographically smallest artifact ID; calls without an artifact use their raw
 output. Later recompressions cannot replace delivered evidence and are never
 double-counted.
+
+Delivered size is what ktx handed back to the runtime, not a measurement of what
+the model read. The two differ when Claude Code replaces a too-long output with
+its own preview: ktx counts the output it received as both raw and delivered. See
+[What gets compressed](claude-code.md#what-gets-compressed).
 
 For hook-processed calls, `ktx stats breakdown` reports the retained compression
 disposition separately from artifact coverage. The source-keyed disposition is a

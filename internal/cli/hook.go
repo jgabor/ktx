@@ -427,7 +427,10 @@ type claudeCodeToolResponse struct {
 // object or its stdout is not a string, the recorded output is the raw
 // tool_response JSON, so the stored source still holds what the runtime
 // returned. A result is replaceable only when stdout is a string, isImage
-// and interrupted are not true, and backgroundTaskId is absent.
+// and interrupted are not true, and backgroundTaskId and persistedOutputPath
+// are absent. Claude Code sets persistedOutputPath when the output is too long:
+// it saves the full output to that file, cuts stdout, and shows the model its
+// own preview whatever stdout the hook returns.
 func decodeClaudeCodeToolResponse(raw json.RawMessage) claudeCodeToolResponse {
 	var response claudeCodeToolResponse
 	if len(raw) > 0 {
@@ -444,7 +447,8 @@ func decodeClaudeCodeToolResponse(raw json.RawMessage) claudeCodeToolResponse {
 		response.output = *stdout
 	}
 	_, background := response.fields["backgroundTaskId"]
-	response.replaceable = stdoutString && !jsonTrue(response.fields["isImage"]) && !response.interrupted && !background
+	_, persisted := response.fields["persistedOutputPath"]
+	response.replaceable = stdoutString && !jsonTrue(response.fields["isImage"]) && !response.interrupted && !background && !persisted
 	return response
 }
 
@@ -828,8 +832,8 @@ func runHook(stdin io.Reader, db *dbpkg.DB, stdout, stderr io.Writer, runtime st
 			selection := router.Resolve(&tc, cfg.Routes, "default")
 			execution.recoverFooter = config.ResolveRecoverFooter(cfg, selection.Profile)
 		} else if ingress == ingressClaudeCode && !claudeResponse.replaceable {
-			// Claude Code would keep the original result, so the call is
-			// recorded as passthrough without running the pipeline and no
+			// Claude Code would not show the model a replacement, so the call
+			// is recorded as passthrough without running the pipeline and no
 			// savings are counted that the model never received.
 			execution = pipelineExecution{output: tc.Output}
 		} else {
@@ -1262,8 +1266,10 @@ func printHookHelp(w io.Writer) {
 	fmt.Fprintln(w, "tool-use IDs; untrusted payloads receive a fresh NanoID. The hook records")
 	fmt.Fprintln(w, "`tool_response.stdout`, or the raw tool_response JSON when stdout is not")
 	fmt.Fprintln(w, "a string. It compresses stdout only when stdout is a string, isImage and")
-	fmt.Fprintln(w, "interrupted are not true, and backgroundTaskId is absent; other results")
-	fmt.Fprintln(w, "are recorded as passthrough without running the pipeline. When the")
+	fmt.Fprintln(w, "interrupted are not true, and backgroundTaskId and persistedOutputPath are")
+	fmt.Fprintln(w, "absent; other results are recorded as passthrough without running the")
+	fmt.Fprintln(w, "pipeline. persistedOutputPath means Claude Code saved a too-long output to")
+	fmt.Fprintln(w, "a file and shows the model its own preview instead of stdout. When the")
 	fmt.Fprintln(w, "pipeline transforms the output, the response is")
 	fmt.Fprintln(w, `  {"hookSpecificOutput":{"hookEventName":"PostToolUse","updatedToolOutput":{...}}}`)
 	fmt.Fprintln(w, "where updatedToolOutput is the original tool_response with only stdout")

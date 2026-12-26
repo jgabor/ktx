@@ -41,6 +41,7 @@ Open tasks follow their first appearance in the previous backlog. Pending gates 
 - [ ] [id:gzwgisdpzn] [discussion] Command surface pairs — Run a structured discussion and record whether ktx moves to text, pipe and JSON command pairs, how each pair behaves, and how existing callers migrate. → [Question](ARCHITECTURE.md#command-surface-pairs)
 - [ ] [id:qdqmzwhpqh] [feature] Record recovery attempts for every hook runtime
 - [ ] [id:zrssvfarjn] [task] Follow text recovery output in benchmark recovery checks
+- [ ] [id:ydsocvbrqg] [feature] Leave runtime-replaced calls out of the saved share
 
 ## ✓ Resolved
 

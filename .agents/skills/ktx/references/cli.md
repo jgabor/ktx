@@ -136,8 +136,7 @@ pseudo-version) installs the unpinned `@jgabor/ktx` and says so, replacing a
 release pin; it keeps only an existing checkout folder entry from
 `mage install`. Remove the old separate `opencode-ktx` sidebar from `tui.json`,
 or OpenCode shows two ktx panels. The npm
-install needs a ktx release that includes the package; until then use
-`mage install` from a checkout. If `opencode plugin` fails, every config file
+install needs ktx v0.2.0 or newer. If `opencode plugin` fails, every config file
 is put back as it was. Without `opencode` on `PATH`, install changes nothing
 and prints the commands; a scope that already has the right entry is reported
 as installed.
@@ -177,9 +176,8 @@ Install runs `codex plugin marketplace add jgabor/ktx` and
 `codex plugin add ktx@ktx`, skipping whichever is already present, and keeps
 an existing `ktx` marketplace whatever its source. Without `codex` on `PATH` it
 prints those commands and exits 0. ktx installs through Codex's CLI and itself
-changes only hooks files an earlier ktx wrote into. This needs a ktx release
-that includes the Codex plugin: until one ships, v0.1.0's `ktx init codex`
-still merges a hook. If Codex installs `ktx@ktx` from a marketplace without a
+changes only hooks files an earlier ktx wrote into. This needs ktx
+v0.2.0 or newer. If Codex installs `ktx@ktx` from a marketplace without a
 Codex plugin, it falls back to the Claude Code layout; install then exits 4
 without removing earlier hooks, and `--show` warns. Install also exits 4 and
 keeps earlier hooks when `codex plugin list` does not show `ktx@ktx` after

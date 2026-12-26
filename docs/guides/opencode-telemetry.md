@@ -38,10 +38,9 @@ so, replacing a release pin. It keeps only one existing checkout folder entry,
 the folder `mage install` points OpenCode at. Restart OpenCode after an
 install.
 
-The npm install needs a ktx release that includes the package. Until one is
-published, `opencode plugin` fails to fetch `@jgabor/ktx`; use `mage install`
-from a ktx checkout instead, which builds the package and points OpenCode at
-the checkout's `plugins/opencode` folder (see
+The npm install needs ktx v0.2.0 or newer. To use the package from a ktx
+checkout instead, run `mage install`, which builds it and points OpenCode at the
+checkout's `plugins/opencode` folder (see
 [development](../development.md)).
 
 `opencode plugin` can add entries but not remove them, so ktx edits OpenCode's

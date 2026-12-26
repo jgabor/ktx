@@ -16,10 +16,8 @@ go install github.com/jgabor/ktx/cmd/ktx@latest
 ktx init codex
 ```
 
-This needs a ktx release that includes the plugin. Until one ships,
-`go install …@latest` gives v0.1.0, whose `ktx init codex` still merges a hook
-into `hooks.json`. To use the plugin from a checkout before then, build ktx
-onto your `PATH`, add the checkout as the `ktx` marketplace, and install:
+This needs ktx v0.2.0 or newer. To use the plugin from a checkout instead, build
+ktx onto your `PATH`, add the checkout as the `ktx` marketplace, and install:
 
 ```bash
 mage install

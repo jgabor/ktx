@@ -82,13 +82,15 @@ and claims no savings. Two limits apply:
 
 - Claude Code cuts the output before ktx receives it, so ktx stores only the cut
   version. The full output is in the file Claude Code names.
-- ktx doesn't see the preview. Stats count the cut output as both raw and
-  delivered, which is more than Claude read, so the saved share is understated.
+- ktx doesn't see the preview, so it doesn't know how much Claude read. These
+  calls count in the call total but are left out of raw and delivered tokens and
+  the saved share. `ktx stats summary` and `breakdown` report how many there were
+  as `replaced_by_runtime`.
 
 ktx v0.1.0 did not check for this. It compressed these calls and counted savings
 Claude never received. Those older rows stay as they are: ktx did not record the
 field, and output length alone can't prove which calls were affected. Stats that
-include them can overstate savings.
+include them can overstate savings, and don't count them as replaced.
 
 When a lossy profile sets `recover_footer = true`, Claude sees the usual
 one-line hint with the `ktx read <id>` command that returns the original.
@@ -105,6 +107,8 @@ ktx 15m: 46% saved · 1.2M→650k tok · 120/300 calls
 
 That reads as: 46% of the raw output tokens were saved, 1.2 million raw tokens
 became 650 thousand, and 120 of 300 calls with output had a compressed copy.
+Calls whose output Claude Code replaced with its own preview count among the 300
+but not in the tokens or the saved share.
 With no calls in the window it shows `ktx: no calls in 15m`. If a refresh
 fails, the mod keeps the last good figures and marks them `(stale)` until a
 later refresh works.

@@ -195,7 +195,7 @@ func TestDoctorReadOnlySchemaMatrix(t *testing.T) {
 			wantCode:    ExitOK,
 			checkName:   "schema_version",
 			checkStatus: doctorStatusOK,
-			detail:      "supported schema 16",
+			detail:      "supported schema 17",
 		},
 		{
 			name:        "current schema remains healthy",
@@ -204,7 +204,7 @@ func TestDoctorReadOnlySchemaMatrix(t *testing.T) {
 			wantCode:    ExitOK,
 			checkName:   "schema_version",
 			checkStatus: doctorStatusOK,
-			detail:      "supported schema 16",
+			detail:      "supported schema 17",
 		},
 		{
 			name: "current schema missing compressed field fails closed",
@@ -225,7 +225,7 @@ func TestDoctorReadOnlySchemaMatrix(t *testing.T) {
 			name: "newer schema is incompatible",
 			seed: func(t *testing.T, path string) {
 				seedDoctorDatabase(t, path, func(d *dbpkg.DB) {
-					if _, err := d.DB().Exec(`PRAGMA user_version = 17`); err != nil {
+					if _, err := d.DB().Exec(`PRAGMA user_version = 18`); err != nil {
 						t.Fatalf("set newer user_version: %v", err)
 					}
 				})

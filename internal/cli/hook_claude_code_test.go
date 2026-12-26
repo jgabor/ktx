@@ -466,10 +466,42 @@ func TestHookClaudeCodeNonReplaceableResultsSkipThePipeline(t *testing.T) {
 	}
 }
 
-// TestHookClaudeCodePersistedOutputCountsNoSavings records one call Claude
-// Code delivers and one it replaces with its own preview, then checks that
-// only the delivered call contributes savings.
-func TestHookClaudeCodePersistedOutputCountsNoSavings(t *testing.T) {
+// claudeCodePersistedPayload returns a payload whose output Claude Code saved
+// to a file and replaces with its own preview.
+func claudeCodePersistedPayload(t *testing.T, toolUseID, stdout string) string {
+	t.Helper()
+	response := claudeCodeBashResponse(stdout)
+	response["persistedOutputPath"] = "/home/user/.claude/projects/project/tool-results/output.txt"
+	response["persistedOutputSize"] = 43210
+	return marshalClaudeCode(t, claudeCodeEvent(claudeCodeTestSession, toolUseID, response))
+}
+
+func claudeCodeStats(t *testing.T, d *dbpkg.DB) (statsSummary, statsBreakdown) {
+	t.Helper()
+	now := time.Now().Add(time.Second)
+	var summary statsSummary
+	var breakdown statsBreakdown
+	var out bytes.Buffer
+	if _, err := statsSummaryLogic(nil, "json", time.Hour, now, d, &out); err != nil {
+		t.Fatalf("stats summary: %v", err)
+	}
+	if err := json.Unmarshal(out.Bytes(), &summary); err != nil {
+		t.Fatalf("parse summary: %v", err)
+	}
+	out.Reset()
+	if _, err := statsBreakdownLogic(nil, "json", time.Hour, now, d, &out); err != nil {
+		t.Fatalf("stats breakdown: %v", err)
+	}
+	if err := json.Unmarshal(out.Bytes(), &breakdown); err != nil {
+		t.Fatalf("parse breakdown: %v", err)
+	}
+	return summary, breakdown
+}
+
+// TestHookClaudeCodePersistedOutputIsLeftOutOfTokenTotals records one call
+// Claude Code delivers and one it replaces with its own preview. Both count as
+// calls; only the delivered one contributes tokens.
+func TestHookClaudeCodePersistedOutputIsLeftOutOfTokenTotals(t *testing.T) {
 	d := setupClaudeCodeHookTest(t, claudeCodeHeadConfig)
 	long := claudeCodeLines(100)
 
@@ -478,52 +510,70 @@ func TestHookClaudeCodePersistedOutputCountsNoSavings(t *testing.T) {
 	if err := json.Unmarshal(claudeCodeUpdatedOutput(t, out)["stdout"], &delivered); err != nil {
 		t.Fatalf("parse updated stdout: %v", err)
 	}
-
-	response := claudeCodeBashResponse(long)
-	response["persistedOutputPath"] = "/home/user/.claude/projects/project/tool-results/output.txt"
-	response["persistedOutputSize"] = 43210
-	persistedPayload := marshalClaudeCode(t, claudeCodeEvent(claudeCodeTestSession, "toolu_persisted", response))
-	assertClaudeCodePassthroughOutput(t, mustRunClaudeCodeHook(t, d, persistedPayload))
-
-	now := time.Now().Add(time.Second)
-	raw := estimatedTokens(len(long))
-	wantDelivered := estimatedTokens(len(delivered)) + raw
-
-	var summaryOut bytes.Buffer
-	if _, err := statsSummaryLogic(nil, "json", time.Hour, now, d, &summaryOut); err != nil {
-		t.Fatalf("stats summary: %v", err)
-	}
-	var summary statsSummary
-	if err := json.Unmarshal(summaryOut.Bytes(), &summary); err != nil {
-		t.Fatalf("parse summary: %v", err)
-	}
-	if summary.Calls.TotalWithOutput != 2 || summary.Calls.WithCompressedArtifact != 1 {
-		t.Errorf("summary calls = %+v, want 2 with 1 compressed", summary.Calls)
-	}
-	if summary.Tokens.RawEstimated != 2*raw || summary.Tokens.DeliveredEstimated != wantDelivered {
-		t.Errorf("summary tokens = %+v, want raw %d and delivered %d", summary.Tokens, 2*raw, wantDelivered)
+	// An exact retry must not count the replaced call twice.
+	for range 2 {
+		assertClaudeCodePassthroughOutput(t, mustRunClaudeCodeHook(t, d, claudeCodePersistedPayload(t, "toolu_persisted", long)))
 	}
 
-	var breakdownOut bytes.Buffer
-	if _, err := statsBreakdownLogic(nil, "json", time.Hour, now, d, &breakdownOut); err != nil {
-		t.Fatalf("stats breakdown: %v", err)
+	disposition, err := d.GetCompressionDisposition(mustClaudeCodeID(t, claudeCodeTestSession, "toolu_persisted"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	var breakdown statsBreakdown
-	if err := json.Unmarshal(breakdownOut.Bytes(), &breakdown); err != nil {
-		t.Fatalf("parse breakdown: %v", err)
+	if disposition.Disposition != dbpkg.CompressionDispositionIntentionalPassthrough || disposition.PassthroughReason != dbpkg.PassthroughReasonRuntimeReplaced {
+		t.Errorf("disposition = %+v, want passthrough replaced by the runtime", disposition)
 	}
-	found := false
-	for _, group := range breakdown.DeliveryBreakdown.Groups {
-		if group.Disposition != dbpkg.CompressionDispositionIntentionalPassthrough {
-			continue
-		}
-		found = true
-		if group.Calls != 1 || group.WithCompressedArtifact != 0 || group.RawEstimated != raw || group.DeliveredEstimated != raw {
-			t.Errorf("passthrough group = %+v, want one call with no reduction", group)
-		}
+
+	raw, sent := estimatedTokens(len(long)), estimatedTokens(len(delivered))
+	summary, breakdown := claudeCodeStats(t, d)
+	wantCalls := statsSummaryCalls{TotalWithOutput: 2, WithCompressedArtifact: 1, ReplacedByRuntime: 1}
+	if summary.Calls != wantCalls || breakdown.Calls != wantCalls {
+		t.Errorf("calls = %+v and %+v, want %+v", summary.Calls, breakdown.Calls, wantCalls)
 	}
-	if !found {
-		t.Errorf("breakdown groups = %+v, want an intentional passthrough group", breakdown.DeliveryBreakdown.Groups)
+	if summary.Tokens != (statsSummaryCompactTokens{RawEstimated: raw, DeliveredEstimated: sent}) {
+		t.Errorf("summary tokens = %+v, want raw %d and delivered %d", summary.Tokens, raw, sent)
+	}
+	if breakdown.Tokens.RawEstimated != raw || breakdown.Tokens.DeliveredEstimated != sent {
+		t.Errorf("breakdown tokens = %+v, want raw %d and delivered %d", breakdown.Tokens, raw, sent)
+	}
+
+	delivery := breakdown.DeliveryBreakdown
+	if delivery.ReplacedByRuntime != (statsReplacedTotals{Calls: 1, ReceivedEstimated: raw}) {
+		t.Errorf("replaced = %+v, want one call and %d received tokens", delivery.ReplacedByRuntime, raw)
+	}
+	calls := delivery.Other.Calls + delivery.ReplacedByRuntime.Calls
+	for _, group := range delivery.Groups {
+		calls += group.Calls
+	}
+	if calls != breakdown.Calls.TotalWithOutput {
+		t.Errorf("groups, other and replaced hold %d calls, want %d", calls, breakdown.Calls.TotalWithOutput)
+	}
+
+	rows, err := d.StatsRows()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0].DeliveredBytes != len(delivered) {
+		t.Errorf("ranking rows = %+v, want only the delivered call", rows)
+	}
+}
+
+func TestStatsWindowWithOnlyReplacedCallsHasNoSavedShare(t *testing.T) {
+	d := setupClaudeCodeHookTest(t, claudeCodeHeadConfig)
+	mustRunClaudeCodeHook(t, d, claudeCodePersistedPayload(t, "toolu_persisted", claudeCodeLines(100)))
+
+	summary, breakdown := claudeCodeStats(t, d)
+	if summary.Calls != (statsSummaryCalls{TotalWithOutput: 1, ReplacedByRuntime: 1}) || summary.Tokens != (statsSummaryCompactTokens{}) {
+		t.Errorf("summary calls = %+v tokens = %+v, want one replaced call and no tokens", summary.Calls, summary.Tokens)
+	}
+	if breakdown.Tokens.ReductionPercent != nil || len(breakdown.DeliveryBreakdown.Groups) != 0 {
+		t.Errorf("breakdown reduction = %v groups = %+v, want neither", breakdown.Tokens.ReductionPercent, breakdown.DeliveryBreakdown.Groups)
+	}
+	var text bytes.Buffer
+	if _, err := statsBreakdownLogic(nil, "text", time.Hour, time.Now().Add(time.Second), d, &text); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(text.String(), "replaced_by_runtime") {
+		t.Errorf("breakdown text has no replaced row:\n%s", text.String())
 	}
 }
 

@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-const schemaVersion = 16
+const schemaVersion = 17
 
 const compressedTimestampMigrationBatch = 128
 
@@ -89,8 +89,13 @@ const createCompressionDispositionsTable = `CREATE TABLE IF NOT EXISTS compressi
 		disposition  TEXT NOT NULL CHECK (disposition IN ('artifact_persisted','intentional_passthrough','anti_worsening_rejected')),
 		artifact_id  TEXT REFERENCES compressed(id),
 		observed_at  TEXT NOT NULL,
+		` + passthroughReasonColumn + `,
 		CHECK ((disposition = 'artifact_persisted') = (artifact_id IS NOT NULL))
 	)`
+
+// passthroughReasonColumn says why a passthrough call's delivered output is not
+// what ktx returned. NULL means no such reason was recorded.
+const passthroughReasonColumn = `passthrough_reason TEXT CHECK (passthrough_reason IS NULL OR (passthrough_reason = 'runtime_replaced' AND disposition = 'intentional_passthrough'))`
 
 const createSessionTelemetryTable = `CREATE TABLE IF NOT EXISTS session_telemetry (
 		session_id        TEXT NOT NULL REFERENCES sessions(id),
@@ -563,7 +568,21 @@ func migrateStep(ctx context.Context, db *sql.DB, apply func(*sql.Tx) error) (bo
 		if version > schemaVersion {
 			return newerSchemaError(version)
 		}
-		if err := apply(tx); err != nil {
+		complete := false
+		if version == 16 {
+			// A real schema-16 database lacks only the passthrough reason. A
+			// version-only file has no tables and takes the ordinary repair path.
+			columns, err := tableColumns(tx, "compressed")
+			if err != nil {
+				return fmt.Errorf("db: inspect compressed: %w", err)
+			}
+			complete = len(columns) != 0
+		}
+		if complete {
+			if err := addPassthroughReason(tx); err != nil {
+				return err
+			}
+		} else if err := apply(tx); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", schemaVersion)); err != nil {
@@ -628,6 +647,9 @@ func finalizeCompressedTimestampMigration(ctx context.Context, tx *sql.Tx) (bool
 	}
 	if _, err := tx.ExecContext(ctx, `DROP TABLE compressed_timestamp_migration`); err != nil {
 		return false, fmt.Errorf("db: remove compressed timestamp migration cursor: %w", err)
+	}
+	if err := addPassthroughReason(tx); err != nil {
+		return false, err
 	}
 	if _, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", schemaVersion)); err != nil {
 		return false, fmt.Errorf("db: set schema version: %w", err)
@@ -745,6 +767,25 @@ func migrateCompressedTimestampBatchContext(ctx context.Context, db *sql.DB) (in
 	return updated, err
 }
 
+// addPassthroughReason adds the passthrough reason to compression dispositions
+// when it is missing. Existing rows keep a NULL reason.
+func addPassthroughReason(tx *sql.Tx) error {
+	if _, err := tx.Exec(createCompressionDispositionsTable); err != nil {
+		return fmt.Errorf("db: create compression dispositions: %w", err)
+	}
+	columns, err := tableColumns(tx, "compression_dispositions")
+	if err != nil {
+		return fmt.Errorf("db: inspect compression dispositions: %w", err)
+	}
+	if _, ok := columns["passthrough_reason"]; ok {
+		return nil
+	}
+	if _, err := tx.Exec(`ALTER TABLE compression_dispositions ADD COLUMN ` + passthroughReasonColumn); err != nil {
+		return fmt.Errorf("db: add passthrough reason: %w", err)
+	}
+	return nil
+}
+
 func newerSchemaError(actual int) error {
 	return &SchemaTooNewError{Actual: actual, Maximum: schemaVersion}
 }
@@ -778,6 +819,9 @@ func migrateTx(tx *sql.Tx) error {
 		return err
 	}
 	if err := migrateRuntimeEventsV8(tx); err != nil {
+		return err
+	}
+	if err := addPassthroughReason(tx); err != nil {
 		return err
 	}
 

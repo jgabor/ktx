@@ -31,18 +31,22 @@ const BAND = {
 } as const;
 
 // ktx writes window bounds with nanosecond fractions.
-function summary(minutes: number): string {
+function summary(minutes: number, schema: 10 | 11): string {
   const to = Date.parse("2026-10-22T12:00:00Z");
   const stamp = (ms: number) =>
     new Date(ms).toISOString().replace(".000Z", ".563329946Z");
   return JSON.stringify({
-    schema_version: 10,
+    schema_version: schema,
     window: {
       seconds: minutes * 60,
       from: stamp(to - minutes * 60_000),
       to: stamp(to),
     },
-    calls: { total_with_output: 300, with_compressed_artifact: 120 },
+    calls: {
+      total_with_output: 300,
+      with_compressed_artifact: 120,
+      ...(schema === 11 ? { replaced_by_runtime: 4 } : {}),
+    },
     tokens: { raw_estimated: 1_200_000, delivered_estimated: 650_000 },
     prompt_cache_token_hit_rate_pct: {
       state: "missing",
@@ -69,6 +73,7 @@ type EngineOptions = {
   store?: Record<string, unknown>;
   narrow?: boolean;
   version?: string | null;
+  schema?: 10 | 11;
 };
 
 // Hooks beneath the plugin stand for the engine: they answer the calls the
@@ -145,7 +150,7 @@ function engine(on: On, options: EngineOptions = {}): Engine {
           }
         : {
             exitCode: 0,
-            stdout: summary(window),
+            stdout: summary(window, options.schema ?? 11),
             stderr: "",
             isStdoutTruncated: false,
             isStderrTruncated: false,
@@ -199,6 +204,18 @@ test("the poll shows the band and the pane", async ($, on) => {
     );
     await ui.unmount();
   }
+});
+
+test("the band accepts summaries from an older ktx", async ($, on) => {
+  const clock = mock.clock(on);
+  engine(on, { schema: 10 });
+
+  await $.session.start({ cwd: "/", surface: "terminal", isInteractive: true });
+  await clock.settle();
+
+  expect(await band($)).toBe(
+    "ktx 15m: 46% saved · 1.2M→650k tok · 120/300 calls",
+  );
 });
 
 test("a failed poll keeps the last good data as stale", async ($, on) => {

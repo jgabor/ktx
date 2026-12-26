@@ -82,6 +82,11 @@ var expectedSchema = map[string][]string{
 		"timestamp_unix_nano",
 		"event_type",
 	},
+	"compression_dispositions": {
+		"source_id",
+		"disposition",
+		"passthrough_reason",
+	},
 }
 
 func init() {

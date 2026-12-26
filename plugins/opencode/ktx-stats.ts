@@ -27,7 +27,7 @@ export type KtxPromptCacheTokenHitRatePct =
     };
 
 export type KtxSummary = {
-  schemaVersion: 10;
+  schemaVersion: 10 | 11;
   window: {
     seconds: number;
     from: string;
@@ -153,14 +153,15 @@ function validatePromptCacheTokenHitRatePct(
   );
 }
 
-/** Validates the current ktx summary schema before any sidebar data is used. */
+/** Validates ktx summary schema 10 or 11 before any sidebar data is used. */
 export function validateKtxSummary(
   value: unknown,
   expectedWindow?: KtxStatsWindow,
 ): KtxSummary {
   const root = requiredRecord(value, "response");
   const schemaVersion = root.schema_version;
-  if (schemaVersion !== 10) invalid("schema_version", "10");
+  if (schemaVersion !== 10 && schemaVersion !== 11)
+    invalid("schema_version", "10 or 11");
 
   const window = requiredRecord(root.window, "window");
   const seconds = requiredFiniteNumber(window.seconds, "window.seconds");
@@ -185,6 +186,16 @@ export function validateKtxSummary(
       "calls.with_compressed_artifact",
       "no greater than calls.total_with_output",
     );
+  // Schema 10 has no count of calls whose output the runtime replaced.
+  const replacedByRuntime =
+    schemaVersion === 10
+      ? 0
+      : requiredCount(calls.replaced_by_runtime, "calls.replaced_by_runtime");
+  if (replacedByRuntime > totalWithOutput)
+    invalid(
+      "calls.replaced_by_runtime",
+      "no greater than calls.total_with_output",
+    );
 
   const tokens = requiredRecord(root.tokens, "tokens");
   const rawEstimated = requiredCount(
@@ -197,8 +208,11 @@ export function validateKtxSummary(
   );
   if (rawEstimated === 0 && deliveredEstimated !== 0)
     invalid("tokens.delivered_estimated", "zero when tokens.raw_estimated is zero");
-  if (totalWithOutput === 0 && (rawEstimated !== 0 || deliveredEstimated !== 0))
-    invalid("tokens", "zero totals when calls.total_with_output is zero");
+  if (
+    totalWithOutput === replacedByRuntime &&
+    (rawEstimated !== 0 || deliveredEstimated !== 0)
+  )
+    invalid("tokens", "zero totals when no call has a known delivered output");
   if (withCompressedArtifact === 0 && deliveredEstimated !== rawEstimated)
     invalid(
       "tokens.delivered_estimated",

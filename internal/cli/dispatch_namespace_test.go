@@ -345,6 +345,13 @@ func TestRunWith_DoctorDispatched(t *testing.T) {
 		)`); err != nil {
 			t.Fatalf("create compressed: %v", err)
 		}
+		if _, err := raw.Exec(`CREATE TABLE compression_dispositions (
+			source_id TEXT PRIMARY KEY REFERENCES tool_calls(id),
+			disposition TEXT NOT NULL,
+			passthrough_reason TEXT
+		)`); err != nil {
+			t.Fatalf("create compression_dispositions: %v", err)
+		}
 		// Intentionally do NOT create bench_runs. The doctor
 		// sees an absent bench_runs → warning.
 

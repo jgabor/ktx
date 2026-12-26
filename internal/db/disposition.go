@@ -14,10 +14,15 @@ const (
 	CompressionDispositionUnobserved             = "unobserved"
 )
 
+// PassthroughReasonRuntimeReplaced marks a passthrough call whose output the
+// runtime replaced before the model saw it, so its delivered size is unknown.
+const PassthroughReasonRuntimeReplaced = "runtime_replaced"
+
 // CompressionDisposition is the converged hook-processing outcome for one
 // source call. Empty Profile and Route values represent unavailable selection
 // metadata and are stored as NULL. ArtifactID is present only after promotion
-// to the first authoritative artifact.
+// to the first authoritative artifact. PassthroughReason is empty except on an
+// intentional passthrough with a known reason.
 type CompressionDisposition struct {
 	SourceID    string
 	Profile     string
@@ -25,6 +30,8 @@ type CompressionDisposition struct {
 	Disposition string
 	ArtifactID  string
 	ObservedAt  string
+
+	PassthroughReason string
 }
 
 // RecordCompressionDisposition retains the first non-artifact observation,
@@ -58,18 +65,20 @@ func (d *DB) recordCompressionDisposition(disposition *CompressionDisposition, w
 		}
 		_, err = tx.ExecContext(ctx, `
 			INSERT INTO compression_dispositions
-				(source_id, profile, route, disposition, artifact_id, observed_at)
-			VALUES (?, NULLIF(?, ''), NULLIF(?, ''), ?, NULLIF(?, ''), ?)
+				(source_id, profile, route, disposition, artifact_id, observed_at, passthrough_reason)
+			VALUES (?, NULLIF(?, ''), NULLIF(?, ''), ?, NULLIF(?, ''), ?, NULLIF(?, ''))
 			ON CONFLICT(source_id) DO UPDATE SET
 				profile = excluded.profile,
 				route = excluded.route,
 				disposition = excluded.disposition,
 				artifact_id = excluded.artifact_id,
-				observed_at = excluded.observed_at
+				observed_at = excluded.observed_at,
+				passthrough_reason = excluded.passthrough_reason
 			WHERE compression_dispositions.disposition <> 'artifact_persisted'
 			  AND excluded.disposition = 'artifact_persisted'`,
 			disposition.SourceID, disposition.Profile, disposition.Route,
 			disposition.Disposition, disposition.ArtifactID, disposition.ObservedAt,
+			disposition.PassthroughReason,
 		)
 		return err
 	}); err != nil {
@@ -92,6 +101,15 @@ func validateCompressionDisposition(disposition *CompressionDisposition) error {
 	}
 	if disposition.Route != "" && disposition.Route != "matched" && disposition.Route != "default_fallback" {
 		return fmt.Errorf("db: record compression disposition: invalid route %q", disposition.Route)
+	}
+	switch disposition.PassthroughReason {
+	case "":
+	case PassthroughReasonRuntimeReplaced:
+		if disposition.Disposition != CompressionDispositionIntentionalPassthrough {
+			return fmt.Errorf("db: record compression disposition: %s cannot carry a passthrough reason", disposition.Disposition)
+		}
+	default:
+		return fmt.Errorf("db: record compression disposition: invalid passthrough reason %q", disposition.PassthroughReason)
 	}
 	switch disposition.Disposition {
 	case CompressionDispositionArtifactPersisted:
@@ -137,11 +155,11 @@ func requireCompressionDispositionReferences(ctx context.Context, tx *sql.Tx, di
 // GetCompressionDisposition returns the retained projection for sourceID.
 func (d *DB) GetCompressionDisposition(sourceID string) (CompressionDisposition, error) {
 	var disposition CompressionDisposition
-	var profile, route, artifactID sql.NullString
+	var profile, route, artifactID, passthroughReason sql.NullString
 	err := d.db.QueryRow(`
-		SELECT source_id, profile, route, disposition, artifact_id, observed_at
+		SELECT source_id, profile, route, disposition, artifact_id, observed_at, passthrough_reason
 		FROM compression_dispositions WHERE source_id = ?`, sourceID).Scan(
-		&disposition.SourceID, &profile, &route, &disposition.Disposition, &artifactID, &disposition.ObservedAt,
+		&disposition.SourceID, &profile, &route, &disposition.Disposition, &artifactID, &disposition.ObservedAt, &passthroughReason,
 	)
 	if err == sql.ErrNoRows {
 		return CompressionDisposition{}, ErrNotFound
@@ -152,5 +170,6 @@ func (d *DB) GetCompressionDisposition(sourceID string) (CompressionDisposition,
 	disposition.Profile = profile.String
 	disposition.Route = route.String
 	disposition.ArtifactID = artifactID.String
+	disposition.PassthroughReason = passthroughReason.String
 	return disposition, nil
 }

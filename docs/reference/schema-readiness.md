@@ -27,7 +27,8 @@ Schema 15 preparation commits at most 128 compressed rows per unit and advances
 its primary-key cursor in the same transaction. Valid timestamps receive their
 sortable form, malformed timestamps remain null but still advance the cursor,
 and new artifacts populate both timestamp forms. One final transaction removes
-the cursor and publishes schema 16. It does not build a history-sized index.
+the cursor and publishes the current schema. It does not build a history-sized
+index. Schema 16 preparation adds one nullable column in a single transaction.
 
 Explicit disposable or operator-owned paths retain their existing ownership
 rules. A schema newer than the binary always fails before writes. Recovery is
@@ -82,19 +83,21 @@ SHA-256 was
 `e23dce01cd965128796c879501a67da10285e5c742814ce9b4f88852491c69e6`.
 Both fixtures passed `PRAGMA integrity_check`.
 
-Fixture generation is deterministic. Initialize schema 16 with one `ktx write`,
+Fixture generation is deterministic. Initialize the current schema with one `ktx write`,
 then insert 3,200 tool calls whose IDs are a `p` prefix plus a 15-character
 base-26 sequence, whose payload is `CAST(zeroblob(1000000) AS TEXT)`, and whose
 sortable timestamp is `1704067200000000000 + i × 19719224757757` for
 `i = 0..3199`. The schema-15 fixture expands the exact retained historical
 schema-15 database, clears its evidence tables, and inserts one source and one
-compressed row per generated timestamp without changing its physical schema.
+compressed row per generated timestamp without changing its physical schema. The
+schema-16 fixture is made the same way from the exact schema-16 database that
+v0.1.0 creates, with sortable artifact timestamps and one disposition per source.
 
 The current-schema probe ran `ktx list --format json`. The baseline migration
 probe ran `ktx db --path <copy> migrate` against a fresh disposable copy for
-each sample and verified schema 16 afterward. The release probe instead uses a
+each sample and verified the current schema afterward. The release probe instead uses a
 normal `ktx list` readiness operation while the OpenCode package's production
-hook and telemetry callback wait on the same schema-15 copy. The existing
+hook and telemetry callback wait on the same copy, once for each prior schema. The existing
 generated-adapter lifecycle helper releases all three participants only after
 it observes their overlap. `strace -ttt -e trace=fcntl,flock` measures each
 successful exclusive-lock interval without tracing unrelated runtime process
@@ -153,7 +156,7 @@ hashes, physical-schema fingerprints, source and artifact payload counts, and
 the complete timestamp-distribution check finish. Before any release workload,
 the gate recomputes that record from the consumed database and file, compares it
 with the prepared manifest, and binds its physical schema to the exact retained
-schema-15 authority. `smoke` and `measure` reuse the fixtures. Each phase and
+authority for that schema, 15 or 16. `smoke` and `measure` reuse the fixtures. Each phase and
 sample reports progress to stderr, including the maximum individual exclusive
 lock interval observed for each sample. Child output and syscall traces spool to
 temporary files while resource polling runs, so trace volume cannot block child
@@ -184,10 +187,10 @@ env -u KTX_DB \
 ```
 
 The target fails if either path or any prerequisite is missing. It builds KTX,
-recomputes and verifies the exact 3.2 GB schema-15 fixture before workload,
-measures five production-scale copies under concurrent generated hook,
+recomputes and verifies the exact 3.2 GB schema-15 and schema-16 fixtures before
+workload, measures five production-scale copies of each under concurrent generated hook,
 telemetry, and query traffic, and checks exact evidence after every sample. It
-also kills a migration after a durable cursor advance and validates recovery
+also kills a schema-15 migration after a durable cursor advance and validates recovery
 immediately after the waiting normal query completes. It does not run a repair
 migration. The compact report retains every raw sample and lock-interval array,
 plus exact correctness observations and a hash of the full raw report. A passing

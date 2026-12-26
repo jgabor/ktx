@@ -419,6 +419,9 @@ type claudeCodeToolResponse struct {
 	output      string
 	interrupted bool
 	replaceable bool
+	// replacedByRuntime reports that Claude Code shows the model its own
+	// preview instead of stdout.
+	replacedByRuntime bool
 }
 
 // decodeClaudeCodeToolResponse extracts the recorded output and decides,
@@ -448,6 +451,7 @@ func decodeClaudeCodeToolResponse(raw json.RawMessage) claudeCodeToolResponse {
 	}
 	_, background := response.fields["backgroundTaskId"]
 	_, persisted := response.fields["persistedOutputPath"]
+	response.replacedByRuntime = stdoutString && persisted
 	response.replaceable = stdoutString && !jsonTrue(response.fields["isImage"]) && !response.interrupted && !background && !persisted
 	return response
 }
@@ -836,6 +840,9 @@ func runHook(stdin io.Reader, db *dbpkg.DB, stdout, stderr io.Writer, runtime st
 			// is recorded as passthrough without running the pipeline and no
 			// savings are counted that the model never received.
 			execution = pipelineExecution{output: tc.Output}
+			if claudeResponse.replacedByRuntime {
+				execution.passthroughReason = dbpkg.PassthroughReasonRuntimeReplaced
+			}
 		} else {
 			// Route selection and transformation stay outside exclusive database
 			// coordination. Source-only retries can still produce their first artifact.
@@ -990,7 +997,9 @@ func recordHookCompressionDispositionObserved(database hookDispositionStore, sou
 		disposition = dbpkg.CompressionDispositionArtifactPersisted
 	}
 	profile, route := execution.profile, execution.route
+	passthroughReason := execution.passthroughReason
 	if artifactID != "" {
+		passthroughReason = ""
 		artifact, err := database.GetCompressed(artifactID)
 		if err != nil {
 			return err
@@ -1010,7 +1019,8 @@ func recordHookCompressionDispositionObserved(database hookDispositionStore, sou
 	err = database.RecordCompressionDisposition(&dbpkg.CompressionDisposition{
 		SourceID: sourceID, Profile: profile, Route: route,
 		Disposition: disposition, ArtifactID: artifactID,
-		ObservedAt: time.Now().UTC().Format(time.RFC3339Nano),
+		ObservedAt:        time.Now().UTC().Format(time.RFC3339Nano),
+		PassthroughReason: passthroughReason,
 	})
 	if err == nil {
 		observeHookCommit(observe, dbpkg.OperationDisposition)

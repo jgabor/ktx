@@ -70,6 +70,7 @@ type pipelineExecution struct {
 	transformed           bool
 	structuredFallback    bool
 	antiWorseningRejected bool
+	passthroughReason     string
 }
 
 func (e pipelineExecution) pipelineRecord() string {

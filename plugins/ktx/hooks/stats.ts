@@ -82,13 +82,15 @@ function validatePromptCacheHitRate(value: unknown): void {
   );
 }
 
-/** Validates schema 10 of `ktx stats summary --format json` for a window. */
+/** Validates schema 10 or 11 of `ktx stats summary --format json` for a window. */
 export function validateKtxSummary(
   value: unknown,
   expectedWindow: KtxStatsWindow,
 ): KtxSummary {
   const root = requiredRecord(value, "response");
-  if (root.schema_version !== 10) invalid("schema_version", "10");
+  const schemaVersion = root.schema_version;
+  if (schemaVersion !== 10 && schemaVersion !== 11)
+    invalid("schema_version", "10 or 11");
 
   const window = requiredRecord(root.window, "window");
   const seconds = requiredFiniteNumber(window.seconds, "window.seconds");
@@ -118,6 +120,16 @@ export function validateKtxSummary(
       "calls.with_compressed_artifact",
       "no greater than calls.total_with_output",
     );
+  // Schema 10 has no count of calls whose output the runtime replaced.
+  const replacedByRuntime =
+    schemaVersion === 10
+      ? 0
+      : requiredCount(calls.replaced_by_runtime, "calls.replaced_by_runtime");
+  if (replacedByRuntime > totalWithOutput)
+    invalid(
+      "calls.replaced_by_runtime",
+      "no greater than calls.total_with_output",
+    );
 
   const tokens = requiredRecord(root.tokens, "tokens");
   const rawEstimated = requiredCount(
@@ -133,8 +145,11 @@ export function validateKtxSummary(
       "tokens.delivered_estimated",
       "zero when tokens.raw_estimated is zero",
     );
-  if (totalWithOutput === 0 && (rawEstimated !== 0 || deliveredEstimated !== 0))
-    invalid("tokens", "zero totals when calls.total_with_output is zero");
+  if (
+    totalWithOutput === replacedByRuntime &&
+    (rawEstimated !== 0 || deliveredEstimated !== 0)
+  )
+    invalid("tokens", "zero totals when no call has a known delivered output");
   if (withCompressedArtifact === 0 && deliveredEstimated !== rawEstimated)
     invalid(
       "tokens.delivered_estimated",

@@ -80,8 +80,8 @@ func TestCompressionDispositionMigrationDoesNotBackfill(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer database.Close()
-	if MaxSupportedSchema() != 16 {
-		t.Fatalf("MaxSupportedSchema = %d, want 16", MaxSupportedSchema())
+	if MaxSupportedSchema() != 17 {
+		t.Fatalf("MaxSupportedSchema = %d, want 17", MaxSupportedSchema())
 	}
 	var rows int
 	if err := database.db.QueryRow(`SELECT count(*) FROM compression_dispositions`).Scan(&rows); err != nil {
@@ -102,6 +102,55 @@ func TestCompressionDispositionMigrationDoesNotBackfill(t *testing.T) {
 		}
 		if rows != 0 {
 			t.Fatalf("migrated %s rows = %d, want 0", table, rows)
+		}
+	}
+}
+
+func TestSchema16To17AddsAnEmptyPassthroughReason(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "schema-16.db")
+	raw := openHistoricalSchema(t, path, 16)
+	if _, err := raw.Exec(`
+		INSERT INTO sessions (id, agent, started_at, last_seen_at, tool_call_count) VALUES ('sessionsixteenxx', 'claude-code', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', 1);
+		INSERT INTO tool_calls (id, session_id, tool, input, output, content_hash, timestamp) VALUES ('sourcesixteenxxx', 'sessionsixteenxx', 'Bash', '{}', 'original', '', '2026-01-01T00:00:00Z');
+		INSERT INTO compression_dispositions (source_id, disposition, observed_at) VALUES ('sourcesixteenxxx', 'intentional_passthrough', '2026-01-01T00:00:01Z')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := raw.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// The second open must find nothing left to do.
+	for range 2 {
+		database, err := Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := database.GetCompressionDisposition("sourcesixteenxxx")
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := CompressionDisposition{SourceID: "sourcesixteenxxx", Disposition: CompressionDispositionIntentionalPassthrough, ObservedAt: "2026-01-01T00:00:01Z"}
+		if got != want {
+			t.Errorf("migrated disposition = %+v, want %+v", got, want)
+		}
+		if _, err := database.db.Exec(`UPDATE compression_dispositions SET passthrough_reason = 'other'`); err == nil {
+			t.Error("migrated column accepted an unknown passthrough reason")
+		}
+		if err := database.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestPassthroughReasonNeedsAnIntentionalPassthrough(t *testing.T) {
+	d := openMemoryDB(t)
+	source := seedSessionAndCalls(t, d, []callFixture{{id: "reasonsourcexxxx", output: "original"}})[0]
+	for _, disposition := range []CompressionDisposition{
+		{SourceID: source, Disposition: CompressionDispositionAntiWorseningRejected, PassthroughReason: PassthroughReasonRuntimeReplaced, ObservedAt: "2026-01-01T00:00:00Z"},
+		{SourceID: source, Disposition: CompressionDispositionIntentionalPassthrough, PassthroughReason: "other", ObservedAt: "2026-01-01T00:00:00Z"},
+	} {
+		if err := d.RecordCompressionDisposition(&disposition); err == nil {
+			t.Errorf("accepted %+v", disposition)
 		}
 	}
 }

@@ -74,7 +74,8 @@ their changes and the new version in one transaction. Schema 15 preparation is
 the exception: it commits resumable row batches while `user_version` remains 15.
 Each failed or interrupted transaction rolls back only its current unit; prior
 committed units remain valid and the next database-backed invocation resumes
-from the durable cursor. Final publication of schema 16 is atomic.
+from the durable cursor. Its final transaction atomically publishes the current
+schema.
 
 Every ordinary managed writer rechecks `user_version` inside its exclusive
 coordination lease and each retried SQLite transaction, before evidence mutation.
@@ -160,9 +161,16 @@ create or infer artifacts, dispositions, recovery evidence, or runtime evidence.
 It scans the compressed primary key forward in fixed-size units and advances its
 migration-specific cursor in the same transaction as each update. New artifact
 writes populate the sortable value during partial progress. Once no key remains
-after the cursor, one final transaction removes the cursor and publishes schema 16. No compressed-timestamp index is created because current queries first
+after the cursor, one final transaction removes the cursor and publishes the current schema. No compressed-timestamp index is created because current queries first
 select by source and the existing source index narrows candidates before
 timestamp and ID ordering.
+
+Schema 17 adds a nullable `passthrough_reason` to `compression_dispositions`. Its
+only value, `runtime_replaced`, marks an intentional passthrough whose output the
+runtime replaced before the model saw it. A schema 16 database gains the column in
+one short transaction without touching other tables; a schema 15 database gains it
+in the final transaction of its batched preparation. Existing rows keep NULL: the
+earlier evidence cannot show which calls were replaced, so nothing is inferred.
 
 Supported Linux ktx readers and writers coordinate on the physical database file with
 writer-preferred admission. Once a writer is waiting, later supported readers

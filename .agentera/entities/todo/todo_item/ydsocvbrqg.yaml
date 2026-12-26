@@ -22,12 +22,16 @@ record:
     gate: null
     queue_rank: 47
     order_reason: Should ship in the same release as the passthrough fix, so no release records these calls without the reason.
-  status: open
+  status: resolved
   reconciliation:
     schema_version: agentera.todoReconciliation.v1
     public:
       present: true
       description: "[feature] Leave runtime-replaced calls out of the saved share"
       severity: normal
-      status: open
-      order: 26
+      status: resolved
+      order: 58
+  lifecycle:
+    operation: resolve
+    reason: Schema 17 stores why the runtime replaced a result, stats leave those calls out of raw, delivered and saved-share figures, both plugins accept summary schemas 10 and 11, and the schema release gate passed for upgrades from schemas 15 and 16.
+    date: 2026-12-26

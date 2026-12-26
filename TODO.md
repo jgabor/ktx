@@ -41,7 +41,6 @@ Open tasks follow their first appearance in the previous backlog. Pending gates 
 - [ ] [id:gzwgisdpzn] [discussion] Command surface pairs — Run a structured discussion and record whether ktx moves to text, pipe and JSON command pairs, how each pair behaves, and how existing callers migrate. → [Question](ARCHITECTURE.md#command-surface-pairs)
 - [ ] [id:qdqmzwhpqh] [feature] Record recovery attempts for every hook runtime
 - [ ] [id:zrssvfarjn] [task] Follow text recovery output in benchmark recovery checks
-- [ ] [id:ydsocvbrqg] [feature] Leave runtime-replaced calls out of the saved share
 
 ## ✓ Resolved
 
@@ -104,3 +103,4 @@ Open tasks follow their first appearance in the previous backlog. Pending gates 
 - [x] [id:jsrqxnttgj] [feature] Publish the ktx Codex plugin from this repository's marketplace
 - [x] [id:bihmdsdknn] [task] Switch OpenCode and Codex between the checkout and the release with mage
 - [x] [id:iirciuqxwe] [discussion] Agent recovery path — Run a structured discussion and record what agents receive from recovery, which command the footer names, and whether recovery inside compound shell commands is recognized. → [Question](ARCHITECTURE.md#agent-recovery-path)
+- [x] [id:ydsocvbrqg] [feature] Leave runtime-replaced calls out of the saved share

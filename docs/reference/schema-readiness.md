@@ -64,24 +64,28 @@ KTX RSS, and 893,936,754 ns total completion. Readiness and journal limits are
 unchanged. Per-process RSS remains supporting evidence and does not replace the
 aggregate memory criterion.
 
-The controlled host was `allspark`: Linux 7.2.0-1-cachyos, AMD Ryzen 7 9800X3D
+The controlled host was `allspark`: Linux 7.2.0-1-cachyos for the baseline and
+7.3.9-2-cachyos for the current passing authority, AMD Ryzen 7 9800X3D
 (8 cores, 16 logical CPUs), 32,671,715,328 bytes RAM, and the repository on a
 Btrfs NVMe volume. Samples were pinned to logical CPU 2 with `GOMAXPROCS=1`.
 The current passing authority measured `build/ktx`, SHA-256
-`aa9bfbff7142a73e52b9a46ae4f6df9e9f14833c453c8bab44740db878c56825`,
-build version `dev`, maximum schema 16. Its report role is
+`f514c778e67c67374198f0e0de5c02ef87d5ec7fa55579d46a0e076aa1fbf14b`,
+build version `dev`, maximum schema 17. Its report role is
 `current_passing_authority`.
 
 The minimal workload was a 180,224-byte current-schema database with one session
 and one tool call. The production-shaped current database was 3,205,054,464 bytes with
 3,201 tool calls, 3,200,000,004 payload bytes, and timestamps distributed from
 2024-01-01 through 2026-01-01. Its SHA-256 was
-`5a518c5da4d1dd4621e045b5d954485e8637455d619eb650a906afb18354922b`.
+`26ecc258596c88cba555843fe5069cd69cc5338d1d9616bccd5d3ba687348a5f`.
 The schema-15 migration fixture is 3,205,681,152 bytes with 3,200 compressed
 artifact timestamps distributed from 2024-01-01 through 2025-12-31; its
 SHA-256 was
-`e23dce01cd965128796c879501a67da10285e5c742814ce9b4f88852491c69e6`.
-Both fixtures passed `PRAGMA integrity_check`.
+`1a7a741c6b958ecdd37acd69d0be9b89653e8f6e505b8a4edf8006762e325362`.
+The schema-16 migration fixture is 3,206,103,040 bytes with the same rows and
+timestamps; its SHA-256 was
+`26c2e642ab6327f5cf127037d533c073250c08086dbc6a82bf6a626a96a5c0e3`.
+Every fixture passed `PRAGMA integrity_check`.
 
 Fixture generation is deterministic. Initialize the current schema with one `ktx write`,
 then insert 3,200 tool calls whose IDs are a `p` prefix plus a 15-character
@@ -216,11 +220,21 @@ combined samples and automatic query recovery. It failed only the former lock
 and completion limits. The approved revision does not relabel that report as a
 pass.
 
-The current passing authority used the revised limits. Its five measured
-combined samples had worst values of 3,652,334 ns readiness, 233,541,012 ns
-maximum individual exclusive lock hold, 41,552 bytes journal growth, 47,169,536
-bytes aggregate concurrent KTX RSS, and 490,036,964 ns total completion. The
-maximum supporting one-process RSS was 19,238,912 bytes. All samples retained
-exact generated-adapter and migration evidence, and normal-query interruption
-recovery passed without a repair migration. The report SHA-256 is
-`87d6205e0554b007d1052baa8a27f3ae053e7a28a98cbae64d4230c4fbafb61c`.
+The current passing authority used the revised limits. Worst values over the five
+measured combined samples for each prior schema were:
+
+| Metric                       |  Schema 15 to 17 |  Schema 16 to 17 |
+| ---------------------------- | ---------------: | ---------------: |
+| Readiness latency            |     4,530,430 ns |     3,436,565 ns |
+| Maximum exclusive lock hold  |     5,718,946 ns |    16,481,876 ns |
+| Journal growth               |     41,552 bytes |     21,032 bytes |
+| Aggregate concurrent KTX RSS | 48,971,776 bytes | 46,968,832 bytes |
+| Total completion             |   504,820,824 ns |   374,793,291 ns |
+
+The maximum supporting one-process RSS was 18,964,480 bytes. The slowest
+readiness overall was 21,318,953 ns, on the production-shaped current database.
+Earlier reports paired lock and unlock calls by thread, so their lock-hold
+values are not comparable with these. All samples retained exact
+generated-adapter and migration evidence, and normal-query interruption recovery
+passed without a repair migration. The report SHA-256 is
+`b8dec6e3fd97afc9f6cee1eee27bb0ed8fc75c1dae25df417bc84760ad2dac5d`.

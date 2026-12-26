@@ -135,8 +135,8 @@ without an upgrade changes nothing. A ktx without a release number (`dev`, a
 pseudo-version) installs the unpinned `@jgabor/ktx` and says so, replacing a
 release pin; it keeps only an existing checkout folder entry from
 `mage install`. Remove the old separate `opencode-ktx` sidebar from `tui.json`,
-or OpenCode shows two ktx panels. The npm
-install needs ktx v0.2.0 or newer. If `opencode plugin` fails, every config file
+or OpenCode shows two ktx panels. If npm
+has no `@jgabor/ktx` for the release yet, use `mage install` from a checkout. If `opencode plugin` fails, every config file
 is put back as it was. Without `opencode` on `PATH`, install changes nothing
 and prints the commands; a scope that already has the right entry is reported
 as installed.

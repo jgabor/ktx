@@ -26,7 +26,7 @@ func TestInitAndTelemetryHelpDocumentOpenCodeIntegration(t *testing.T) {
 		"`opencode plugin -g @jgabor/ktx@<version>`",
 		"replaces the older pin",
 		"installs the unpinned @jgabor/ktx",
-		"from a ktx checkout instead, run `mage install`",
+		"If npm has no @jgabor/ktx for this release yet, use `mage install` from a",
 		"event for optional model-step",
 		"tool.execute.after for tool-result compression",
 		"KTX_SESSION_ID",

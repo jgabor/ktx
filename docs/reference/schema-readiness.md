@@ -99,9 +99,11 @@ each sample and verified the current schema afterward. The release probe instead
 normal `ktx list` readiness operation while the OpenCode package's production
 hook and telemetry callback wait on the same copy, once for each prior schema. The existing
 generated-adapter lifecycle helper releases all three participants only after
-it observes their overlap. `strace -ttt -e trace=fcntl,flock` measures each
-successful exclusive-lock interval without tracing unrelated runtime process
-lifecycle. The sample records the maximum individual interval rather than the
+it observes their overlap. `strace -y -ttt -e trace=fcntl,flock` measures
+each successful exclusive-lock interval without tracing unrelated runtime process
+lifecycle. Holds are paired by locked file, because a Go process can release a lock
+from another thread than the one that took it, and calls that strace splits in two
+are joined first. The sample records the maximum individual interval rather than the
 span from the first lock through the last unlock. A 0.5 ms poll measures
 journal/WAL/SHM growth and every participating KTX process. Aggregate concurrent
 KTX RSS owns the memory criterion; each process peak and the maximum individual

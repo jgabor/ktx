@@ -116,6 +116,39 @@ class MeasureTest(unittest.TestCase):
 
         self.assertEqual(result["stdout"], "done")
 
+    def test_lock_holds_survive_split_calls_and_thread_changes(self):
+        trace = "\n".join(
+            [
+                "[pid   11] 100.000 flock(6</db>, LOCK_EX|LOCK_NB <unfinished ...>",
+                "[pid   12] 100.001 flock(7</other>, LOCK_SH) = 0",
+                "[pid   11] 100.002 <... flock resumed>) = 0",
+                "[pid   13] 100.004 flock(9</db>, LOCK_EX|LOCK_NB) = -1 EAGAIN (Resource temporarily unavailable)",
+                "[pid   12] 100.010 flock(6</db>, LOCK_UN <unfinished ...>",
+                "[pid   13] 100.011 flock(8</third>, LOCK_UN) = 0",
+                "[pid   12] 100.012 <... flock resumed>) = 0",
+                "[pid   13] 100.300 flock(9</db>, LOCK_EX|LOCK_NB) = 0",
+                "[pid   13] 100.305 flock(9</db>, LOCK_UN) = 0",
+            ]
+        )
+        starts, intervals, observations, _ = (
+            schema_readiness_evidence.exclusive_lock_observations(trace, "flock")
+        )
+        self.assertEqual(starts, [100.002, 100.300])
+        self.assertEqual([round(value / 1e6) for value in intervals], [10, 5])
+        self.assertEqual([item["started_epoch"] for item in observations], starts)
+
+    def test_lock_without_a_visible_release_is_not_dropped(self):
+        trace = "\n".join(
+            [
+                "100.000 flock(6</db>, LOCK_EX) = 0",
+                "100.020 flock(7</other>, LOCK_SH) = 0",
+            ]
+        )
+        _, intervals, _, _ = schema_readiness_evidence.exclusive_lock_observations(
+            trace, "flock"
+        )
+        self.assertEqual([round(value / 1e6) for value in intervals], [20])
+
     def test_consumed_fixture_must_match_recomputed_manifest_record(self):
         actual = {
             "bytes": 3205681152,

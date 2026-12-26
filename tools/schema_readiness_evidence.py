@@ -397,52 +397,75 @@ def binary_database_rss(binary, database):
     return resident
 
 
+def completed_calls(stderr):
+    """Yield (thread, completion time, call), joining calls strace split in two."""
+    unfinished = {}
+    for line in stderr.splitlines():
+        match = re.match(r"(?:\[pid +(\d+)\] )?(\d+\.\d+) (.*)", line)
+        if not match:
+            continue
+        thread = match.group(1) or "main"
+        text = match.group(3)
+        if text.endswith("<unfinished ...>"):
+            unfinished[thread] = text.removesuffix("<unfinished ...>").rstrip()
+            continue
+        resumed = re.match(r"<\.\.\. \w+ resumed>(.*)", text)
+        if resumed:
+            if thread not in unfinished:
+                continue
+            text = unfinished.pop(thread) + resumed.group(1)
+        yield thread, float(match.group(2)), text
+
+
 def exclusive_lock_observations(stderr, lock_kind):
+    """Measure exclusive holds per locked file.
+
+    A Go process can release a lock from another thread than the one that took
+    it, so threads cannot pair the two calls. One file has at most one exclusive
+    holder, so its next release, or its next exclusive lock, ends the hold.
+    """
     active = {}
     starts = []
-    intervals = []
     observations = []
     unlocks = []
-    for line in stderr.splitlines():
-        timestamp = re.search(r"(?:\[pid +(\d+)\] )?(\d+\.\d+)", line)
-        if not timestamp:
-            continue
-        pid = timestamp.group(1) or "main"
-        stamp = float(timestamp.group(2))
+
+    def finish(path, stamp):
+        thread, started = active.pop(path)
+        observations.append(
+            {
+                "pid": thread,
+                "started_epoch": started,
+                "duration_ns": round((stamp - started) * 1e9),
+            }
+        )
+
+    last = 0
+    for thread, stamp, call in completed_calls(stderr):
+        last = stamp
         if lock_kind == "flock":
-            lock = re.search(
-                r"flock\((\d+), (LOCK_EX|LOCK_SH|LOCK_UN)(?:\|LOCK_NB)?\)\s+= 0$",
-                line,
+            lock = re.match(
+                r"flock\(\d+<(.*)>, (LOCK_EX|LOCK_SH|LOCK_UN)(?:\|LOCK_NB)?\)\s+= 0$",
+                call,
             )
-            if not lock:
-                continue
-            key = (pid, lock.group(1))
-            exclusive = lock.group(2) == "LOCK_EX"
         else:
-            lock = re.search(
-                r"fcntl\((\d+), F_SETLKW?, \{l_type=(F_WRLCK|F_RDLCK|F_UNLCK).*\}\)\s+= 0$",
-                line,
+            lock = re.match(
+                r"fcntl\(\d+<(.*)>, F_SETLKW?, \{l_type=(F_WRLCK|F_RDLCK|F_UNLCK).*\}\)\s+= 0$",
+                call,
             )
-            if not lock:
-                continue
-            key = (pid, lock.group(1))
-            exclusive = lock.group(2) == "F_WRLCK"
-        if exclusive:
-            if key not in active:
-                active[key] = stamp
-                starts.append(stamp)
-        else:
-            if (lock_kind == "flock" and "LOCK_UN" in line) or (
-                lock_kind == "fcntl" and "F_UNLCK" in line
-            ):
-                unlocks.append(stamp)
-            if key in active:
-                started = active.pop(key)
-                duration = round((stamp - started) * 1e9)
-                intervals.append(duration)
-                observations.append(
-                    {"pid": pid, "started_epoch": started, "duration_ns": duration}
-                )
+        if not lock:
+            continue
+        path, kind = lock.groups()
+        if path in active:
+            finish(path, stamp)
+        if kind in ("LOCK_EX", "F_WRLCK"):
+            active[path] = (thread, stamp)
+            starts.append(stamp)
+        elif kind in ("LOCK_UN", "F_UNLCK"):
+            unlocks.append(stamp)
+    # A hold with no visible release lasted at most until the last traced call.
+    for path in list(active):
+        finish(path, last)
+    intervals = [item["duration_ns"] for item in observations]
     return starts, intervals, observations, unlocks
 
 
@@ -461,6 +484,7 @@ def measure(
                 "-c",
                 CPU,
                 "strace",
+                "-y",
                 "-f",
                 "-ttt",
                 "-e",

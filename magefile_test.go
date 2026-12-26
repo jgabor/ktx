@@ -753,7 +753,7 @@ func (f *fakeCodexCLI) run(name string, args ...string) (string, string, error) 
 		}
 		data, _ := json.Marshal(map[string]any{"marketplaces": list})
 		return string(data), "WARNING: proceeding", nil
-	case name == "/bin/codex" && call == "plugin list --json":
+	case name == "/bin/codex" && call == "plugin list --marketplace ktx --json":
 		if f.installed {
 			return `{"installed":[{"pluginId":"other@other"},{"pluginId":"ktx@ktx"}]}`, "", nil
 		}

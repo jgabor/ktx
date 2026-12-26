@@ -156,7 +156,8 @@ func readCodexState(codex string) (codexState, error) {
 			break
 		}
 	}
-	raw, err = runCodex(codex, "plugin", "list", "--json")
+	// Without the filter Codex also asks its remote marketplaces, which can stall.
+	raw, err = runCodex(codex, "plugin", "list", "--marketplace", codexMarketplaceName, "--json")
 	if err != nil {
 		return state, err
 	}

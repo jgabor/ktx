@@ -102,8 +102,8 @@ For OpenCode, `ktx init opencode` installs the `@jgabor/ktx` npm package
 (compression plus a statistics sidebar) through `opencode plugin`, pinned to
 your ktx release. After you upgrade ktx, run `ktx init opencode` again to move
 the pin to the new release; `ktx init opencode --uninstall` removes ktx's
-entries. The npm install needs a ktx release that includes the package; until
-one is published, run `mage install` from a ktx checkout instead.
+entries. If npm has no `@jgabor/ktx` for your release yet, run `mage install`
+from a ktx checkout instead.
 
 For Claude Code, `ktx init claude` installs the `ktx@ktx` plugin through the
 `claude` CLI, or prints the commands when `claude` isn't on `PATH`. Inside
@@ -119,9 +119,8 @@ See the
 
 For Codex, `ktx init codex` installs the `ktx@ktx` Codex plugin through the
 `codex` CLI, or prints the commands when `codex` isn't on `PATH`. Then start a
-new Codex session, run `/hooks`, and trust the `ktx` hook. This needs a ktx
-release that includes the Codex plugin; until one ships, v0.1.0 still merges a
-hook, so install from a checkout as the Codex guide describes. See the
+new Codex session, run `/hooks`, and trust the `ktx` hook. This needs ktx
+v0.2.0 or newer. See the
 [Codex guide](docs/guides/codex.md) for statistics, updates, and hooks left by
 earlier ktx versions.
 

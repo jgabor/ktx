@@ -434,7 +434,8 @@ func readCodexSetup(codex string, hookFiles []string, runner installRunner, stdo
 			PluginID string `json:"pluginId"`
 		} `json:"installed"`
 	}
-	if err := read(&plugins, "plugin", "list", "--json"); err != nil {
+	// Without the filter Codex also asks its remote marketplaces, which can stall.
+	if err := read(&plugins, "plugin", "list", "--marketplace", codexMarketplaceID, "--json"); err != nil {
 		return nil, err
 	}
 	for _, plugin := range plugins.Installed {

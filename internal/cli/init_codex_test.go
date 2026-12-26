@@ -23,7 +23,7 @@ echo "WARNING: proceeding, even though we could not create PATH aliases" >&2
 printf '%s\n' "$*" >> "$dir/calls"
 case "$*" in
 "plugin marketplace list --json") cat "$dir/marketplaces.json"; exit 0 ;;
-"plugin list --json") cat "$dir/plugins.json"; exit 0 ;;
+"plugin list --marketplace ktx --json") cat "$dir/plugins.json"; exit 0 ;;
 esac
 if [ -f "$dir/fail" ]; then
   echo "network unreachable" >&2
@@ -110,7 +110,7 @@ func (f fakeCodex) calls(t *testing.T) []string {
 	}
 	changes := []string{}
 	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
-		if !strings.HasSuffix(line, "list --json") {
+		if !strings.HasPrefix(line, "plugin list ") && line != "plugin marketplace list --json" {
 			changes = append(changes, line)
 		}
 	}

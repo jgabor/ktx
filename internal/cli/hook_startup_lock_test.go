@@ -59,6 +59,16 @@ func TestHookRetriesStartupLock(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Process startup and the hook's durable writes depend on the host, not on
+	// the lock. Time the same hook without a lock to separate that cost.
+	unlocked, unlockedOutput := startHookStartupHelper(t, "hook", path, "", "")
+	unlocked.Stdin = bytes.NewBufferString(`{"id":"hookstartupfreea","tool":"bash","input":"true","output":"ok","timestamp":"2026-07-21T00:00:00Z"}` + "\n")
+	unlockedStarted := time.Now()
+	if err := unlocked.Run(); err != nil {
+		t.Fatalf("ktx hook without a lock: %v\n%s", err, unlockedOutput.String())
+	}
+	unlockedElapsed := time.Since(unlockedStarted)
+
 	ready := path + ".ready"
 	release := path + ".release"
 	holder, holderOutput := startHookStartupHelper(t, "hold-exclusive", path, ready, release)
@@ -86,11 +96,11 @@ func TestHookRetriesStartupLock(t *testing.T) {
 	if err := hook.Wait(); err != nil {
 		t.Fatalf("ktx hook under startup lock: %v\nhook output: %s\nholder output: %s", err, hookOutput.String(), holderOutput.String())
 	}
-	// Include one driver busy-wait beyond the retry deadline for process startup
-	// and race-instrumentation scheduling overhead. The attempt cap remains the
-	// production bound on SQLite waits.
-	if elapsed := time.Since(started); elapsed > 3*time.Second {
-		t.Fatalf("hook startup retry exceeded bound: elapsed %s", elapsed)
+	// The lock may add at most the two-second startup budget. The unlocked run
+	// covers process startup, race instrumentation, and disk writes. The attempt
+	// cap remains the production bound on SQLite waits.
+	if elapsed := time.Since(started); elapsed > 2*time.Second+unlockedElapsed {
+		t.Fatalf("hook startup retry exceeded bound: elapsed %s, %s without a lock", elapsed, unlockedElapsed)
 	}
 	if err := holder.Wait(); err != nil {
 		t.Fatalf("exclusive lock holder: %v\n%s", err, holderOutput.String())

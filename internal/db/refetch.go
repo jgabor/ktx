@@ -42,7 +42,7 @@ func (c RefetchCall) textBytes() int64 {
 
 // RefetchText is the stored text of one call. The labels, Original, and the
 // character counts are set only for a compressed call. Character counts use
-// SQLite LENGTH, like every other stats view.
+// ktx_text_length, like every other stats view.
 type RefetchText struct {
 	Tool           string
 	Input          string
@@ -164,7 +164,7 @@ func (d *DB) RefetchTexts(calls []RefetchCall, visit func(RefetchCall, RefetchTe
 func refetchTurnTexts(database *sql.DB, calls []RefetchCall) ([]RefetchText, error) {
 	compressed, err := database.Prepare(`
 		SELECT COALESCE(tc.tool, ''), COALESCE(tc.input, ''), COALESCE(cd.profile, ''),
-		       tc.output, c.output, LENGTH(tc.output), LENGTH(c.output)
+		       tc.output, c.output, ktx_text_length(tc.output), ktx_text_length(c.output)
 		FROM compressed c
 		JOIN tool_calls tc ON tc.id = c.source_id
 		LEFT JOIN compression_dispositions cd ON cd.source_id = tc.id

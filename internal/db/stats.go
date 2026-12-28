@@ -46,8 +46,8 @@ func (d *DB) StatsRows() ([]StatsRow, error) {
 	return result, nil
 }
 
-// StatsSummaryRow is one source call in a bounded stats summary. SQLite LENGTH
-// counts characters rather than UTF-8 bytes, matching the existing stats token
+// StatsSummaryRow is one source call in a bounded stats summary. Text is measured
+// in characters rather than UTF-8 bytes, matching the existing stats token
 // estimate. HasCompressedArtifact reports retained-artifact coverage even when
 // the selected artifact output is NULL. ReplacedByRuntime marks a call whose
 // output the runtime replaced; its DeliveredChars is not what the model saw.

@@ -35,6 +35,7 @@ type optimizeFakeExecutor struct {
 	extraCommand          string
 	pluginSHA256          string
 	imageError            string
+	tamperAtLaunch        int
 }
 
 func optimizeMount(args []string, target string) string {
@@ -203,7 +204,7 @@ func (f *optimizeFakeExecutor) Run(ctx context.Context, command experiment.Comma
 			answer = "wrong answer"
 		}
 		write(string(mustJSON(map[string]any{"type": "text", "part": map[string]any{"text": answer}})) + "\n")
-		if f.tamper != "" && f.launches == 1 {
+		if f.tamper != "" && f.launches == max(f.tamperAtLaunch, 1) {
 			target := cfgPath
 			if f.tamper == "pricing" {
 				target = filepath.Join(filepath.Dir(filepath.Dir(cfgPath)), "pricing.json")
@@ -547,5 +548,33 @@ func TestOptimizeLiveShowsBenchmarkError(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestOptimizeLiveShowsEvidenceError(t *testing.T) {
+	for _, tc := range []struct {
+		name, tamper, reason, want string
+		launch                     int
+	}{
+		{"input before a launch", "manifest", "frozen_inputs_changed", "frozen_inputs_changed: experiments/qualification/manifest.json", 1},
+		{"attempt before a launch", "database", "prior_attempt_evidence_invalid", "content hash mismatch database", 1},
+		// Launch 14 is the last one, so only the check after the run sees it.
+		{"input after the run", "manifest", "frozen_evidence_changed", "frozen_inputs_changed: experiments/qualification/manifest.json", 14},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			development, args, runner, fake := optimizeLiveFixture(t)
+			fake.tamper, fake.tamperAtLaunch = tc.tamper, tc.launch
+			var diagnostics bytes.Buffer
+			r, err := qualifyOptimize(context.Background(), development, args, runner, &diagnostics)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if r.Outcome != "blocked" || r.ApplyEligible || strings.Join(r.Reasons, ",") != tc.reason || fake.launches != tc.launch {
+				t.Fatalf("outcome=%s reasons=%v launches=%d", r.Outcome, r.Reasons, fake.launches)
+			}
+			if !strings.Contains(diagnostics.String(), tc.want) {
+				t.Errorf("evidence error missing from diagnostics: %.600q", diagnostics.String())
+			}
+		})
 	}
 }

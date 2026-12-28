@@ -184,3 +184,47 @@ func TestPreflightShowsUnavailableCause(t *testing.T) {
 		})
 	}
 }
+
+func TestPreflightShowsInputCause(t *testing.T) {
+	const secret = "sk-synthetic-credential"
+	root := t.TempDir()
+	write := func(name, content string) string {
+		t.Helper()
+		path := filepath.Join(root, name)
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	valid := write("valid.toml", "")
+	pricing := write("pricing.json", `{"provider":"other","model":"test"}`)
+	runtimeConfig := func(name, content string) CompareOptions {
+		return CompareOptions{RuntimeConfig: write(name, content)}
+	}
+	for _, tc := range []struct {
+		name, reason, want string
+		options            CompareOptions
+	}{
+		{"runtime key", "runtime_config_invalid", "key.json: unsupported or duplicate key", runtimeConfig("key.json", `{"`+secret+`":1}`)},
+		{"runtime value type", "runtime_config_invalid", "type.json: a value has the wrong type", runtimeConfig("type.json", `{"provider":"`+secret+`"}`)},
+		{"runtime syntax", "runtime_config_invalid", "syntax.json: not valid JSON", runtimeConfig("syntax.json", `{"provider":`+secret)},
+		{"runtime truncated", "runtime_config_invalid", "short.json: not valid JSON", runtimeConfig("short.json", `{"provider":{"`+secret+`":`)},
+		{"runtime trailing", "runtime_config_invalid", "tail.json: unsupported or duplicate key, or extra content", runtimeConfig("tail.json", `{} "`+secret+`"`)},
+		{"runtime reference", "runtime_config_invalid", "ref.json: runtime configuration cannot contain env or file references", runtimeConfig("ref.json", `{"provider":"{env:`+secret+`}"}`)},
+		{"runtime missing", "runtime_config_invalid", "absent.json: no such file", CompareOptions{RuntimeConfig: filepath.Join(root, "absent.json")}},
+		{"pipeline", "pipeline_config_invalid", "broken.toml: toml: ", CompareOptions{PricingSnapshot: pricing, BaselineConfig: valid, CandidateConfig: write("broken.toml", "[")}},
+		{"pricing", "pricing_snapshot_mismatch", "pricing.json: pricing snapshot provider/model does not match", CompareOptions{PricingSnapshot: pricing, BaselineConfig: valid, CandidateConfig: valid}},
+		{"build source", "local_source_unavailable", "no such file", CompareOptions{BuildImage: true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.options.Model, tc.options.RepoRoot = "openai/test", root
+			report, _, err := (&Runner{Executor: &forbiddenExecutor{}}).preflightPrepared(context.Background(), tc.options)
+			if err != nil || strings.Join(report.Reasons, ",") != tc.reason {
+				t.Fatalf("report=%+v err=%v", report, err)
+			}
+			if got := report.failure(); !strings.HasPrefix(got, tc.reason+": ") || !strings.Contains(got, tc.want) || strings.Contains(got, secret) || strings.Contains(got, "synthetic") {
+				t.Fatalf("failure = %q, want %q and no file content", got, tc.want)
+			}
+		})
+	}
+}

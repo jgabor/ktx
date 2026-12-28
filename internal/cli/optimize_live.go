@@ -210,6 +210,15 @@ func qualifyOptimize(ctx context.Context, development optimizeResult, args optim
 	options.AdmitAttempt = guard.admit
 	runner.Diagnostics = diagnostics
 	fmt.Fprintf(diagnostics, "ktx optimize: live attempt bound %d container/agent launches for the whole cycle, including cold observations, warmups and retries; not provider requests or a USD cap. Controlled qualification only.\n", args.maxAttempts)
+	// The result is retained, and errors can quote local paths and command
+	// output, so only stderr gets them.
+	explain := func(what string, err error) {
+		fmt.Fprintf(diagnostics, "ktx optimize: %s: %s\n", what, experiment.ErrorText(err))
+	}
+	block := func(reason, integrity string, err error) {
+		r.Outcome, r.Reasons, r.Integrity = "blocked", []string{reason}, integrity
+		explain(reason, err)
+	}
 	experimentDir, _, code, compareErr := runner.Compare(ctx, options)
 	r.Outcome, r.ApplyEligible = "incomplete", false
 	r.Reasons = []string{"controlled_qualification_incomplete"}
@@ -225,45 +234,38 @@ func qualifyOptimize(ctx context.Context, development optimizeResult, args optim
 		} else {
 			r.Outcome = "blocked"
 			r.Reasons = []string{"benchmark_preflight_or_evidence_failed"}
-			// The result is retained, and the error can quote local paths and
-			// command output, so only stderr gets it.
-			fmt.Fprintf(diagnostics, "ktx optimize: live benchmark failed: %s\n", experiment.ErrorText(compareErr))
 		}
+		explain("live benchmark failed", compareErr)
 	} else if code != 0 || r.Live.AttemptsAdmitted >= args.maxAttempts {
 		r.Reasons = []string{"attempt_bound_exhausted_or_target_unmet"}
 	}
 	if experimentDir != "" {
 		if compareErr == nil {
 			if err := guard.verify(); err != nil {
-				r.Outcome = "blocked"
-				r.Reasons = []string{"frozen_evidence_changed"}
-				r.Integrity = "frozen_evidence_validation_failed"
+				block("frozen_evidence_changed", "frozen_evidence_validation_failed", err)
 			} else if err := optimizeRetainedRouting(experimentDir, guard.routes); err != nil {
 				var stop *optimizeStop
-				r.Outcome = "blocked"
-				r.Reasons = []string{"retained_evidence_invalid"}
+				reason := "retained_evidence_invalid"
 				if errors.As(err, &stop) {
-					r.Reasons = []string{stop.reason}
+					reason = stop.reason
 				}
-				r.Integrity = "retained_routing_validation_failed"
+				block(reason, "retained_routing_validation_failed", err)
 			} else {
 				regenerated, err := experiment.RegenerateSummary(experimentDir)
 				if err != nil {
-					r.Outcome = "blocked"
-					r.Reasons = []string{"retained_evidence_invalid"}
-					r.Integrity = "retained_evidence_validation_failed"
+					block("retained_evidence_invalid", "retained_evidence_validation_failed", err)
 				} else {
 					view, costErr := experiment.LoadCurrentCostView(experimentDir)
 					if costErr != nil {
-						r.Outcome = "blocked"
-						r.Reasons = []string{"cost_provenance_or_integrity_failed"}
-						r.Integrity = "cost_evidence_validation_failed"
+						block("cost_provenance_or_integrity_failed", "cost_evidence_validation_failed", costErr)
 					} else {
 						costSelection := view.CostSelection
 						r.Live.CostSelection = &costSelection
 						r.Live.SelectedCost = view.SelectedCost
 						r.Cost = optimizeUnavailable{State: costSelection.Basis, Reason: costSelection.Reason, Unit: costSelection.Unit}
-						if _, err := experiment.RequireValidExperiment(experimentDir); err == nil && ctx.Err() == nil && code == 0 {
+						if _, err := experiment.RequireValidExperiment(experimentDir); err != nil {
+							explain("retained experiment is not valid", err)
+						} else if ctx.Err() == nil && code == 0 {
 							r.Live.ValidationPassed = true
 							r.Integrity = "validated_retained_experiment_and_frozen_inputs"
 						}
@@ -307,13 +309,13 @@ func (g *optimizeAdmission) verify() error {
 	for relative, expected := range g.result.Live.Freeze {
 		actual, err := optimizeFileHash(filepath.Join(g.dir, filepath.FromSlash(relative)))
 		if err != nil || actual != expected {
-			return &optimizeStop{"frozen_inputs_changed"}
+			return fmt.Errorf("%w: %s", &optimizeStop{"frozen_inputs_changed"}, relative)
 		}
 	}
 	for path, expected := range g.frozen {
 		actual, err := optimizeFileHash(path)
 		if err != nil || actual != expected {
-			return &optimizeStop{"retained_evidence_changed"}
+			return fmt.Errorf("%w: %s", &optimizeStop{"retained_evidence_changed"}, path)
 		}
 	}
 	return nil
@@ -385,7 +387,7 @@ func (g *optimizeAdmission) admit(ctx context.Context, launch experiment.Attempt
 		}
 	} else {
 		if err := experiment.ValidateCollectedAttempts(launch.Directory); err != nil {
-			return &optimizeStop{"prior_attempt_evidence_invalid"}
+			return fmt.Errorf("%w: %w", &optimizeStop{"prior_attempt_evidence_invalid"}, err)
 		}
 		// Stop paid launches as soon as an agent call reaches an unexercised route.
 		if err := optimizeRetainedRouting(launch.Directory, g.routes); err != nil {
@@ -393,7 +395,7 @@ func (g *optimizeAdmission) admit(ctx context.Context, launch experiment.Attempt
 			if errors.As(err, &stop) {
 				return err
 			}
-			return &optimizeStop{"prior_attempt_evidence_invalid"}
+			return fmt.Errorf("%w: %w", &optimizeStop{"prior_attempt_evidence_invalid"}, err)
 		}
 		attempts, err := experiment.LoadAttempts(launch.Directory)
 		if err != nil {

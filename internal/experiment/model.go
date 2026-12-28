@@ -266,4 +266,8 @@ type OpenCodePluginMetadata struct {
 	SHA256   string   `json:"sha256"`
 	Path     string   `json:"path"`
 	Files    []string `json:"files"`
+	// CheckedAgainst is empty when the image matched the repository commit. A
+	// run without a ktx checkout records which identity of the ktx binary the
+	// image matched instead: ktx_release or ktx_commit.
+	CheckedAgainst string `json:"checked_against,omitempty"`
 }

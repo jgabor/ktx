@@ -1,11 +1,14 @@
-// Package benchdata embeds the published benchmark methodologies in the ktx
-// binary while keeping their source files available to external tooling.
+// Package benchdata embeds the published benchmark methodologies and the
+// benchmark's frozen OpenCode plugin copy in the ktx binary while keeping
+// their source files available to external tooling.
 package benchdata
 
 import (
 	"embed"
 	"errors"
 	"io/fs"
+
+	"github.com/jgabor/ktx/internal/benchcontract"
 )
 
 //go:embed specs/*.yaml
@@ -13,6 +16,23 @@ var methodologies embed.FS
 
 //go:embed optimize/*
 var optimization embed.FS
+
+//go:embed opencode-plugin/package.json opencode-plugin/server.ts
+var openCodePlugin embed.FS
+
+// OpenCodePlugin returns the package files the benchmark image installs, by
+// name. They are evidence to compare and retain; ktx never installs them.
+func OpenCodePlugin() (map[string][]byte, error) {
+	files := make(map[string][]byte, len(benchcontract.PluginFiles))
+	for _, name := range benchcontract.PluginFiles {
+		data, err := openCodePlugin.ReadFile("opencode-plugin/" + name)
+		if err != nil {
+			return nil, err
+		}
+		files[name] = data
+	}
+	return files, nil
+}
 
 // OptimizationAssets returns the bounded controlled qualification inputs.
 // These are deliberately independent from the mechanical screening generators.

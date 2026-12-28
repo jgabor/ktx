@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/jgabor/ktx/internal/benchcontract"
+	"github.com/jgabor/ktx/internal/version"
 )
 
 const (
@@ -27,6 +28,9 @@ const (
 
 func pluginIdentityLabel(manifest Manifest) string {
 	if manifest.SchemaVersion == currentManifestSchemaVersion {
+		if plugin := manifest.OpenCodePlugin; plugin != nil && plugin.CheckedAgainst != "" {
+			return plugin.CheckedAgainst + "_and_content_hash"
+		}
 		return pluginIdentityVerified
 	}
 	return pluginIdentityHistorical
@@ -49,8 +53,23 @@ func validateOpenCodePluginIdentity(manifest Manifest) error {
 	if !validCommit(plugin.Commit) {
 		return errors.New("manifest opencode_plugin commit must be 40 lowercase hexadecimal characters")
 	}
-	if manifest.Repository.Commit == nil || *manifest.Repository.Commit != plugin.Commit {
-		return errors.New("manifest opencode_plugin commit does not match the repository commit")
+	switch repository := manifest.Repository; plugin.CheckedAgainst {
+	case "":
+		if repository.Commit == nil || *repository.Commit != plugin.Commit {
+			return errors.New("manifest opencode_plugin commit does not match the repository commit")
+		}
+	case checkedAgainstRelease, checkedAgainstCommit:
+		if repository.Commit != nil || repository.Dirty != nil || repository.StatusSHA256 != nil {
+			return errors.New("manifest opencode_plugin was checked against the ktx binary but records repository state")
+		}
+		if plugin.Modified {
+			return errors.New("manifest opencode_plugin was checked against the ktx binary but was built from modified source")
+		}
+		if plugin.CheckedAgainst == checkedAgainstRelease && !version.IsRelease(manifest.Identities["ktx"]) {
+			return errors.New("manifest opencode_plugin was checked against a ktx release but the image reports none")
+		}
+	default:
+		return fmt.Errorf("manifest opencode_plugin has unsupported checked_against %q", plugin.CheckedAgainst)
 	}
 	if !validSHA256(plugin.SHA256) {
 		return errors.New("manifest opencode_plugin sha256 must be 64 lowercase hexadecimal characters")

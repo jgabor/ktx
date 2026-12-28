@@ -100,9 +100,11 @@ Built-in proposals preserve unrelated config bytes. A supplied `--candidate` is
 one full config. `--config` selects an existing target; without it, effective
 config/absence is captured. Mutations cannot retarget and refuse later edits.
 
-Live requires Docker, a compatible prebuilt `ktx-bench` image with pinned runtime/
-collector preflight, and `$HOME/.local/share/opencode/auth.json`. Assets are
-embedded, so no checkout is needed. The default 24 benchmark launch allowance
+Live requires Docker, a prebuilt `ktx-bench` image with pinned runtime/
+collector preflight, and `$HOME/.local/share/opencode/auth.json`. The image must
+match this ktx: the same release version, or the same clean commit for a local
+build. A mismatch prints the build commands on stderr. Assets are embedded, so ktx
+itself needs no checkout. The default 24 benchmark launch allowance
 includes setup/retries, not provider requests or USD. Five complete qualified
 pairs and runtime-token improvement establish only the controlled cohort. Cost
 availability is independent; `--pricing-snapshot` is optional. Commands never

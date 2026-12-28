@@ -96,7 +96,30 @@ Docker on PATH, a prebuilt `ktx-bench` image that passes immutable-image and
 pinned OpenCode 1.18.5/collector capability preflight, and OpenCode auth at
 `$HOME/.local/share/opencode/auth.json`.
 Optimize never builds an image or chooses a provider/model automatically. Missing
-or mismatched inputs block before model calls. The task, independent planted-fact
+or mismatched inputs block before model calls.
+
+The image must come from the same ktx source as the `ktx` you run. For a release
+installed with `go install github.com/jgabor/ktx/cmd/ktx@vX.Y.Z`, build it from
+that release's tag:
+
+```bash
+git clone --depth 1 --branch vX.Y.Z https://github.com/jgabor/ktx ktx-vX.Y.Z
+docker build -f ktx-vX.Y.Z/Dockerfile.benchmark -t ktx-bench ktx-vX.Y.Z
+```
+
+A released ktx records its version but no commit, so preflight compares the
+version the image reports and the hash of the image's OpenCode plugin files. The
+build stamps the version only from a clean clone at that exact tag. A version
+match therefore trusts the tag in the clone. Images from v0.3.0 and older report
+`dev`; build a new one.
+
+A ktx built with `go install ./cmd/ktx` or `go build ./cmd/ktx` in a checkout
+records its commit, and the image must be built from the same commit. ktx refuses
+a binary built from modified source, and one that records neither, such as a
+`mage build` or `mage install` binary or a pseudo-version. ktx never runs git in
+your project for this check.
+
+The task, independent planted-fact
 corpus, and recovery-aware scoring spec are embedded; no source checkout is needed.
 
 At most one mechanically screened candidate enters the existing benchmark
@@ -1893,7 +1916,10 @@ without these fields (`binary_or_plugin_identity_missing`), with any plugin
 besides the one folder (`plugin_not_unique`), or whose package commit differs
 from the binary's commit (`plugin_binary_commit_mismatch`), and names each
 difference from the checkout: `plugin_commit_mismatch` and
-`plugin_hash_mismatch`. A dirty tree is allowed:
+`plugin_hash_mismatch`. `ktx optimize --live` has no checkout, so it compares the
+image with the ktx binary instead: `ktx_release_mismatch` or
+`plugin_commit_mismatch`, `plugin_hash_mismatch`, and `image_source_modified`,
+after `ktx_source_unavailable` for a binary it cannot compare. A dirty tree is allowed:
 the commit names the base and the content hash pins the package bytes;
 `ktx_commit_modified` and the manifest's `repository.dirty` record the state.
 
@@ -1902,6 +1928,15 @@ commit, modified flag, content hash and the retained file list. The package
 files are copied into `opencode-plugin/` in the archive and must hash to the
 image's value before any attempt runs. Validation requires the commit to equal
 `repository.commit` and recomputes the hash from the retained files.
+
+`ktx optimize --live` manifests add `opencode_plugin.checked_against`:
+`ktx_release` when the image matched the ktx binary's release version, or
+`ktx_commit` when it matched its commit. Their `repository` commit, dirty flag,
+and status hash are null, and validation rejects any other combination. The
+validation report then labels `plugin_identity` as
+`ktx_release_and_content_hash` or `ktx_commit_and_content_hash`. For
+`ktx_release`, `opencode_plugin.commit` is what the image reported; the binary
+could not check it. Compare and rank never write the field.
 
 The earlier check that the image's generated plugin matched the plugin
 embedded in the binary is retired. It remains the plugin attestation of

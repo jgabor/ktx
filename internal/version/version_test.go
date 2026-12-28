@@ -39,6 +39,39 @@ func TestResolve(t *testing.T) {
 	}
 }
 
+func TestBuildSource(t *testing.T) {
+	const commit = "0123456789abcdef0123456789abcdef01234567"
+	build := func(version string, settings ...debug.BuildSetting) func() (*debug.BuildInfo, bool) {
+		return func() (*debug.BuildInfo, bool) {
+			return &debug.BuildInfo{Main: debug.Module{Version: version}, Settings: settings}, true
+		}
+	}
+	revision := debug.BuildSetting{Key: "vcs.revision", Value: commit}
+	modified := func(value string) debug.BuildSetting { return debug.BuildSetting{Key: "vcs.modified", Value: value} }
+	for _, c := range []struct {
+		name             string
+		commit, modified string
+		read             func() (*debug.BuildInfo, bool)
+		want             Source
+	}{
+		{"installed release", "", "", build("v1.2.0"), Source{Release: "v1.2.0"}},
+		{"installed prerelease", "", "", build("v1.2.0-rc.1"), Source{}},
+		{"installed commit", "", "", build("v1.2.1-0.20261022101500-0123456789ab"), Source{}},
+		{"clean checkout at a tag", "", "", build("v1.2.0", revision, modified("false")), Source{Commit: commit}},
+		{"modified checkout", "", "", build("v1.2.0+dirty", revision, modified("true")), Source{Commit: commit, Modified: true}},
+		{"no version control stamping", "", "", build("(devel)"), Source{}},
+		{"stamped commit", commit, "false", build("(devel)"), Source{Commit: commit}},
+		{"stamped modified commit", commit, "true", build("(devel)"), Source{Commit: commit, Modified: true}},
+		{"no build info", "", "", func() (*debug.BuildInfo, bool) { return nil, false }, Source{}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if got := buildSource(c.commit, c.modified, c.read); got != c.want {
+				t.Fatalf("buildSource = %+v, want %+v", got, c.want)
+			}
+		})
+	}
+}
+
 // TestBuiltBinaryVersion builds ktx the way local builds do and checks what
 // `ktx --version` prints with and without an ldflags override.
 func TestBuiltBinaryVersion(t *testing.T) {

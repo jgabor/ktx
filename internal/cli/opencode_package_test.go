@@ -83,10 +83,16 @@ var opencodePluginOnlyMarkers = []string{
 }
 
 // checkSourcesCarryNoPlugin reports a source or embedded file of the binary
-// that holds plugin code, such as the server target pasted in as a string.
+// that holds plugin code, such as the server target pasted in as a string. The
+// one exception is the benchmark's frozen copy, which live optimization
+// compares with the image and retains as evidence.
 func checkSourcesCarryNoPlugin(files map[string]string) error {
+	frozen := filepath.Join(filepath.FromSlash(benchcontract.PluginSourceDir), "server.ts")
 	var problems []error
 	for name, content := range files {
+		if strings.HasSuffix(name, string(filepath.Separator)+frozen) {
+			continue
+		}
 		for _, marker := range opencodePluginOnlyMarkers {
 			if strings.Contains(content, marker) {
 				problems = append(problems, fmt.Errorf("%s carries OpenCode plugin code (%q)", name, marker))
@@ -135,6 +141,12 @@ func TestBinaryCarriesNoOpencodePlugin(t *testing.T) {
 	}
 	if err := checkSourcesCarryNoPlugin(files); err != nil {
 		t.Fatal(err)
+	}
+	if files[filepath.Join(root, filepath.FromSlash(benchcontract.PluginSourceDir), "server.ts")] == "" {
+		t.Fatal("the binary no longer embeds the benchmark plugin copy; drop its exception")
+	}
+	if err := checkSourcesCarryNoPlugin(map[string]string{filepath.Join(root, "plugins", "opencode", "server.ts"): opencodePluginOnlyMarkers[0]}); err == nil {
+		t.Fatal("the released OpenCode server target was accepted as an embedded file")
 	}
 
 	for _, linked := range []string{filepath.Join(root, "plugins"), filepath.Join(root, "plugins", "opencode")} {

@@ -61,6 +61,7 @@ type fakeExecutor struct {
 	pluginSHA256         string
 	imageCommit          string
 	imagePluginSHA256    string
+	imageVersion         string
 }
 
 func (fake *fakeExecutor) Run(_ context.Context, command Command) (CommandResult, error) {
@@ -113,7 +114,11 @@ func (fake *fakeExecutor) Run(_ context.Context, command Command) (CommandResult
 			if fake.imagePluginSHA256 != "" {
 				digest = fake.imagePluginSHA256
 			}
-			write(command.Stdout, fmt.Sprintf(`{"ktx_version":"test","opencode_version":%q,%s,"event_collector_contract":"%s","explicit_session_ownership":true,"serialized_callbacks":true,"complete_interval_lifecycle":true,"epoch_tracking":true,"strict_acknowledgements":true,"exact_model_step_identity":true,"retained_duplicate_callbacks":true,"accepted_model_step_projection":true,"callback_queue_continuation":true,"fail_closed_interval_validation":true,"preflight_before_auth":true,"normalized_kinds":["collector_open","model_step","retry","compaction","interruption","other"]}`+"\n", identity, testPluginCapabilities(commit, digest), contract))
+			ktxVersion := fake.imageVersion
+			if ktxVersion == "" {
+				ktxVersion = "test"
+			}
+			write(command.Stdout, fmt.Sprintf(`{"ktx_version":%q,"opencode_version":%q,%s,"event_collector_contract":"%s","explicit_session_ownership":true,"serialized_callbacks":true,"complete_interval_lifecycle":true,"epoch_tracking":true,"strict_acknowledgements":true,"exact_model_step_identity":true,"retained_duplicate_callbacks":true,"accepted_model_step_projection":true,"callback_queue_continuation":true,"fail_closed_interval_validation":true,"preflight_before_auth":true,"normalized_kinds":["collector_open","model_step","retry","compaction","interruption","other"]}`+"\n", ktxVersion, identity, testPluginCapabilities(commit, digest), contract))
 			return CommandResult{}, nil
 		}
 		if len(command.Args) > 1 && command.Args[1] == "run" {

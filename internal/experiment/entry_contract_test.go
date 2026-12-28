@@ -28,6 +28,11 @@ func produceEntryArchiveID(t *testing.T, id, spec string, priced, cache bool, ex
 
 func produceEntryArchiveIDExit(t *testing.T, id, spec string, priced, cache bool, expectedExit int, executors ...CommandExecutor) string {
 	t.Helper()
+	return produceEntryArchiveBinary(t, id, spec, priced, cache, expectedExit, nil, executors...)
+}
+
+func produceEntryArchiveBinary(t *testing.T, id, spec string, priced, cache bool, expectedExit int, binary *BinarySource, executors ...CommandExecutor) string {
+	t.Helper()
 	repo, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
 		t.Fatal(err)
@@ -67,7 +72,7 @@ func produceEntryArchiveIDExit(t *testing.T, id, spec string, priced, cache bool
 		AttemptTimeout: time.Minute, TerminationGrace: time.Second, ExperimentID: id,
 		Image: "image", AuthPath: filepath.Join(root, "auth.json"), RepoRoot: root,
 		MethodologyPath: spec, BaselineConfig: "passthrough", CandidateConfig: "conservative-a",
-		KTXBin: "ktx", DockerBin: "docker", RegisteredInputs: true,
+		KTXBin: "ktx", DockerBin: "docker", RegisteredInputs: true, Binary: binary,
 	})
 	if err != nil || code != expectedExit {
 		t.Fatalf("Compare code=%d err=%v", code, err)

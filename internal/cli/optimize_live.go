@@ -19,10 +19,15 @@ import (
 	"github.com/jgabor/ktx/internal/config"
 	dbpkg "github.com/jgabor/ktx/internal/db"
 	"github.com/jgabor/ktx/internal/experiment"
+	"github.com/jgabor/ktx/internal/version"
 	benchdata "github.com/jgabor/ktx/tools/bench"
 )
 
 const optimizeLiveSchema = "ktx.optimize.result.v2"
+
+// optimizeBuildSource is a variable so tests can run as a released or local
+// build; a test binary records neither.
+var optimizeBuildSource = version.BuildSource
 
 type optimizeQualification struct {
 	DevelopmentResultID  string                    `json:"development_result_id"`
@@ -190,6 +195,13 @@ func qualifyOptimize(ctx context.Context, development optimizeResult, args optim
 		BaselineConfig: filepath.Join(dir, "baseline.toml"), CandidateConfig: filepath.Join(dir, development.SelectedCandidate.Artifact),
 		PricingSnapshot: pricePath, PricingSHA256: optimizeHash(pricing), RegisteredInputs: false, RetainFailedAttempts: true,
 	}
+	// The private inputs folder is no ktx checkout, so the image has to match
+	// this binary instead.
+	pluginFiles, err := benchdata.OpenCodePlugin()
+	if err != nil {
+		return r, err
+	}
+	options.Binary = &experiment.BinarySource{Source: optimizeBuildSource(), PluginFiles: pluginFiles}
 	task, err := experiment.LoadTask(options.TaskFile)
 	if err != nil {
 		return r, err

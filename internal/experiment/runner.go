@@ -67,7 +67,11 @@ type CompareOptions struct {
 	AdmitAttempt         func(context.Context, AttemptAdmission) error
 	RetainFailedAttempts bool
 	MinimumCompletePairs int
-	methodologyVersion   string
+	// Binary makes preflight compare the image with the running ktx binary
+	// instead of the checkout in RepoRoot, which then needs neither git nor the
+	// plugin files. A nil Binary keeps the checkout comparison.
+	Binary             *BinarySource
+	methodologyVersion string
 }
 
 type AttemptAdmission struct {
@@ -276,7 +280,7 @@ func (runner *Runner) Compare(ctx context.Context, options CompareOptions) (stri
 	manifest.Pricing = pricing
 	manifest.Inputs = inputs
 	manifest.RuntimeConfig = runtimeConfig
-	manifest.OpenCodePlugin, err = retainPlugin(experimentDir, options.RepoRoot, runtime.Plugin)
+	manifest.OpenCodePlugin, err = retainPlugin(experimentDir, options, runtime.Plugin)
 	if err != nil {
 		return experimentDir, nil, 2, err
 	}
@@ -630,8 +634,14 @@ func (runner *Runner) preflightPrepared(ctx context.Context, options CompareOpti
 			return report, benchmarkRuntime{}, nil
 		}
 	}
-	source, err := runner.localPluginSource(ctx, options.RepoRoot)
-	if err != nil {
+	var source pluginSource
+	var err error
+	if options.Binary != nil {
+		if source, err = options.Binary.pluginSource(); err != nil {
+			report.fail("ktx_source_unavailable", err)
+			return report, benchmarkRuntime{}, nil
+		}
+	} else if source, err = runner.localPluginSource(ctx, options.RepoRoot); err != nil {
 		if ctx.Err() != nil || errors.Is(err, errProcessGroupUnsupported) {
 			return report, benchmarkRuntime{}, err
 		}
@@ -655,6 +665,9 @@ func (runner *Runner) preflightPrepared(ctx context.Context, options CompareOpti
 		if ctx.Err() != nil || errors.Is(err, errContainerCleanup) || errors.Is(err, errInspectionResponseSize) {
 			return report, benchmarkRuntime{}, err
 		}
+		if options.Binary != nil {
+			err = fmt.Errorf("%w; %s", err, options.Binary.imageHelp(options.Image))
+		}
 		report.fail("image_capability_unavailable", err)
 		return report, benchmarkRuntime{}, nil
 	}
@@ -664,7 +677,13 @@ func (runner *Runner) preflightPrepared(ctx context.Context, options CompareOpti
 		report.Reasons = append(report.Reasons, reason)
 		return report, runtime, nil
 	}
-	if reasons := source.mismatches(capabilities); len(reasons) > 0 {
+	if options.Binary != nil {
+		if reasons := options.Binary.mismatches(source, capabilities); len(reasons) > 0 {
+			report.Reasons = append(report.Reasons, reasons...)
+			report.cause = fmt.Errorf("the image reports ktx %s from commit %s, modified %t; %s", capabilities.KTXVersion, capabilities.KTXCommit, capabilities.KTXCommitModified, options.Binary.imageHelp(options.Image))
+			return report, runtime, nil
+		}
+	} else if reasons := source.mismatches(capabilities); len(reasons) > 0 {
 		report.Reasons = append(report.Reasons, reasons...)
 		return report, runtime, nil
 	}
@@ -947,9 +966,9 @@ func (source pluginSource) mismatches(capabilities benchmarkCapabilities) []stri
 	return reasons
 }
 
-// retainPlugin copies the checkout's plugin package files into the archive and
-// requires them to hash to the identity the image reported.
-func retainPlugin(experimentDir, root string, plugin *OpenCodePluginMetadata) (*OpenCodePluginMetadata, error) {
+// retainPlugin copies the plugin package files of the checkout, or of the
+// binary when there is none, into the archive and requires them to hash to the identity the image reported.
+func retainPlugin(experimentDir string, options CompareOptions, plugin *OpenCodePluginMetadata) (*OpenCodePluginMetadata, error) {
 	if plugin == nil {
 		return nil, errors.New("benchmark image reported no OpenCode plugin identity")
 	}
@@ -957,9 +976,18 @@ func retainPlugin(experimentDir, root string, plugin *OpenCodePluginMetadata) (*
 	retained.Path = openCodePluginArchivePath
 	retained.Files = slices.Clone(benchcontract.PluginFiles)
 	slices.Sort(retained.Files)
-	source := filepath.Join(root, filepath.FromSlash(benchcontract.PluginSourceDir))
+	retained.CheckedAgainst = options.Binary.checkedAgainst()
+	source := filepath.Join(options.RepoRoot, filepath.FromSlash(benchcontract.PluginSourceDir))
 	for _, name := range retained.Files {
-		if err := copyTreeFile(filepath.Join(source, filepath.FromSlash(name)), filepath.Join(experimentDir, retained.Path, filepath.FromSlash(name))); err != nil {
+		target := filepath.Join(experimentDir, retained.Path, filepath.FromSlash(name))
+		if options.Binary != nil {
+			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+				return nil, err
+			}
+			if err := os.WriteFile(target, options.Binary.PluginFiles[name], 0o644); err != nil {
+				return nil, err
+			}
+		} else if err := copyTreeFile(filepath.Join(source, filepath.FromSlash(name)), target); err != nil {
 			return nil, err
 		}
 	}
@@ -988,7 +1016,10 @@ func (runner *Runner) createManifest(ctx context.Context, options CompareOptions
 			configs[side] = pipeline
 		}
 	}
-	repository := runner.repositoryMetadata(ctx, options.RepoRoot)
+	var repository RepositoryMetadata
+	if options.Binary == nil {
+		repository = runner.repositoryMetadata(ctx, options.RepoRoot)
+	}
 	repository.Snapshot = snapshot
 	var variant *string
 	if options.Variant != "" {

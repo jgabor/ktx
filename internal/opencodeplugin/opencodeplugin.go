@@ -24,6 +24,7 @@ import (
 	"unicode"
 
 	telemetryopencode "github.com/jgabor/ktx/internal/telemetry/opencode"
+	ktxversion "github.com/jgabor/ktx/internal/version"
 )
 
 // PackageName is the npm name of the ktx OpenCode package.
@@ -287,13 +288,9 @@ func SameSpec(entry Entry, target string) bool {
 	return entry.Spec == target
 }
 
-// releaseVersion matches an exact release version such as v1.2.3. Development
-// builds, pseudo-versions, prereleases and builds with metadata do not match.
-var releaseVersion = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+$`)
-
 // IsReleaseVersion reports whether a ktx version is an exact release.
 func IsReleaseVersion(version string) bool {
-	return releaseVersion.MatchString(version)
+	return ktxversion.IsRelease(version)
 }
 
 // ReleaseSpec is the npm spec of the package for a ktx release: the release

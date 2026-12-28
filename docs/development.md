@@ -43,10 +43,12 @@ supports Linux only.
 The checks also need Node and Bun. Tests run the OpenCode package's server
 target, `plugins/opencode/server.ts`, read from the checkout, on Node 22.18 or
 newer (23.6 or newer on the 23 line), and the generated-adapter gate runs it on
-Bun, which OpenCode uses to load plugins. The ktx binary carries no copy of the
+Bun, which OpenCode uses to load plugins. The ktx binary carries no copy of that
 plugin; a test fails if it links a package from `plugins/`. The benchmarks load
 `tools/bench/opencode-plugin`, a frozen copy written for OpenCode 1.18.5. Its
-content hash is part of the benchmark identity, and a test fails when it changes. Mage resolves both
+content hash is part of the benchmark identity, and a test fails when it changes.
+The binary does embed that frozen copy, so `ktx optimize --live` can check the
+benchmark image and retain the files without a checkout; it never installs them. Mage resolves both
 executables before it isolates the run and passes them on as `KTX_TEST_NODE`
 and `KTX_TEST_BUN`, so version-manager shims keep working. Set either variable
 to an absolute path to pick a specific executable. Without Node or Bun,

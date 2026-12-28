@@ -21,20 +21,41 @@ const SchemaVersion = 3
 var reportTables = []string{"sessions", "tool_calls", "compressed", "recorded_streams"}
 
 func Generate(path string, includeIdentifiers bool, now time.Time) (map[string]any, error) {
+	return generate(path, includeIdentifiers, now, func() {})
+}
+
+// generate calls betweenReads for every row it has read, when it holds no
+// database ownership. Tests use it to write while the report runs.
+func generate(path string, includeIdentifiers bool, now time.Time, betweenReads func()) (map[string]any, error) {
 	database, err := db.OpenQuery(path)
 	if err != nil {
 		return nil, err
 	}
 	defer database.Close()
-	tx, err := database.DB().BeginTx(context.Background(), &sql.TxOptions{ReadOnly: true})
+	// Aggregating the database itself would keep every hook waiting for the whole
+	// report. The copy holds the same facts from one database state.
+	var schema map[string]any
+	integrity := newIntegrityChecks()
+	copied, err := database.CopyWithoutText(db.TextFreeCopy{
+		Tables: []db.CopiedTable{{Name: "tool_calls"}, {Name: "compressed"}, {Name: "recorded_streams"}},
+		State: func(source *sql.DB) (err error) {
+			schema, err = extractSchema(source)
+			return err
+		},
+		Text: func(table string, storedHash sql.NullString, text []byte) {
+			integrity.add(table, storedHash, text)
+			betweenReads()
+		},
+	})
+	if err != nil {
+		return nil, err
+	}
+	defer copied.Close()
+	tx, err := copied.DB().BeginTx(context.Background(), nil)
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback()
-	schema, err := extractSchema(tx)
-	if err != nil {
-		return nil, err
-	}
 	overview, err := extractOverview(tx)
 	if err != nil {
 		return nil, err
@@ -61,7 +82,6 @@ func Generate(path string, includeIdentifiers bool, now time.Time) (map[string]a
 		{"session_lifecycle", func(tx *sql.Tx) (any, error) { return extractSessionLifecycle(tx, includeIdentifiers) }},
 		{"recorded_streams", extractRecordedStreams},
 		{"daily_activity", extractDailyActivity},
-		{"integrity", extractIntegrity},
 	}
 	for _, extractor := range extractors {
 		value, err := extractor.fn(tx)
@@ -70,6 +90,7 @@ func Generate(path string, includeIdentifiers bool, now time.Time) (map[string]a
 		}
 		report[extractor.name] = value
 	}
+	report["integrity"] = integrity.report()
 	totalCalls := asInt64(overview["total_tool_calls"])
 	compression, err := extractCompression(tx, totalCalls, includeIdentifiers)
 	if err != nil {
@@ -131,10 +152,10 @@ func queryOne(database queryer, query string, args ...any) (map[string]any, erro
 	return rows[0], nil
 }
 
-func extractSchema(tx *sql.Tx) (map[string]any, error) {
+func extractSchema(database queryer) (map[string]any, error) {
 	schema := map[string]any{}
 	for _, table := range reportTables {
-		columns, err := queryRows(tx, "PRAGMA table_info("+table+")")
+		columns, err := queryRows(database, "PRAGMA table_info("+table+")")
 		if err != nil {
 			return nil, err
 		}
@@ -161,14 +182,14 @@ COALESCE(SUM(CASE WHEN ended_at IS NOT NULL AND ended_at <> '' THEN 1 ELSE 0 END
 		return nil, err
 	}
 	calls, err := queryOne(tx, `SELECT COUNT(*) AS total_tool_calls,
-COALESCE(SUM(length(CAST(input AS BLOB))), 0) AS total_input_bytes,
-COALESCE(SUM(length(CAST(output AS BLOB))), 0) AS total_output_bytes,
+COALESCE(SUM(input_bytes), 0) AS total_input_bytes,
+COALESCE(SUM(output_bytes), 0) AS total_output_bytes,
 COUNT(DISTINCT session_id) AS sessions_with_tool_calls FROM tool_calls`)
 	if err != nil {
 		return nil, err
 	}
 	streams, err := queryOne(tx, `SELECT COUNT(*) AS total_recorded_streams,
-COALESCE(SUM(length(CAST(stream_text AS BLOB))), 0) AS total_stream_bytes,
+COALESCE(SUM(stream_text_bytes), 0) AS total_stream_bytes,
 COUNT(DISTINCT session_id) AS sessions_with_recorded_streams FROM recorded_streams`)
 	if err != nil {
 		return nil, err
@@ -258,8 +279,8 @@ WHERE exit_code IS NOT NULL GROUP BY exit_code ORDER BY call_count DESC, exit_co
 }
 
 const toolMetricsSQL = `SELECT tool, COUNT(*) AS call_count, COUNT(DISTINCT session_id) AS session_count,
-COALESCE(SUM(length(CAST(input AS BLOB))), 0) AS input_bytes,
-COALESCE(SUM(length(CAST(output AS BLOB))), 0) AS output_bytes,
+COALESCE(SUM(input_bytes), 0) AS input_bytes,
+COALESCE(SUM(output_bytes), 0) AS output_bytes,
 SUM(tokens_in) AS tokens_in, SUM(tokens_out) AS tokens_out, SUM(cost) AS cost,
 ROUND(AVG(` + measuredLatencySQL + `), 2) AS average_latency_ms,
 SUM(CASE WHEN typeof(is_error) = 'integer' AND is_error = 1 THEN 1 ELSE 0 END) AS error_calls,
@@ -269,7 +290,7 @@ FROM tool_calls GROUP BY tool ORDER BY call_count DESC, tool`
 const agentMetricsSQL = `WITH session_counts AS (
 SELECT agent, COUNT(*) AS session_count FROM sessions GROUP BY agent), call_counts AS (
 SELECT s.agent, COUNT(tc.id) AS tool_call_count,
-COALESCE(SUM(length(CAST(tc.output AS BLOB))), 0) AS output_bytes,
+COALESCE(SUM(tc.output_bytes), 0) AS output_bytes,
 SUM(tc.tokens_in) AS tokens_in, SUM(tc.tokens_out) AS tokens_out, SUM(tc.cost) AS cost,
 ROUND(AVG(` + measuredLatencySQL + `), 2) AS average_latency_ms,
 SUM(CASE WHEN typeof(tc.is_error) = 'integer' AND tc.is_error = 1 THEN 1 ELSE 0 END) AS error_calls
@@ -287,8 +308,8 @@ type compressionRow struct {
 func extractCompression(tx *sql.Tx, totalCalls int64, includeIdentifiers bool) (any, error) {
 	rows, err := queryRows(tx, `SELECT c.id, c.source_id, c.pipeline, c.timestamp,
 tc.tool, tc.session_id, s.agent, s.started_at,
-COALESCE(length(CAST(tc.output AS BLOB)), 0) AS original_bytes,
-COALESCE(length(CAST(c.output AS BLOB)), 0) AS compressed_bytes
+COALESCE(tc.output_bytes, 0) AS original_bytes,
+COALESCE(c.output_bytes, 0) AS compressed_bytes
 FROM compressed c JOIN tool_calls tc ON tc.id = c.source_id JOIN sessions s ON s.id = tc.session_id
 ORDER BY c.timestamp, c.id`)
 	if err != nil {
@@ -426,7 +447,7 @@ func compressionSessions(tx *sql.Tx, rows []compressionRow, includeIdentifiers b
 		metadata[row.SessionID] = row
 	}
 	stats, err := queryRows(tx, `SELECT session_id, COUNT(*) AS tool_call_count,
-COALESCE(SUM(length(CAST(output AS BLOB))), 0) AS total_output_bytes FROM tool_calls GROUP BY session_id`)
+COALESCE(SUM(output_bytes), 0) AS total_output_bytes FROM tool_calls GROUP BY session_id`)
 	if err != nil {
 		return nil, err
 	}
@@ -518,13 +539,13 @@ FROM sessions s LEFT JOIN tool_calls tc ON tc.session_id=s.id GROUP BY s.id ORDE
 
 func extractRecordedStreams(tx *sql.Tx) (any, error) {
 	overview, err := queryOne(tx, `SELECT COUNT(*) AS stream_count, COUNT(DISTINCT session_id) AS session_count,
-COALESCE(SUM(length(CAST(stream_text AS BLOB))),0) AS stream_bytes,
+COALESCE(SUM(stream_text_bytes),0) AS stream_bytes,
 MIN(captured_at) AS first_captured_at, MAX(captured_at) AS last_captured_at FROM recorded_streams`)
 	if err != nil {
 		return nil, err
 	}
 	formats, err := queryRows(tx, `SELECT stream_format, COUNT(*) AS stream_count,
-COALESCE(SUM(length(CAST(stream_text AS BLOB))),0) AS stream_bytes FROM recorded_streams
+COALESCE(SUM(stream_text_bytes),0) AS stream_bytes FROM recorded_streams
 GROUP BY stream_format ORDER BY stream_count DESC, stream_format`)
 	if err != nil {
 		return nil, err
@@ -549,16 +570,16 @@ SELECT DATE(started_at) AS date FROM sessions UNION SELECT DATE(timestamp) FROM 
 UNION SELECT DATE(timestamp) FROM compressed UNION SELECT DATE(captured_at) FROM recorded_streams),
 session_daily AS (SELECT DATE(started_at) AS date, COUNT(*) AS sessions FROM sessions WHERE DATE(started_at) IS NOT NULL GROUP BY DATE(started_at)),
 call_daily AS (SELECT DATE(timestamp) AS date, COUNT(*) AS tool_calls,
-COALESCE(SUM(length(CAST(output AS BLOB))),0) AS output_bytes, SUM(tokens_in) AS tokens_in,
+COALESCE(SUM(output_bytes),0) AS output_bytes, SUM(tokens_in) AS tokens_in,
 SUM(tokens_out) AS tokens_out, SUM(cost) AS cost,
 SUM(CASE WHEN typeof(is_error) = 'integer' AND is_error = 1 THEN 1 ELSE 0 END) AS error_calls
 FROM tool_calls WHERE DATE(timestamp) IS NOT NULL GROUP BY DATE(timestamp)),
 compression_daily AS (SELECT DATE(c.timestamp) AS date, COUNT(*) AS compression_artifacts,
-COUNT(DISTINCT c.source_id) AS compressed_sources, COALESCE(SUM(length(CAST(tc.output AS BLOB))),0) AS source_bytes,
-COALESCE(SUM(length(CAST(c.output AS BLOB))),0) AS compressed_bytes FROM compressed c JOIN tool_calls tc ON tc.id=c.source_id
+COUNT(DISTINCT c.source_id) AS compressed_sources, COALESCE(SUM(tc.output_bytes),0) AS source_bytes,
+COALESCE(SUM(c.output_bytes),0) AS compressed_bytes FROM compressed c JOIN tool_calls tc ON tc.id=c.source_id
 WHERE DATE(c.timestamp) IS NOT NULL GROUP BY DATE(c.timestamp)),
 stream_daily AS (SELECT DATE(captured_at) AS date, COUNT(*) AS recorded_streams,
-COALESCE(SUM(length(CAST(stream_text AS BLOB))),0) AS stream_bytes FROM recorded_streams
+COALESCE(SUM(stream_text_bytes),0) AS stream_bytes FROM recorded_streams
 WHERE DATE(captured_at) IS NOT NULL GROUP BY DATE(captured_at))
 SELECT d.date, COALESCE(s.sessions,0) AS sessions, COALESCE(tc.tool_calls,0) AS tool_calls,
 COALESCE(tc.output_bytes,0) AS output_bytes, tc.tokens_in, tc.tokens_out, tc.cost,
@@ -570,44 +591,39 @@ FROM dates d LEFT JOIN session_daily s ON s.date=d.date LEFT JOIN call_daily tc 
 LEFT JOIN compression_daily c ON c.date=d.date LEFT JOIN stream_daily rs ON rs.date=d.date
 WHERE d.date IS NOT NULL ORDER BY d.date`
 
-func extractIntegrity(tx *sql.Tx) (any, error) {
+// integrityChecks counts, per table, the rows whose text matches its hash.
+type integrityChecks map[string]map[string]int
+
+func newIntegrityChecks() integrityChecks {
+	checks := integrityChecks{}
+	for _, table := range reportTables[1:] {
+		checks[table] = map[string]int{"row_count": 0, "checked_count": 0, "valid_count": 0, "mismatch_count": 0, "missing_hash_count": 0}
+	}
+	return checks
+}
+
+func (c integrityChecks) add(table string, stored sql.NullString, text []byte) {
+	counts := c[table]
+	counts["row_count"]++
+	if stored.String == "" {
+		counts["missing_hash_count"]++
+		return
+	}
+	counts["checked_count"]++
+	digest := sha256.Sum256(text)
+	if hex.EncodeToString(digest[:]) == stored.String {
+		counts["valid_count"]++
+	} else {
+		counts["mismatch_count"]++
+	}
+}
+
+func (c integrityChecks) report() map[string]any {
 	checks := map[string]any{}
-	for table, column := range map[string]string{"tool_calls": "output", "compressed": "output", "recorded_streams": "stream_text"} {
-		rows, err := tx.Query("SELECT content_hash, CAST(" + column + " AS BLOB) FROM " + table)
-		if err != nil {
-			return nil, err
-		}
-		counts := map[string]int{"row_count": 0, "checked_count": 0, "valid_count": 0, "mismatch_count": 0, "missing_hash_count": 0}
-		for rows.Next() {
-			var stored sql.NullString
-			var content []byte
-			if err := rows.Scan(&stored, &content); err != nil {
-				rows.Close()
-				return nil, err
-			}
-			counts["row_count"]++
-			if !stored.Valid || stored.String == "" {
-				counts["missing_hash_count"]++
-				continue
-			}
-			counts["checked_count"]++
-			digest := sha256.Sum256(content)
-			if hex.EncodeToString(digest[:]) == stored.String {
-				counts["valid_count"]++
-			} else {
-				counts["mismatch_count"]++
-			}
-		}
-		if err := rows.Err(); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		if err := rows.Close(); err != nil {
-			return nil, err
-		}
+	for table, counts := range c {
 		checks[table] = counts
 	}
-	return checks, nil
+	return checks
 }
 
 func distribution(values []float64) map[string]any {

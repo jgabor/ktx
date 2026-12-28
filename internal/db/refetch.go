@@ -8,7 +8,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 )
 
@@ -60,55 +59,82 @@ func (d *DB) RefetchCalls(from, to time.Time) ([]RefetchCall, error) {
 	if d == nil {
 		return nil, errors.New("db: stats refetch: database is nil")
 	}
+	for range statsStateAttempts {
+		calls, err := d.refetchCallsOnce(from, to)
+		if err == nil {
+			return calls, nil
+		}
+		if !errors.Is(err, errStatsStateChanged) {
+			return nil, fmt.Errorf("db: stats refetch calls: %w", err)
+		}
+	}
+	return nil, fmt.Errorf("db: stats refetch calls: %w", errStatsStateChanged)
+}
+
+func (d *DB) refetchCallsOnce(from, to time.Time) ([]RefetchCall, error) {
+	var state statsState
+	if err := d.readTurn(func(database *sql.DB) (err error) {
+		state, err = readTableEnds(database)
+		return err
+	}); err != nil {
+		return nil, err
+	}
 	var calls []RefetchCall
 	after, afterRow := from.UTC().UnixNano(), int64(-1)
-	for {
+	for done := false; !done; {
 		rowsRead := 0
 		err := d.readTurn(func(database *sql.DB) error {
 			rows, err := database.Query(`
 				SELECT tc.rowid, tc.timestamp_unix_nano, tc.id, tc.session_id, octet_length(tc.output),
 				       COALESCE(cd.passthrough_reason, '') = 'runtime_replaced',
-				       COALESCE(c.id, ''), octet_length(c.output)
+				       COALESCE(c.id, ''), octet_length(c.output),
+				       COALESCE(cd.disposition, '') = 'artifact_persisted' AND c.id IS NULL
 				FROM tool_calls tc
-				LEFT JOIN compression_dispositions cd ON cd.source_id = tc.id
+				LEFT JOIN compression_dispositions cd ON cd.source_id = tc.id AND cd.rowid <= ?
 				LEFT JOIN compressed c ON c.id = (
 					SELECT first.id FROM compressed first
-					WHERE first.source_id = tc.id
+					WHERE first.source_id = tc.id AND first.rowid <= ?
 					ORDER BY COALESCE(first.timestamp_unix_nano, ktx_unix_nano(first.timestamp)) ASC, first.id ASC
 					LIMIT 1
 				)
-				WHERE tc.timestamp_unix_nano BETWEEN ? AND ?
+				WHERE tc.rowid <= ? AND tc.timestamp_unix_nano BETWEEN ? AND ?
 				  AND (tc.timestamp_unix_nano > ? OR tc.rowid > ?)
 				ORDER BY tc.timestamp_unix_nano, tc.rowid
-				LIMIT ?`, after, to.UTC().UnixNano(), after, afterRow, refetchPageSize)
+				LIMIT ?`, state.lastDecision, state.lastArtifact, state.lastCall, after, to.UTC().UnixNano(), after, afterRow, refetchPageSize)
 			if err != nil {
-				return fmt.Errorf("db: stats refetch call query: %w", err)
+				return err
 			}
 			defer rows.Close()
+			turn := startReadTurn()
 			for rows.Next() {
 				var call RefetchCall
 				var outputBytes, deliveredBytes sql.NullInt64
+				var compressedLate bool
 				if err := rows.Scan(&afterRow, &after, &call.ID, &call.SessionID, &outputBytes,
-					&call.ReplacedByRuntime, &call.ArtifactID, &deliveredBytes); err != nil {
-					return fmt.Errorf("db: stats refetch call scan: %w", err)
+					&call.ReplacedByRuntime, &call.ArtifactID, &deliveredBytes, &compressedLate); err != nil {
+					return err
+				}
+				if compressedLate {
+					return errStatsStateChanged
 				}
 				rowsRead++
-				if !outputBytes.Valid {
-					continue
+				if outputBytes.Valid {
+					call.outputBytes = outputBytes.Int64
+					call.deliveredBytes, call.artifactOutput = deliveredBytes.Int64, deliveredBytes.Valid
+					calls = append(calls, call)
 				}
-				call.outputBytes = outputBytes.Int64
-				call.deliveredBytes, call.artifactOutput = deliveredBytes.Int64, deliveredBytes.Valid
-				calls = append(calls, call)
+				if turn.over() {
+					return nil
+				}
 			}
+			done = rowsRead < refetchPageSize
 			return rows.Err()
 		})
 		if err != nil {
 			return nil, err
 		}
-		if rowsRead < refetchPageSize {
-			return calls, nil
-		}
 	}
+	return calls, nil
 }
 
 // RefetchTexts loads the text of each call and passes it to visit in the given
@@ -118,68 +144,56 @@ func (d *DB) RefetchTexts(calls []RefetchCall, visit func(RefetchCall, RefetchTe
 		return errors.New("db: stats refetch: database is nil")
 	}
 	for len(calls) > 0 {
-		size := textBatchSize(calls, RefetchCall.textBytes)
-		batch := calls[:size]
-		calls = calls[size:]
-		texts := make(map[string]RefetchText, size)
-		if err := d.readTurn(func(database *sql.DB) error {
-			return refetchBatchTexts(database, batch, texts)
-		}); err != nil {
+		batch := calls[:textBatchSize(calls, RefetchCall.textBytes)]
+		var texts []RefetchText
+		if err := d.readTurn(func(database *sql.DB) (err error) {
+			texts, err = refetchTurnTexts(database, batch)
 			return err
+		}); err != nil {
+			return fmt.Errorf("db: stats refetch text: %w", err)
 		}
-		for _, call := range batch {
-			text, ok := texts[call.ID]
-			if !ok {
-				return fmt.Errorf("db: stats refetch: stored text of call %q is missing", call.ID)
-			}
-			delete(texts, call.ID)
-			visit(call, text)
+		for i, text := range texts {
+			visit(calls[i], text)
 		}
+		calls = calls[len(texts):]
 	}
 	return nil
 }
 
-func refetchBatchTexts(database *sql.DB, batch []RefetchCall, texts map[string]RefetchText) error {
-	var compressed, plain []any
-	for _, call := range batch {
-		if call.artifactOutput {
-			compressed = append(compressed, call.ArtifactID)
-		} else {
-			plain = append(plain, call.ID)
-		}
-	}
-	if err := scanRefetchTexts(database, texts, compressed, `
-		SELECT tc.id, COALESCE(tc.tool, ''), COALESCE(tc.input, ''), COALESCE(cd.profile, ''),
+// refetchTurnTexts loads calls in order until the turn is over, and at least one.
+func refetchTurnTexts(database *sql.DB, calls []RefetchCall) ([]RefetchText, error) {
+	compressed, err := database.Prepare(`
+		SELECT COALESCE(tc.tool, ''), COALESCE(tc.input, ''), COALESCE(cd.profile, ''),
 		       tc.output, c.output, LENGTH(tc.output), LENGTH(c.output)
 		FROM compressed c
 		JOIN tool_calls tc ON tc.id = c.source_id
 		LEFT JOIN compression_dispositions cd ON cd.source_id = tc.id
-		WHERE c.id IN (%s)`); err != nil {
-		return err
-	}
-	return scanRefetchTexts(database, texts, plain, `
-		SELECT id, '', '', '', '', output, 0, 0 FROM tool_calls WHERE id IN (%s)`)
-}
-
-func scanRefetchTexts(database *sql.DB, texts map[string]RefetchText, ids []any, query string) error {
-	if len(ids) == 0 {
-		return nil
-	}
-	rows, err := database.Query(fmt.Sprintf(query, strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")), ids...)
+		WHERE c.id = ?`)
 	if err != nil {
-		return fmt.Errorf("db: stats refetch text query: %w", err)
+		return nil, err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var id string
-		var text RefetchText
-		if err := rows.Scan(&id, &text.Tool, &text.Input, &text.Profile, &text.Original, &text.Delivered, &text.RawChars, &text.DeliveredChars); err != nil {
-			return fmt.Errorf("db: stats refetch text scan: %w", err)
+	defer compressed.Close()
+	plain, err := database.Prepare(`SELECT '', '', '', '', output, 0, 0 FROM tool_calls WHERE id = ?`)
+	if err != nil {
+		return nil, err
+	}
+	defer plain.Close()
+
+	turn := startReadTurn()
+	texts := make([]RefetchText, 0, len(calls))
+	for _, call := range calls {
+		statement, id := plain, call.ID
+		if call.artifactOutput {
+			statement, id = compressed, call.ArtifactID
 		}
-		texts[id] = text
+		var text RefetchText
+		if err := statement.QueryRow(id).Scan(&text.Tool, &text.Input, &text.Profile, &text.Original, &text.Delivered, &text.RawChars, &text.DeliveredChars); err != nil {
+			return nil, fmt.Errorf("call %q: %w", call.ID, err)
+		}
+		texts = append(texts, text)
+		if turn.over() {
+			break
+		}
 	}
-	if err := rows.Err(); err != nil {
-		return fmt.Errorf("db: stats refetch text iterate: %w", err)
-	}
-	return nil
+	return texts, nil
 }

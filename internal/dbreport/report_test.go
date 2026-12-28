@@ -7,10 +7,13 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jgabor/ktx/internal/db"
 )
 
 const testSchema = `
@@ -336,5 +339,66 @@ func assertExactKeys(t *testing.T, value map[string]any, expected ...string) {
 	sort.Strings(expected)
 	if fmt.Sprint(actual) != fmt.Sprint(expected) {
 		t.Fatalf("keys = %v, want %v", actual, expected)
+	}
+}
+
+// Hooks write while a report runs. The report must still describe the state it
+// started from, in every section.
+func TestReportKeepsOneStateWhileWritersRun(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "report.db")
+	owner, err := db.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer owner.Close()
+	const session, at = "sessionsessionaa", "2026-08-20T00:00:00Z"
+	if err := owner.InsertSession(&db.Session{ID: session, Agent: "agent", StartedAt: at, LastSeenAt: at}); err != nil {
+		t.Fatal(err)
+	}
+	call := func(id, output string) {
+		t.Helper()
+		failed := false
+		if err := owner.PersistToolCall(&db.ToolCall{ID: id, SessionID: session, Tool: "bash", Input: "{}", Output: output, ContentHash: db.ContentHash(output), Timestamp: at, IsError: &failed}); err != nil {
+			t.Fatal(err)
+		}
+		if err := owner.InsertCompressed(&db.Compressed{ID: "c" + id[1:], SourceID: id, Output: "short", ContentHash: db.ContentHash("short"), Pipeline: "[]", Timestamp: at}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Large outputs put a turn boundary after each call.
+	for _, id := range []string{"firstlargecallss", "secondlargecalls", "thirdlargecallss"} {
+		call(id, strings.Repeat(id, 5<<20/16))
+	}
+
+	now := time.Date(2026, 8, 21, 0, 0, 0, 0, time.UTC)
+	before, err := Generate(path, true, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writes := 0
+	during, err := generate(path, true, now, func() {
+		writes++
+		call(fmt.Sprintf("late%012d", writes), "late")
+		if writes == 1 {
+			if err := owner.CloseSession(session, at); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(during, before) {
+		t.Errorf("report mixes database states:\ngot  %v\nwant %v", during, before)
+	}
+	if writes != 6 {
+		t.Errorf("writes during the report = %d, want one for each of its 6 text rows", writes)
+	}
+	after, err := Generate(path, true, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := after["overview"].(map[string]any)["total_tool_calls"]; got != int64(9) {
+		t.Errorf("next report counts %v calls, want 9", got)
 	}
 }

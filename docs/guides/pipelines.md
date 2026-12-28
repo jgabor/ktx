@@ -1059,6 +1059,8 @@ diagnostic distribution only and does not change outcome classification.
 Report schema 3 supersedes report schema 2 without a compatibility bridge. The
 report is JSON-only, so it has no separate text schema. Readiness can prepare a
 supported older schema; the report then opens the selected database read-only.
+Hooks keep working while it runs, and every section still describes the database
+as it was when the report started.
 
 ## Portable offline replay
 

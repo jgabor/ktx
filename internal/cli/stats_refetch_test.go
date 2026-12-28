@@ -440,3 +440,44 @@ func TestStatsRefetchDispatch(t *testing.T) {
 		}
 	}
 }
+
+// A report that cannot finish prints an error instead of partial figures.
+func TestReportsPrintNothingWhenAReadFails(t *testing.T) {
+	window := 30 * time.Minute
+	now := refetchStart.Add(window)
+	for name, report := range map[string]func(*dbpkg.DB, string, *bytes.Buffer) error{
+		"stats": func(db *dbpkg.DB, format string, out *bytes.Buffer) error {
+			_, err := statsLogic(nil, format, statsDefaultLimit, db, out)
+			return err
+		},
+		"summary": func(db *dbpkg.DB, format string, out *bytes.Buffer) error {
+			_, err := statsSummaryLogic(nil, format, window, now, db, out)
+			return err
+		},
+		"breakdown": func(db *dbpkg.DB, format string, out *bytes.Buffer) error {
+			_, err := statsBreakdownLogic(nil, format, window, now, db, out)
+			return err
+		},
+		"refetch": func(db *dbpkg.DB, format string, out *bytes.Buffer) error {
+			_, err := statsRefetchLogic(nil, format, window, now, db, out)
+			return err
+		},
+		"list": func(db *dbpkg.DB, format string, out *bytes.Buffer) error {
+			_, err := listLogic(nil, format, db, out)
+			return err
+		},
+	} {
+		for _, format := range []string{FormatJSON, FormatText} {
+			db := openMemoryDB(t)
+			seedRefetchSteps(t, db, []refetchStep{{command: "ls", output: refetchLines(1, 40)}, {command: "ls", output: refetchLines(1, 40)}})
+			// The calls can be listed, but not their artifacts.
+			if _, err := db.DB().Exec(`PRAGMA foreign_keys = OFF; DROP TABLE compressed; ALTER TABLE tool_calls RENAME COLUMN cost TO former_cost`); err != nil {
+				t.Fatal(err)
+			}
+			var out bytes.Buffer
+			if err := report(db, format, &out); err == nil || out.Len() != 0 {
+				t.Errorf("%s %s: error = %v, output = %q; want an error and no output", name, format, err, out.String())
+			}
+		}
+	}
+}

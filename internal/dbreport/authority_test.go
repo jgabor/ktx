@@ -200,43 +200,19 @@ func TestIntegrityIterationFailureRejectsReport(t *testing.T) {
 	path, database := authorityFixture(t)
 	if _, err := database.Exec(fmt.Sprintf(`DROP TABLE recorded_streams;
 CREATE VIEW recorded_streams AS
-SELECT 'first' AS id, 's' AS session_id, NULL AS bench_run_id, 'body' AS stream_text, '%s' AS content_hash, 'text' AS stream_format, '2026-07-01T00:00:00Z' AS captured_at
+SELECT 1 AS rowid, 'first' AS id, 's' AS session_id, NULL AS bench_run_id, 'body' AS stream_text, '%s' AS content_hash, 'text' AS stream_format, '2026-07-01T00:00:00Z' AS captured_at
 UNION ALL
-SELECT 'second', 's', NULL, 'body', json_extract('invalid-json','$'), 'text', '2026-07-01T00:00:00Z';`, db.ContentHash("body"))); err != nil {
+SELECT 2, 'second', 's', NULL, 'body', json_extract('invalid-json','$'), 'text', '2026-07-01T00:00:00Z';`, db.ContentHash("body"))); err != nil {
 		t.Fatal(err)
 	}
-	// Prove this is an iteration error after a successfully scanned row.
-	rows, err := database.Query(`SELECT content_hash, CAST(stream_text AS BLOB) FROM recorded_streams`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer rows.Close()
-	if !rows.Next() {
-		t.Fatal("missing first row")
-	}
-	var hash string
-	var body []byte
-	if err := rows.Scan(&hash, &body); err != nil {
-		t.Fatal(err)
-	}
-	if hash != db.ContentHash(string(body)) {
-		t.Fatal("first row must have a valid hash")
-	}
-	if rows.Next() || rows.Err() == nil {
-		t.Fatal("expected second-row iteration error")
-	}
-	rows.Close()
-	tx, err := database.Begin()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer tx.Rollback()
-	if counts, err := extractIntegrity(tx); err == nil || counts != nil {
-		t.Errorf("partial integrity returned: %v, %v", counts, err)
+	// Prove that only reading the second row's hash fails.
+	var count int
+	if err := database.QueryRow(`SELECT COUNT(*) FROM recorded_streams`).Scan(&count); err != nil || count != 2 {
+		t.Fatalf("count = %d, %v; want 2 readable rows", count, err)
 	}
 	report, err := Generate(path, false, time.Now())
-	if err == nil || report != nil || !strings.Contains(err.Error(), "integrity:") {
-		t.Fatalf("Generate = %v, %v; want integrity error and no report", report, err)
+	if err == nil || report != nil || !strings.Contains(err.Error(), "copy recorded_streams: ") {
+		t.Fatalf("Generate = %v, %v; want a recorded_streams error and no report", report, err)
 	}
 }
 

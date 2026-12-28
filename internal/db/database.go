@@ -673,6 +673,11 @@ type DB struct {
 	// queryPath is the file behind a query handle, set by OpenQuery so that a
 	// long report can reopen it between reads.
 	queryPath string
+	// nextTurn is when the next read turn may take the file again.
+	nextTurn time.Time
+	// turnEnded, when set by a test, runs after each read turn of a file, when
+	// writers may enter.
+	turnEnded func()
 }
 
 // HookWriter keeps a hook's independently committed acceptance phases under

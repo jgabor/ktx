@@ -172,20 +172,30 @@ select retained RFC3339 evidence through indexed nanosecond epoch columns. Valid
 the existing inclusive boundary behavior, and malformed timestamps remain
 excluded. This changes query selection cost, not the public aggregate values.
 
-The stats views read in short turns and give up shared ownership after each one,
-so a waiting writer runs before the next read. Text is read in batches of at most
-128 calls or 4 MiB; one larger call forms its own batch. `stats`, `stats summary`,
-and `stats breakdown` first read everything that can still change in one turn:
-which calls qualify, their first artifacts, dispositions, and session
-attribution. Later turns only measure recorded text, which never changes, so each
-report describes one database state. That first turn grows with the number of
-calls, not with the size of their output. `stats refetch` reads its call list in
-pages of 1,000 and compares text between turns, without ownership.
+The stats views, `list`, and `db report` read in short turns. A turn ends after
+25 ms, checked after every row, or at a row or size limit, so only one very large
+output can stretch it: with a single 200 MB output, a hook waited 0.2 seconds at
+most. Between turns the command gives up shared ownership for as long as it held
+it, so that several waiting writers can enter. If it cannot start its next turn
+within 30 seconds, it fails and prints no figures.
+
+Each report describes one database state. The first turn copies the part of
+`sessions` the report needs, the only copied rows that change, and notes the last
+row of each table that only grows. Later turns read no further than that. A
+compression decision can change once, when its call is compressed late. If that
+happens to a call that a stats view has not read yet, the report starts over.
+After five attempts it fails with an error and no figures. `stats refetch`
+compares text between turns, without ownership.
+
+`db report` and `list` copy the recorded rows into memory, with the size of each
+text instead of the text, and run their queries on the copy. The copy grows with
+the number of rows, not with the size of their text: a report over 240,000 calls
+and 154,000 artifacts used about 540 MB.
 
 | Participant                  | Ownership span                                                                                                                                               | Required outcome                                                                                                                                                                                                                                                                                                                                            |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Supported writers            | `write`, `compress`, `hook`, `run`, telemetry recording, and benchmark collection while they create or change ktx evidence.                                  | Coordinate each database transaction through the local database file, then commit their own evidence transaction or report unavailability after bounded retries. The operating system releases ownership when a process ends. An accepted source remains durable, and an eligible exact retry does not duplicate that source or its authoritative artifact. |
-| Supported read-only commands | `get`, `read`, `list`, `stats`, `decompress`, `bench report`, telemetry inspection, `doctor`, `db report`, and retained-artifact inspection after readiness. | Hold shared local-database ownership while they query in read-only mode; the stats views give it up between reads. Readiness can first prepare a supported older schema.                                                                                                                                                                                    |
+| Supported read-only commands | `get`, `read`, `list`, `stats`, `decompress`, `bench report`, telemetry inspection, `doctor`, `db report`, and retained-artifact inspection after readiness. | Hold shared local-database ownership while they query in read-only mode; the stats views, `list`, and `db report` give it up between reads. Readiness can first prepare a supported older schema.                                                                                                                                                           |
 | Compatible migrations        | Readiness on any database-backed surface, or explicit `ktx db migrate`, while an older supported schema is upgraded.                                         | Own forward migration transactions. Schema 15 commits bounded durable batches that survive interruption, and the next database-backed invocation resumes automatically. Its final publication of the current schema is atomic. Schema 16 upgrades in one short transaction.                                                                                 |
 | Mixed-version binaries       | The binary that opens a database and compares its supported schema range.                                                                                    | A binary never writes a newer database it cannot understand. It reports schema incompatibility and directs recovery by moving the binary forward, never by lowering the database version.                                                                                                                                                                   |
 | Foreign SQLite clients       | Their own process, lock, transaction, and release schedule.                                                                                                  | ktx has no progress guarantee while a foreign client retains contention. After bounded retries, ktx reports database availability without exposing driver diagnostics.                                                                                                                                                                                      |

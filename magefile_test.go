@@ -246,6 +246,14 @@ func TestMaintainedVerificationEntrypointWiring(t *testing.T) {
 			t.Error("check must execute Python verifier tests (verify inherits check)")
 		}
 	})
+	t.Run("Windows compile check in check", func(t *testing.T) {
+		source := read("magefile.go")
+		_, body, _ := strings.Cut(source, "func check() error {")
+		body, _, _ = strings.Cut(body, "\n}\n")
+		if !strings.Contains(body, "run: vetWindows") {
+			t.Error("check must type-check the Windows build (verify inherits check)")
+		}
+	})
 	t.Run("OpenCode package tests in check", func(t *testing.T) {
 		source := read("magefile.go")
 		_, body, _ := strings.Cut(source, "func check() error {")

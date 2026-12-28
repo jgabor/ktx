@@ -1,6 +1,7 @@
 // `ktx stats` ranks tool/command groups by delivered tokens. Its summary
 // subcommand emits fixed-shape window aggregates, while breakdown owns the
-// bounded diagnostic delivery groups.
+// bounded diagnostic delivery groups, and refetch estimates how much cut output
+// agents fetched again.
 //
 // `ktx stats` is a query command. The default output is a JSON
 // array; `--format text` renders a human-readable table. `--limit N`
@@ -154,7 +155,7 @@ func parseStatsWindow(value string) (time.Duration, error) {
 func validateStatsDispatchArgs(args []string, parsed statsParsedArgs) error {
 	if len(args) > 0 {
 		switch args[0] {
-		case "summary", "breakdown":
+		case "summary", "breakdown", "refetch":
 			if parsed.LimitSet {
 				return usageError("ktx stats %s: --limit is only valid for grouped stats", args[0])
 			}
@@ -169,7 +170,7 @@ func validateStatsDispatchArgs(args []string, parsed statsParsedArgs) error {
 		}
 	}
 	if parsed.WindowSet {
-		return usageError("ktx stats: --window requires the summary or breakdown subcommand")
+		return usageError("ktx stats: --window requires the summary, breakdown, or refetch subcommand")
 	}
 	if len(args) > 0 {
 		return usageError("ktx stats: unexpected argument %q", args[0])
@@ -209,6 +210,11 @@ func statsCommandFunc(ctx *DispatchContext) (any, error) {
 					return nil, usageError("ktx stats breakdown: --limit is only valid for grouped stats")
 				}
 				return statsBreakdownLogic(ctx.Args[1:], ctx.Format, parsed.Window, time.Now(), ctx.DB, ctx.Stdout)
+			case "refetch":
+				if parsed.LimitSet {
+					return nil, usageError("ktx stats refetch: --limit is only valid for grouped stats")
+				}
+				return statsRefetchLogic(ctx.Args[1:], ctx.Format, parsed.Window, time.Now(), ctx.DB, ctx.Stdout)
 			case "live-validation":
 				if parsed.LimitSet || parsed.WindowSet {
 					return nil, usageError("ktx stats live-validation: --limit and --window are not supported")
@@ -220,7 +226,7 @@ func statsCommandFunc(ctx *DispatchContext) (any, error) {
 			}
 		}
 		if parsed.WindowSet {
-			return nil, usageError("ktx stats: --window requires the summary or breakdown subcommand")
+			return nil, usageError("ktx stats: --window requires the summary, breakdown, or refetch subcommand")
 		}
 		return statsLogic(ctx.Args, ctx.Format, parsed.Limit, ctx.DB, ctx.Stdout)
 	}
@@ -1035,6 +1041,9 @@ func printStatsNestedHelp(args []string, w io.Writer) bool {
 		case "breakdown":
 			printStatsBreakdownHelp(w)
 			return true
+		case "refetch":
+			printStatsRefetchHelp(w)
+			return true
 		case "live-validation":
 			printStatsLiveValidationHelp(w)
 			return true
@@ -1051,6 +1060,7 @@ func printStatsHelp(w io.Writer) {
 	fmt.Fprintln(w, "  ktx stats [--format text|json] [--limit N]")
 	fmt.Fprintln(w, "  ktx stats summary [--window DURATION] [--format text|json]")
 	fmt.Fprintln(w, "  ktx stats breakdown [--window DURATION] [--format text|json]")
+	fmt.Fprintln(w, "  ktx stats refetch [--window DURATION] [--format text|json]")
 	fmt.Fprintln(w, "  ktx stats live-validation --from UTC --to UTC --collection ID --ingress run --candidate keep-ends:73:1 [--matrix PATH] [--receipt PATH] [--format json|text]")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Lists tool/command groups ranked by total delivered tokens (descending).")
@@ -1058,10 +1068,11 @@ func printStatsHelp(w io.Writer) {
 	fmt.Fprintln(w, "Calls whose output the runtime replaced before the model saw it are excluded.")
 	fmt.Fprintln(w, "Groups with fewer than 2 calls or fewer than 50 delivered tokens are excluded.")
 	fmt.Fprintln(w, "Summary emits fixed-shape window aggregates; breakdown emits detailed delivery groups.")
+	fmt.Fprintln(w, "Refetch estimates how much cut output agents fetched again and what savings remain.")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Flags:")
 	fmt.Fprintln(w, "  --limit N   maximum number of groups to show (default 20)")
-	fmt.Fprintln(w, "  --window DURATION  trailing window (default 30m; summary and breakdown only)")
+	fmt.Fprintln(w, "  --window DURATION  trailing window (default 30m; summary, breakdown, and refetch only)")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Output format:")
 	fmt.Fprintln(w, "  json (default)  structured JSON on stdout")

@@ -45,6 +45,7 @@ func TestStatsHelpUsesFirstArtifactAuthority(t *testing.T) {
 	for name, printHelp := range map[string]func(*bytes.Buffer){
 		"summary":   func(w *bytes.Buffer) { printStatsSummaryHelp(w) },
 		"breakdown": func(w *bytes.Buffer) { printStatsBreakdownHelp(w) },
+		"refetch":   func(w *bytes.Buffer) { printStatsRefetchHelp(w) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			var out bytes.Buffer

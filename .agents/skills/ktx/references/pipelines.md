@@ -201,7 +201,11 @@ retained disposition rather than guessing.
 
 ```bash
 ktx stats breakdown --window 72h --format text
+ktx stats refetch --window 72h --format text
 ```
+
+Check `ktx stats refetch` before tightening a profile further. It estimates, by
+profile, how much cut output agents fetched again and what savings remain.
 
 Before tightening a route, inspect representative retained originals and verify:
 

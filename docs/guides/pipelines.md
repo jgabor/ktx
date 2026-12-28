@@ -577,6 +577,7 @@ ktx stats --format text
 ktx stats --limit 5
 ktx stats summary --window 30m --format json
 ktx stats breakdown --window 30m --format json
+ktx stats refetch --window 24h --format json
 ktx stats live-validation --from 2026-08-01T00:00:00Z --to 2026-08-04T00:00:00Z \
   --collection collectionabcdef --ingress run --candidate keep-ends:73:1 --format json
 ```
@@ -593,7 +594,8 @@ clients. Its JSON contract contains the window, headline call and token totals,
 a runtime-reported `prompt_cache_token_hit_rate_pct`, agent-attribution coverage,
 and latency evidence. The
 schema is closed: further fields require an intentional schema-version change.
-`ktx stats breakdown` owns the detailed delivery groups.
+`ktx stats breakdown` owns the detailed delivery groups. `ktx stats refetch`
+estimates [net savings after re-fetches](#re-fetched-output-and-net-savings).
 `ktx stats live-validation` is a purpose-specific, read-only report for frozen
 explicit-collection windows. Its closed `ktx.stats.live-validation/v1` JSON
 contract reports each hard gate as `qualified` or `blocked`, uses only linked
@@ -884,6 +886,113 @@ size bands use character counts: `empty` (0), `1-1k` (1-1024), `1k-10k`
 Disposition does not replace existing delivery semantics: artifact coverage and
 delivered estimates use the first retained artifact, including artifacts whose
 delivery provenance is unavailable.
+
+### Re-fetched output and net savings
+
+`ktx stats refetch` estimates how much cut output agents fetched again and what
+the savings are after that. `ktx stats summary` and `breakdown` count every cut
+token as saved, but agents often read the missing lines with another command,
+such as `sed` or `cat`.
+
+```bash
+ktx stats refetch --window 24h
+ktx stats refetch --window 24h --format text
+```
+
+For each compressed call in the window, the report compares the stored original
+with the first artifact and finds the lines that were cut. It then looks for
+those lines in the next 15 recorded outputs of the same session, as the agent
+received them. If a later output was itself cut, only its delivered lines count.
+Output printed by `ktx read` as a JSON record is searched like plain text.
+
+- Lines are compared whole, without ANSI codes, surrounding whitespace, or one
+  leading line number such as `12:`. Lines shorter than 20 characters are
+  ignored.
+- Text that was both cut and delivered in the same call counts as neither.
+- Each later line counts once. When several earlier calls miss the same line,
+  the most recent one is charged, and a second copy is not another re-fetch.
+
+`gross_saved_estimated` is raw minus delivered tokens. It uses the same calls,
+first-artifact rule, and `ceil(characters / 4)` estimate as `ktx stats breakdown`
+and equals the difference between its two totals for the same window. Calls whose
+output the runtime replaced are left out. The gross splits into two parts:
+
+- `checked` calls have at least one known later output. `refetched_estimated` is
+  the size of the later lines that returned cut text, and `net_estimated` is
+  checked gross savings minus that size. It can be negative. Calls that lost only
+  ANSI codes, blank lines, or surrounding whitespace also count here, because
+  nothing is left to fetch.
+- `not_checked` calls have an unknown result, which is never reported as zero:
+  - `no_later_output`: the session has no later output with known content.
+  - `rewritten`: a stage changed the text of lines, for example `replace`,
+    `json-compact`, or `unwrap-result`, so the missing lines are unknown.
+  - `short_lines_only`: every line that was cut is too short to recognize.
+
+Some text repeats anyway. `baseline_lines` is the share of delivered lines from
+the same outputs that came back later, to compare with `omitted_lines`.
+`net_after_baseline_estimated` does not charge for repeats up to that share. The
+share is taken from each row's own lines, so this figure does not add up across
+groups; all other counts and estimates do.
+
+`lookahead` reports how many of the expected 15 later outputs were available.
+Calls near the end of a session or of the window have fewer, and a later output
+that the runtime replaced is not searched. More cut text may have come back for
+these `incomplete_calls`. Use a window of a day or more: with the default `30m`,
+many calls have an incomplete lookahead.
+
+```json
+{
+  "compressed_calls": 42,
+  "gross_saved_estimated": 23170,
+  "checked": {
+    "calls": 38,
+    "gross_saved_estimated": 21500,
+    "refetched_estimated": 9800,
+    "net_estimated": 11700,
+    "net_after_baseline_estimated": 13660,
+    "omitted_lines": { "total": 3100, "returned": 1240, "returned_pct": 40 },
+    "baseline_lines": { "total": 900, "returned": 72, "returned_pct": 8 },
+    "lookahead": {
+      "complete_calls": 30,
+      "incomplete_calls": 8,
+      "expected_outputs": 570,
+      "searched_outputs": 513,
+      "coverage_pct": 90
+    }
+  },
+  "not_checked": {
+    "calls": 4,
+    "gross_saved_estimated": 1670,
+    "no_later_output": { "calls": 2, "gross_saved_estimated": 900 },
+    "rewritten": { "calls": 2, "gross_saved_estimated": 770 },
+    "short_lines_only": { "calls": 0, "gross_saved_estimated": 0 }
+  }
+}
+```
+
+This is the `totals` object of refetch schema 1. The same fields appear for each
+entry of `by_profile` and `by_command` and for their `other` rows. Both lists are
+ranked by gross savings and capped at 100 groups. Command labels use the same
+fixed vocabulary as the breakdown, and `profile` is `null` without retained
+disposition evidence. The report also holds `window`, `calls`, `method`, and
+`limits`. Text output shows the same totals and groups and has no separate schema
+version.
+
+Read the result as an estimate, and read the limits with it:
+
+- Only outputs ktx recorded are searched. On Claude Code that is Bash only, so
+  text read again with the Read tool is missed.
+- Extra model turns spent on fetching are not counted. Real net savings are
+  therefore probably lower.
+- A session is one agent process. Subagents and conversations that share it also
+  share the 15 searched outputs.
+- Fetching a whole output again also repeats its delivered lines. That raises the
+  baseline, so `net_after_baseline_estimated` can be too high.
+
+The report works on calls recorded before it existed and stores nothing. It reads
+the database in short turns and lets waiting writers in between them, so hooks do
+not wait for the whole report. It costs far more than the summary, so do not poll
+it.
 
 ### Database evidence report
 

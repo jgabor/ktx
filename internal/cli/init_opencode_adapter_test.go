@@ -261,7 +261,11 @@ if (process.env.KTX_TEST_INTERLEAVE === "1") {
 }
 const originalEvents = JSON.stringify([identity, first, second, incomplete, malformedTokens, malformedCache, malformedLeaves, rejected])
 await hooks.event({event: identity})
-await Promise.all([hooks.event({event: first}), hooks.event({event: first}), hooks.event({event: second}), hooks.event({event: incomplete}), hooks.event({event: malformedTokens}), hooks.event({event: malformedCache}), hooks.event({event: malformedLeaves}), hooks.event({event: rejected})])
+// The plugin starts one ktx process per callback, in order, and goes on after a
+// failure. Wait for all of them: Node exits as soon as a rejection escapes, and
+// a ktx that is still running would write into a folder the test has removed.
+const settled = await Promise.allSettled([hooks.event({event: first}), hooks.event({event: first}), hooks.event({event: second}), hooks.event({event: incomplete}), hooks.event({event: malformedTokens}), hooks.event({event: malformedCache}), hooks.event({event: malformedLeaves}), hooks.event({event: rejected})])
+for (const result of settled) if (result.status === "rejected") throw result.reason
 if (JSON.stringify([identity, first, second, incomplete, malformedTokens, malformedCache, malformedLeaves, rejected]) !== originalEvents) throw new Error("event hook mutated model events")
 const output: any = {title:"tool",output:"original tool output",metadata:{kept:true}}
 await hooks["tool.execute.after"]({tool:"bash",sessionID:"ses_1",callID:"call_1",args:{}}, output)

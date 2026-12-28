@@ -67,6 +67,10 @@ func runBenchExport(args []string, opts Options, stdout, stderr io.Writer) int {
 		printError(stderr, usageError("ktx bench export: usage: ktx bench export [--output <path|->] <session-id>"), opts.Format)
 		return ExitUsage
 	}
+	if opts.Format == FormatText {
+		printError(stderr, jsonOnlyError("ktx bench export"), opts.Format)
+		return ExitUsage
+	}
 	if output == "" {
 		printError(stderr, usageError("ktx bench export: --output must be a file path or - for stdout"), opts.Format)
 		return ExitUsage

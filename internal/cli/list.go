@@ -281,7 +281,7 @@ func printListHelp(w io.Writer) {
 	fmt.Fprintln(w, "(tokens, cost, model) is shown per session when at least one underlying")
 	fmt.Fprintln(w, "tool_call has a non-NULL cost field; sessions without cost data show \"-\".")
 	fmt.Fprintln(w)
-	fmt.Fprintln(w, "Database path: KTX_DB env or $XDG_DATA_HOME/ktx/ktx.db (see 'ktx db --path').")
+	fmt.Fprintln(w, "Database path: KTX_DB env or $XDG_DATA_HOME/ktx/ktx.db (see 'ktx db path').")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Related commands:")
 	fmt.Fprintln(w, "  ktx get   fetch a single record by ID")

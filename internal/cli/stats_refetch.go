@@ -530,5 +530,5 @@ func printStatsRefetchHelp(w io.Writer) {
 	fmt.Fprintf(w, "  json (default)  schema_version %d JSON object\n", statsRefetchSchemaVersion)
 	fmt.Fprintln(w, "  text            the same totals, profile, and command figures; no separate schema version")
 	fmt.Fprintln(w)
-	fmt.Fprintln(w, "Database path: KTX_DB env or $XDG_DATA_HOME/ktx/ktx.db (see 'ktx db --path').")
+	fmt.Fprintln(w, "Database path: KTX_DB env or $XDG_DATA_HOME/ktx/ktx.db (see 'ktx db path').")
 }

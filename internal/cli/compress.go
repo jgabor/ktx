@@ -403,7 +403,7 @@ func printCompressHelp(w io.Writer) {
 	fmt.Fprintln(w, "  2  source tool_call not found")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Output: raw JSON (the new compressed id). No --format flag.")
-	fmt.Fprintln(w, "Database path: KTX_DB env or $XDG_DATA_HOME/ktx/ktx.db (see 'ktx db --path').")
+	fmt.Fprintln(w, "Database path: KTX_DB env or $XDG_DATA_HOME/ktx/ktx.db (see 'ktx db path').")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Related commands:")
 	fmt.Fprintln(w, "  ktx decompress  reverse a compression (return source output verbatim)")

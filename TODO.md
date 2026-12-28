@@ -8,8 +8,6 @@ Open tasks follow their first appearance in the previous backlog. Pending gates 
 
 ## ⇉ Degraded
 
-- [ ] [id:khuswgtnbz] [bug] Fix command help, argument, format and exit-code inconsistencies
-
 ## → Normal
 
 - [ ] [id:rnyddtdowi] **Instruction indexing and retrieval** — Run a structured discussion and record the retrieval unit, safety floor, freshness, and recovery choice. → [Question](ARCHITECTURE.md#instruction-indexing-and-retrieval)
@@ -107,3 +105,4 @@ Open tasks follow their first appearance in the previous backlog. Pending gates 
 - [x] [id:vtcfquhqxb] [feature] Print the raw output from `ktx read`
 - [x] [id:fijdklqciz] [bug] Leave direct recovery calls out of offline savings estimates
 - [x] [id:zrssvfarjn] [task] Follow text recovery output in benchmark recovery checks
+- [x] [id:khuswgtnbz] [bug] Fix command help, argument, format and exit-code inconsistencies

@@ -506,7 +506,7 @@ func TestOpenCode_FlatCallerSuppliedIDPreserved(t *testing.T) {
 	hookChdirTemp(t)
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 
-	payload := `{"id":"flat-preserve-001","tool":"bash","input":"echo","output":"hello\n","timestamp":"2026-07-16T12:00:00Z"}`
+	payload := `{"id":"flatpreserveaabx","tool":"bash","input":"echo","output":"hello\n","timestamp":"2026-07-16T12:00:00Z"}`
 
 	var stdout, stderr bytes.Buffer
 	if _, err := hookLogic(strings.NewReader(payload), d, &stdout, &stderr); err != nil {
@@ -515,8 +515,8 @@ func TestOpenCode_FlatCallerSuppliedIDPreserved(t *testing.T) {
 
 	var env hookEnvelope
 	_ = json.Unmarshal(stdout.Bytes(), &env)
-	if env.SourceID != "flat-preserve-001" {
-		t.Errorf("source_id = %q, want flat-preserve-001 (caller-supplied id preserved)", env.SourceID)
+	if env.SourceID != "flatpreserveaabx" {
+		t.Errorf("source_id = %q, want flatpreserveaabx (caller-supplied id preserved)", env.SourceID)
 	}
 }
 

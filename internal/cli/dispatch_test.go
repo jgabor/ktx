@@ -237,7 +237,7 @@ func TestDispatch_UsageError(t *testing.T) {
 // stdout and checks byte-equality with the verb's literal.
 func TestDispatch_PassthroughStdout(t *testing.T) {
 	handRolled := map[string]any{
-		"id":   "raw-abc123",
+		"id":   "rawabcbcdxxxxxxx",
 		"kind": "tool_call",
 	}
 	registerFor(t, "passthrough_echo", RegisterOptions{PassthroughStdout: true}, func(ctx *DispatchContext) (any, error) {

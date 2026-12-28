@@ -96,6 +96,12 @@ func isSQLiteRollbackError(err error) bool {
 	return errors.As(err, &sqliteErr) && sqliteErr.Code() == sqlite3.SQLITE_READONLY_ROLLBACK
 }
 
+// isSQLitePrimaryKeyError reports an insert that reused a stored ID.
+func isSQLitePrimaryKeyError(err error) bool {
+	var sqliteErr *sqlite.Error
+	return errors.As(err, &sqliteErr) && sqliteErr.Code() == sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY
+}
+
 func waitWriteRetry(ctx context.Context, attempt int) bool {
 	delay := time.Duration(attempt+1) * 10 * time.Millisecond
 	if delay > 100*time.Millisecond {

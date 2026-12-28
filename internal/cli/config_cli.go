@@ -33,7 +33,14 @@ func configCommandFunc(ctx *DispatchContext) (any, error) {
 	sub := args[0]
 	switch sub {
 	case "show":
-		return configShow(ctx.Format, ctx.Stdout)
+		format := ctx.Format
+		for _, arg := range args[1:] {
+			if arg != "--json" {
+				return nil, usageError("ktx config show: unexpected argument %q", arg)
+			}
+			format = FormatJSON
+		}
+		return configShow(format, ctx.Stdout)
 	default:
 		return nil, usageError("ktx config: unknown subcommand %q; run 'ktx config --help'", sub)
 	}
@@ -60,19 +67,24 @@ func configShow(format string, stdout io.Writer) (any, error) {
 	}
 
 	if format == FormatText {
-		return configShowText(stdout, profiles, cfg.Routes)
+		return configShowText(stdout, cfg, profiles)
 	}
 
 	// JSON (default)
-	return configShowJSON(stdout, profiles, cfg.Routes)
+	return configShowJSON(stdout, cfg, profiles, cfg.Routes)
 }
 
 // configShowJSON renders the profiles and routes as a JSON envelope.
 // Empty stages arrays are emitted as [] (not null) so agents can
 // unmarshal without nil-checking. Empty routes is emitted as [].
-func configShowJSON(stdout io.Writer, profiles map[string]config.Profile, routes []config.RouteRule) (any, error) {
+//
+// timeout and recover_footer are the values in effect: a profile without its
+// own setting shows the one it inherits.
+func configShowJSON(stdout io.Writer, cfg *config.Config, profiles map[string]config.Profile, routes []config.RouteRule) (any, error) {
 	type profileEntry struct {
-		Stages []string `json:"stages"`
+		Stages        []string `json:"stages"`
+		Timeout       string   `json:"timeout"`
+		RecoverFooter bool     `json:"recover_footer"`
 	}
 	out := make(map[string]profileEntry, len(profiles))
 	for name, p := range profiles {
@@ -80,7 +92,11 @@ func configShowJSON(stdout io.Writer, profiles map[string]config.Profile, routes
 		if stages == nil {
 			stages = []string{}
 		}
-		out[name] = profileEntry{Stages: stages}
+		out[name] = profileEntry{
+			Stages:        stages,
+			Timeout:       config.ResolveTimeout(cfg, name).String(),
+			RecoverFooter: config.ResolveRecoverFooter(cfg, name),
+		}
 	}
 	type routeEntry struct {
 		Tool          string `json:"tool"`
@@ -126,10 +142,10 @@ func routePredicates(route config.RouteRule) string {
 }
 
 // configShowText renders a human-readable table: one row per profile
-// with name and comma-separated stages list, then one row per route in
-// match order with its target profile and match fields.
-func configShowText(stdout io.Writer, profiles map[string]config.Profile, routes []config.RouteRule) (any, error) {
-	fmt.Fprintln(stdout, "PROFILE    STAGES")
+// with the settings in effect and the comma-separated stages list, then one row
+// per route in match order with its target profile and match fields.
+func configShowText(stdout io.Writer, cfg *config.Config, profiles map[string]config.Profile) (any, error) {
+	fmt.Fprintln(stdout, "PROFILE    TIMEOUT    RECOVER_FOOTER  STAGES")
 	// Sorted with "default" first, then alphabetical.
 	names := make([]string, 0, len(profiles))
 	for n := range profiles {
@@ -151,11 +167,11 @@ func configShowText(stdout io.Writer, profiles map[string]config.Profile, routes
 				stagesStr += s
 			}
 		}
-		fmt.Fprintf(stdout, "%-10s %s\n", name, stagesStr)
+		fmt.Fprintf(stdout, "%-10s %-10s %-15t %s\n", name, config.ResolveTimeout(cfg, name), config.ResolveRecoverFooter(cfg, name), stagesStr)
 	}
-	if len(routes) > 0 {
+	if len(cfg.Routes) > 0 {
 		fmt.Fprintln(stdout, "\nROUTE TO   MATCH (first match wins)")
-		for _, r := range routes {
+		for _, r := range cfg.Routes {
 			fmt.Fprintf(stdout, "%-10s %s\n", r.Profile, routePredicates(r))
 		}
 	}
@@ -165,6 +181,7 @@ func configShowText(stdout io.Writer, profiles map[string]config.Profile, routes
 // init registers the `ktx config` verb.
 func init() {
 	Register("config", RegisterOptions{
+		Subcommands:   []string{"show"},
 		Description:   "inspect active pipeline configuration",
 		FormatDefault: FormatJSON,
 		Help:          printConfigHelp,
@@ -177,12 +194,14 @@ func printConfigHelp(w io.Writer) {
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Usage: ktx config show [--format json|text]")
 	fmt.Fprintln(w)
-	fmt.Fprintln(w, "Shows pipeline stages and routes.")
+	fmt.Fprintln(w, "Shows every profile's stages, timeout and recovery footer setting, and the")
+	fmt.Fprintln(w, "routes. A profile without its own timeout or footer setting shows the one in")
+	fmt.Fprintln(w, "effect.")
 	fmt.Fprintln(w, "The 'default' profile is always present (the passthrough path when no")
 	fmt.Fprintln(w, "ktx.toml exists).")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Format:")
-	fmt.Fprintln(w, "  json   {profiles:{default:{stages:[...]}, ...}, routes:[...]}")
+	fmt.Fprintln(w, "  json   {profiles:{default:{stages:[...], timeout, recover_footer}, ...}, routes:[...]}")
 	fmt.Fprintln(w, "  text   profile rows, then route rows in match order")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Example:")

@@ -16,7 +16,6 @@ package cli
 
 import (
 	"bytes"
-	"encoding/json"
 	"io"
 	"os"
 	"strings"
@@ -55,10 +54,10 @@ func injectStdin(t *testing.T, payload string) {
 
 // TestRunWith_ReadDispatched covers: a
 // persisted record fetched via `ktx read <id>` (dispatch path) emits
-// the raw JSON record on stdout and exits 0; a missing record exits 2
+// the tool call's original output on stdout and exits 0; a missing record exits 2
 // with a not-found envelope; --help exits 0 and renders help.
 func TestRunWith_ReadDispatched(t *testing.T) {
-	t.Run("ktx read routes through dispatch registry and emits raw JSON", func(t *testing.T) {
+	t.Run("ktx read routes through dispatch registry and prints the output", func(t *testing.T) {
 		t.Setenv("KTX_DB", t.TempDir()+"/ktx.db")
 		d := readTestDB(t)
 		seedToolCall(t, d, "abcdefghijklmnop", "zyxwvutsrqponmlk")
@@ -72,20 +71,8 @@ func TestRunWith_ReadDispatched(t *testing.T) {
 			t.Errorf("stderr should be empty on success, got %q", stderr.String())
 		}
 
-		// The verb writes raw JSON; the decoder must see the same
-		// tool_call shape that was persisted.
-		var tc dbpkg.ToolCall
-		if err := json.Unmarshal(stdout.Bytes(), &tc); err != nil {
-			t.Fatalf("stdout is not valid JSON: %v (raw=%q)", err, stdout.String())
-		}
-		if tc.ID != "abcdefghijklmnop" {
-			t.Errorf("ID = %q, want abcdefghijklmnop", tc.ID)
-		}
-		if tc.Tool != "read" {
-			t.Errorf("Tool = %q, want read", tc.Tool)
-		}
-		if tc.SessionID != "zyxwvutsrqponmlk" {
-			t.Errorf("SessionID = %q, want zyxwvutsrqponmlk", tc.SessionID)
+		if stdout.String() != "ktx\n" {
+			t.Errorf("stdout = %q, want the original output", stdout.String())
 		}
 	})
 

@@ -817,17 +817,25 @@ func measureFocusedRead(ctx *benchmarkContext, workload workload) (focusedReadRe
 		return focusedReadResult{}, err
 	}
 
-	operation := benchmarkOperation{run: func() error {
+	read := func(stdout io.Writer) error {
 		var stderr bytes.Buffer
-		if code := cli.RunForComponentBench([]string{"read", focusedReadSourceID}, io.Discard, &stderr); code != 0 {
+		if code := cli.RunForComponentBench([]string{"read", focusedReadSourceID}, stdout, &stderr); code != 0 {
 			return fmt.Errorf("ktx read exit %d: %s", code, strings.TrimSpace(stderr.String()))
 		}
 		return nil
-	}}
+	}
+	operation := benchmarkOperation{run: func() error { return read(io.Discard) }}
 	var warmup sample
 	var samples []sample
 	err = withEnvironment("KTX_DB", path, func() error {
 		var err error
+		var printed bytes.Buffer
+		if err := read(&printed); err != nil {
+			return err
+		}
+		if !bytes.Equal(printed.Bytes(), workload.data) {
+			return fmt.Errorf("ktx read printed %d bytes that differ from the %d-byte original", printed.Len(), len(workload.data))
+		}
 		warmup, err = measureOperation(operation, int64(workload.Bytes), 1)
 		if err != nil {
 			return err

@@ -259,7 +259,7 @@ func evaluateScreenConfiguration(id string, cases []screenCase, outputs [][]byte
 	for i, c := range cases {
 		isError := c.Expected.Errors.IsError
 		tc := &dbpkg.ToolCall{Tool: c.Tool, Input: string(c.Input), Output: string(outputs[i]), IsError: isError}
-		execution, _ := compressPipelineWithConfig(tc, cfg, nil, io.Discard, false)
+		execution, _ := hookPipelineWithConfig(tc, cfg, io.Discard, false)
 		execution = applyRecoveryCueGate(execution, screenSourceID, tc.Output)
 		delivered := execution.output
 		footerBytes := 0

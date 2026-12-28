@@ -69,7 +69,7 @@ const (
 // (because the zero value for the field is indistinguishable from "not
 // set"). The JSON tags deliberately omit `omitempty` so an absent cost-
 // field round-trips as JSON `null` rather than being dropped from the
-// output object — ktx read / ktx get (JSON) must surface the absence
+// output object — ktx get (JSON) must surface the absence
 // explicitly so consumers can detect 'absent' from '0'.
 //
 // EventType defaults to "tool_call" when empty; "session_close" selects the
@@ -147,7 +147,7 @@ func normalizeLatencyEvidence(tc *ToolCall) error {
 }
 
 // Session is a row in the sessions table. The JSON tags mirror
-// the column names so ktx read can marshal a fetched row directly. There is
+// the column names so ktx get can marshal a fetched row directly. There is
 // no omitempty: an empty EndedAt is a meaningful signal that the session
 // is still open, and zero ToolCallCount is a real value for an unused
 // session.
@@ -306,7 +306,7 @@ func (d *DB) closeSession(id, endedAt string, write func(context.Context, func(*
 //
 // rounded to 6 decimal places.
 // The derivation runs ONCE per write; subsequent reads (GetToolCall,
-// ktx read, ktx get) surface the persisted value verbatim — no
+// ktx get) surface the persisted value verbatim — no
 // re-derivation at read time.
 // Cache miss + warm cache → cost stays NULL (no refetch from the write
 // path; the on-disk cache is the source of truth between fetches).
@@ -644,7 +644,7 @@ func isErrorSQL(b *bool) any {
 }
 
 // GetSession fetches a session row by id. It returns ErrNotFound when no
-// row matches. `ktx read` uses it for cross-table ID lookup.
+// row matches. GetRecord uses it for cross-table ID lookup.
 //
 // Nullable text columns (agent, started_at, ended_at, last_seen_at) are
 // coalesced to the empty string in SQL so the Session struct can stay
@@ -678,7 +678,7 @@ func (d *DB) GetSession(id string) (*Session, error) {
 // CLI layer treats both as records and prints whichever was found.
 //
 // The returned value is a *ToolCall or *Session, both already JSON-tagged,
-// so the CLI can pass it directly to json.NewEncoder. Any error other than
+// so `ktx get` can pass it directly to json.NewEncoder. Any error other than
 // ErrNotFound from the underlying table reads is propagated unchanged.
 func (d *DB) GetRecord(id string) (any, error) {
 	if tc, err := d.GetToolCall(id); err == nil {

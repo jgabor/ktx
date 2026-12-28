@@ -308,7 +308,8 @@ const replayPipelineRunLimit = 100
 // baseline_bytes only — compressPipeline returns the original output
 // for them (the pre-pipeline gate skips compression on failure), so
 // their compressed_bytes contribution equals the original length (the
-// pipeline did not help). The anti-worsening gate ensures
+// pipeline did not help). Direct recovery calls pass through the same way and
+// do not appear in the runs, because no profile is selected. The anti-worsening gate ensures
 // compressed_bytes <= baseline per call, so the aggregate ratio is in
 // [0.0, 1.0]. Zero agent calls: the measurement reuses the recorded
 // stream's parsed tool_calls and compressPipeline's off-line path.
@@ -325,12 +326,16 @@ func measureReplayCompression(toolCalls []*dbpkg.ToolCall, cfg *config.Config) m
 	var unreportedRunCalls int64
 	for _, tc := range toolCalls {
 		baseline += int64(len(tc.Output))
-		execution, err := compressPipelineWithConfig(tc, cfg, nil, io.Discard, false)
+		execution, err := hookPipelineWithConfig(tc, cfg, io.Discard, false)
 		if err != nil {
 			compressed += int64(len(tc.Output))
 			continue
 		}
 		compressed += int64(len(execution.output))
+		if execution.profile == "" {
+			// A direct recovery call selects no profile, so it is not a run.
+			continue
+		}
 
 		key := execution.pipelineRecord()
 		if i, ok := runIndexes[key]; ok {

@@ -143,6 +143,10 @@ saves space, the agent sees a short hint like this:
 [ktx] output compressed: 2815 bytes (56% reduction) • get full output with `ktx read ugrpgrcvdrbhbaby`
 ```
 
+`ktx read` prints the original text with nothing added, and ktx never
+compresses the output of that command on its own. A pipe or command list around
+it is compressed as usual.
+
 The original and the compressed copy are stored separately, and the hint is
 never part of the stored bytes. Retrying the same tool call reuses the first
 stored copy instead of replacing it.

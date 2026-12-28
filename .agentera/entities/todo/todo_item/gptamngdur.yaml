@@ -24,12 +24,16 @@ record:
     gate: null
     queue_rank: 40
     order_reason: Observed Claude Code sessions re-compressed recovery output; the narrow contract fix comes before the recovery path discussion.
-  status: open
+  status: resolved
   reconciliation:
     schema_version: agentera.todoReconciliation.v1
     public:
       present: true
       description: "[bug] Never compress direct recovery command output"
       severity: degraded
-      status: open
-      order: 1
+      status: resolved
+      order: 59
+  lifecycle:
+    operation: resolve
+    reason: ktx hook skips the pipeline for a shell call whose whole command is ktx read, get or decompress <id>, optionally with 2>&1, on OpenCode 1 and 2, Codex, Claude Code and flat input, and records intentional passthrough with no profile. Hook tests cover keep-ends, head, truncate and token-budget on every ingress and 30 other commands, compound ones included, that still compress. mage check and a built-binary hook smoke passed with disposable roots and KTX_DB unset.
+    date: 2026-12-28

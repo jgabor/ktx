@@ -378,8 +378,18 @@ inputs retain the existing conservative behavior.
 
 `recover_footer` controls only the agent-visible `ktx read <source_id>` cue and
 the footer-aware gate that accounts for that cue's bytes. It does not control
-routing, stage execution, compression, or artifact persistence. A dedicated
-semantic-preserving JSON profile can therefore suppress the cue:
+routing, stage execution, compression, or artifact persistence.
+
+`ktx read <source_id>` prints the original output verbatim, and `ktx hook` never
+compresses direct recovery calls. On every hook runtime, a shell call whose
+whole command is `ktx read <id>`, `ktx get <id>`, or `ktx decompress <id>`,
+optionally followed by `2>&1`, skips the pipeline and is recorded as intentional
+passthrough with no profile or route. The command must start with `ktx` itself.
+Pipes, command lists, other redirections, substitutions, and environment
+prefixes are not direct calls, so `ktx read <id> | head` compresses like any
+other command.
+
+A dedicated semantic-preserving JSON profile can suppress the cue:
 
 ```toml
 [pipeline.json-compact]
@@ -916,8 +926,9 @@ disposition because a fallback profile can still persist an artifact.
 
 Disposition values are `artifact_persisted`, `intentional_passthrough`,
 `anti_worsening_rejected`, and report-only `unobserved`.
-`intentional_passthrough` includes configured passthrough and conservative raw
-delivery when processing cannot safely produce an artifact. Pipeline and
+`intentional_passthrough` includes configured passthrough, direct recovery
+calls, and conservative raw delivery when processing cannot safely produce an
+artifact. Pipeline and
 recovery-footer size-gate rejections are `anti_worsening_rejected`. Raw output
 size bands use character counts: `empty` (0), `1-1k` (1-1024), `1k-10k`
 (1025-10240), `10k-100k` (10241-102400), and `100k+` (102401 or more).
@@ -1076,7 +1087,9 @@ bounded execution report: up to 100 distinct selected-profile,
 `matched`/`default_fallback` route, and retained-stage tuples appear with their
 call counts. `pipeline_runs_truncated` and `pipeline_runs_unreported_calls`
 report omitted calls after that limit. Failure gates and anti-worsening
-rejections report an empty retained stage list. A malformed configuration exits
+rejections report an empty retained stage list. Direct recovery calls such as
+`ktx read <id>` pass through unchanged, as in `ktx hook`; they count in the byte
+totals but select no profile, so `pipeline_runs` leaves them out. A malformed configuration exits
 1 before emitting a replay result rather than masquerading as passthrough.
 Portable fixture replay remains configuration-independent and does not emit
 this product-routing projection.
@@ -1113,7 +1126,8 @@ and cache evidence. The version 1 compression pipeline is the controlled
 built-in sequence `strip-ansi`, `dedup-blank`, `normalize`. User configuration
 and external stages cannot alter fixture evaluation. Error tool outputs remain
 uncompressed, and the ordinary conservative and smaller-only pipeline behavior
-still applies.
+still applies. Version 1 has no exception for direct recovery calls, so retained
+fixtures keep their expected figures.
 
 Malformed or unsupported fixtures fail before evaluation with exit 1,
 `failure_class=invalid-replay-fixture`, and a correction. A well-formed fixture

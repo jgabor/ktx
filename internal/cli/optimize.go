@@ -766,7 +766,7 @@ func evaluateOptimizeConfiguration(id string, cases []screenCase, outputs [][]by
 	for i, c := range cases {
 		tc := &dbpkg.ToolCall{Tool: c.Tool, Input: string(c.Input), Output: string(outputs[i]), IsError: c.Expected.Errors.IsError}
 		var warnings bytes.Buffer
-		execution, err := compressPipelineWithConfig(tc, cfg, nil, &warnings, true)
+		execution, err := hookPipelineWithConfig(tc, cfg, &warnings, true)
 		if err != nil || (warnings.Len() > 0 && (tc.IsError == nil || !*tc.IsError)) || (json.Valid(outputs[i]) && !json.Valid([]byte(execution.output))) || len(execution.output) > len(outputs[i]) {
 			r.ControlledFactsPass = false
 		}

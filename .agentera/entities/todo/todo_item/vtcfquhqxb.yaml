@@ -25,12 +25,16 @@ record:
     gate: null
     queue_rank: 42
     order_reason: Removes the main cause of piped recovery; follows the direct-recovery passthrough bug.
-  status: open
+  status: resolved
   reconciliation:
     schema_version: agentera.todoReconciliation.v1
     public:
       present: true
       description: "[feature] Print the raw output from `ktx read`"
       severity: degraded
-      status: open
-      order: 2
+      status: resolved
+      order: 60
+  lifecycle:
+    operation: resolve
+    reason: ktx read prints the stored output verbatim, a session ID is a usage error naming ktx get, and the OpenCode recovery-attempt check, load and component benchmarks, help, README, guides and skill follow the text contract. Focused tests cover empty, multi-line and invalid UTF-8 output and exact and non-exact attempts. mage check, mage loadBench and a built-binary smoke from footer to recovered original passed on four hook runtimes with disposable roots and KTX_DB unset; validation of 14 local benchmark archives gave the same results before and after.
+    date: 2026-12-28

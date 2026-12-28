@@ -341,7 +341,7 @@ Should ktx collect per-model-step token and cost telemetry from Claude Code? If 
 
 ### Command surface pairs
 
-Should the command surface move to three symmetric pairs: text read and write, compress and decompress as pipe filters, and JSON get and set? If so, what does each command accept and emit, does piped compression retain the original, what does `read` do for session records, is an agent priming command needed beside the bundled skill, and how do existing callers migrate while the surface stays stable?
+Should the command surface move to three symmetric pairs: text read and write, compress and decompress as pipe filters, and JSON get and set? If so, what does each command accept and emit, does piped compression retain the original, what does `read` do for session records, is an agent priming command needed beside the bundled skill, which rules for ID kinds, output formats, bare command groups, and recovery inside compound commands hold for every command without exception, and how do existing callers migrate while the surface stays stable?
 
 → TODO discussion task **Command surface pairs** (`gzwgisdpzn`).
 

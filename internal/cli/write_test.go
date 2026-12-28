@@ -117,7 +117,7 @@ func TestRunWriteWith_PersistsRecord(t *testing.T) {
 		}
 
 		// The record must be queryable via db.GetRecord (the
-		// testable surface used by `ktx read`). Re-open the
+		// testable surface used by `ktx get`). Re-open the
 		// on-disk database to confirm persistence is real
 		// (not just an in-memory side effect).
 		d.Close()
@@ -287,12 +287,12 @@ func TestRunWriteWith_FailureSignalFields(t *testing.T) {
 		if stdout.String() != "\"abcdefghijklmnop\"\n" {
 			t.Errorf("write output = %q, want unchanged ID", stdout.String())
 		}
-		var readOut, readErr bytes.Buffer
-		if code := runReadWith([]string{"abcdefghijklmnop"}, Options{Format: FormatJSON}, &readOut, &readErr); code != ExitOK {
-			t.Fatalf("read exit = %d, stderr=%q", code, readErr.String())
+		var getOut, getErr bytes.Buffer
+		if code := runGetWith([]string{"abcdefghijklmnop"}, Options{Format: FormatJSON}, &getOut, &getErr); code != ExitOK {
+			t.Fatalf("get exit = %d, stderr=%q", code, getErr.String())
 		}
 		var row map[string]any
-		if err := json.Unmarshal(readOut.Bytes(), &row); err != nil {
+		if err := json.Unmarshal(getOut.Bytes(), &row); err != nil {
 			t.Fatal(err)
 		}
 		if row["producer"] != "write" || row["output"] != "y" {

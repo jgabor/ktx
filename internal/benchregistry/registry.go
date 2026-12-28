@@ -83,14 +83,32 @@ func New(source []Entry) (Registry, error) {
 
 func (r Registry) Lookup(kind Kind, id string) (Entry, error) {
 	if !semanticID.MatchString(id) || versionSuffix.MatchString(id) {
-		return Entry{}, fmt.Errorf("invalid %s ID %q: paths and versions are not accepted", kind, id)
+		return Entry{}, &InvalidIDError{Kind: kind, ID: id}
 	}
 	entry, ok := r.byKey[string(kind)+"\x00"+id]
 	if !ok {
-		return Entry{}, fmt.Errorf("unknown %s ID %q", kind, id)
+		return Entry{}, &UnknownIDError{Kind: kind, ID: id}
 	}
 	return entry, nil
 }
+
+// InvalidIDError reports a selector that is not a registered ID's shape.
+type InvalidIDError struct {
+	Kind Kind
+	ID   string
+}
+
+func (e *InvalidIDError) Error() string {
+	return fmt.Sprintf("invalid %s ID %q: paths and versions are not accepted", e.Kind, e.ID)
+}
+
+// UnknownIDError reports a well-formed selector that nothing is registered for.
+type UnknownIDError struct {
+	Kind Kind
+	ID   string
+}
+
+func (e *UnknownIDError) Error() string { return fmt.Sprintf("unknown %s ID %q", e.Kind, e.ID) }
 
 func (r Registry) Entries(kind Kind) []Entry {
 	result := make([]Entry, 0)

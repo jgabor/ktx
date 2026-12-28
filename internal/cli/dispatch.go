@@ -41,6 +41,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -91,6 +92,12 @@ type RegisterOptions struct {
 	Help func(io.Writer)
 	// HelpForArgs optionally renders nested help before database access.
 	HelpForArgs func([]string, io.Writer) bool
+
+	// Subcommands lists every subcommand of a command group. The dispatcher
+	// rejects any other first argument before a database opens, so a
+	// subcommand that is not listed here cannot run. Nil means the command
+	// has none.
+	Subcommands []string
 
 	// ParseArgs lets a verb consume command-specific flags before the shared
 	// flag set runs. Parsed values are carried to the command in
@@ -233,7 +240,8 @@ func runDispatchWithOptions(verb string, args []string, global Options, stdout, 
 //     (the run verb): a passthrough verb forwards its
 //     args including flags to a child agent, so
 //     --format there belongs to the agent, not ktx.
-//  3. flag set            — --help/-h and --quiet/-q; everything else
+//  3. flag set            — --help/-h and --quiet/-q, wherever they appear
+//     outside a flag value and before "--"; everything else
 //     is an error. --quiet/-q is consumed so
 //     ctx.Args never sees it; the resolved
 //     value is exposed via ctx.Quiet.
@@ -303,7 +311,7 @@ func runRegisteredVerb(verb string, reg registeredVerb, args []string, global Op
 	fs.BoolVar(&subQuiet, "quiet", false, "suppress non-essential output")
 	fs.BoolVar(&subQuiet, "q", false, "suppress non-essential output (shorthand)")
 	flagArgs := rest
-	if verb == "db" || verb == "stats" || verb == "bench" || verb == "plugin" || verb == "optimize" {
+	if verb != "run" {
 		// Common booleans are interspersed, but never taken from bound values
 		// or from the escaped tail. Keep explicit false and occurrence order.
 		var common, command []string
@@ -320,7 +328,9 @@ func runRegisteredVerb(verb string, reg registeredVerb, args []string, global Op
 				command = append(command, arg)
 			}
 		}
-		command = namespaceArgs(command)
+		if reg.opts.Subcommands != nil {
+			command = namespaceArgs(command)
+		}
 		if verb == "bench" && len(command) > 0 && command[0] == "corpus" {
 			command = append([]string{"corpus"}, namespaceArgs(command[1:])...)
 		}
@@ -344,6 +354,10 @@ func runRegisteredVerb(verb string, reg registeredVerb, args []string, global Op
 			return ExitOK
 		}
 		return renderHelp(reg.opts.Help, stdout)
+	}
+	if tail := fs.Args(); reg.opts.Subcommands != nil && len(tail) > 0 && !slices.Contains(reg.opts.Subcommands, tail[0]) {
+		printError(stderr, usageError("ktx %s: unknown subcommand %q; run 'ktx %s --help'", verb, tail[0], verb), formatStr)
+		return ExitUsage
 	}
 	// 4. Open the database according to the command's declared access mode.
 	if parsed, ok := parsedArgs.(statsParsedArgs); ok {
@@ -435,6 +449,12 @@ func runRegisteredVerb(verb string, reg registeredVerb, args []string, global Op
 		return hookExitCode(parsedArgs, exitCodeOf(err))
 	}
 	return ExitOK
+}
+
+// jsonOnlyError rejects --format text for a command whose output is a JSON
+// document with no text form. Printing JSON anyway would ignore the request.
+func jsonOnlyError(command string) error {
+	return usageError("%s prints JSON only; --format text is not supported", command)
 }
 
 // renderHelp invokes the registered renderer or reports that help is

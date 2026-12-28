@@ -218,6 +218,9 @@ func hookExitCode(parsedArgs any, code int) int {
 // stdin (NeedsStdin=true, PassthroughStdout=true). Creation and migration keep
 // the normal coordinated fallback.
 func hookCommandFunc(ctx *DispatchContext) (any, error) {
+	if len(ctx.Args) > 0 {
+		return nil, usageError("ktx hook: unexpected argument %q; input is read from stdin", ctx.Args[0])
+	}
 	parsed, _ := ctx.ParsedArgs.(hookParsedArgs)
 	return hookLogicFor(ctx.Stdin, ctx.DB, ctx.Stdout, ctx.Stderr, parsed.runtime)
 }
@@ -785,6 +788,9 @@ func runHook(stdin io.Reader, db *dbpkg.DB, stdout, stderr io.Writer, runtime st
 		if err := json.Unmarshal(body, &tc); err != nil {
 			return nil, usageError("ktx hook: parse JSON: %v", err)
 		}
+		if tc.ID != "" && !dbpkg.IDPattern.MatchString(tc.ID) {
+			return nil, usageError("ktx hook: invalid id %q: want 16 lowercase letters (a-z); omit id to have one generated", tc.ID)
+		}
 	}
 
 	if tc.Tool == "" {
@@ -1127,8 +1133,9 @@ func hookSourceError(err error, ingress hookIngress, sourceID string) error {
 	if !errors.Is(err, dbpkg.ErrToolCallConflict) {
 		return internalError("ktx hook: inspect tool_call: %v", err)
 	}
-	// Flat input shares the Codex label for conflicts it reaches while
-	// persisting a caller-supplied id.
+	if ingress == ingressFlat {
+		return conflictError("ktx hook: id %q is already stored", sourceID)
+	}
 	label := "Codex"
 	switch ingress {
 	case ingressOpenCode:
@@ -1227,7 +1234,7 @@ func printHookHelp(w io.Writer) {
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Flat input fields:")
 	fmt.Fprintln(w, "  tool       required (the binary cannot infer the tool name)")
-	fmt.Fprintln(w, "  id         optional caller ID; a fresh NanoID is generated when empty")
+	fmt.Fprintln(w, "  id         optional caller ID of 16 lowercase letters (a-z); generated when empty")
 	fmt.Fprintln(w, "  timestamp  optional; generated as an RFC3339Nano timestamp when empty")
 	fmt.Fprintln(w, "  output     tool output to persist (and compress when a pipeline is configured)")
 	fmt.Fprintln(w)
@@ -1288,7 +1295,7 @@ func printHookHelp(w io.Writer) {
 	fmt.Fprintln(w, "  no deduplication guarantee. A payload selecting the OpenCode adapter path but")
 	fmt.Fprintln(w, "  lacking its complete tuple also receives a fresh NanoID; its caller id cannot")
 	fmt.Fprintln(w, "  substitute for native correlation. Legacy flat input without a recognized")
-	fmt.Fprintln(w, "  runtime-adapter discriminator preserves its caller id, or generates a fresh")
+	fmt.Fprintln(w, "  runtime-adapter discriminator preserves its valid caller id, or generates a fresh")
 	fmt.Fprintln(w, "  one when absent.")
 	fmt.Fprintln(w, "  Eligible exact retries reuse the first source evidence and KTX session roll-up.")
 	fmt.Fprintln(w, "  The first compressed artifact is authoritative once persisted. A racing retry")

@@ -38,15 +38,15 @@ func readDescriptionInputs() []InputMetadata {
 func validateReadDescriptionOptions(o CompareOptions) error {
 	if o.ReadDescriptionTreatment == "" {
 		if o.Task.FollowupPrompt != "" || o.Task.ScoringKind == "read_preservation" {
-			return errors.New("followup_prompt and read_preservation require the read-description treatment")
+			return inputErrorf("followup_prompt and read_preservation require the read-description treatment")
 		}
 		return nil
 	}
 	if o.ReadDescriptionTreatment != benchcontract.ReadDescriptionTreatment {
-		return fmt.Errorf("unsupported read-description treatment; use %s", benchcontract.ReadDescriptionTreatment)
+		return inputErrorf("unsupported read-description treatment; use %s", benchcontract.ReadDescriptionTreatment)
 	}
 	if o.Model != "openai/gpt-6-luna" || o.Variant != "high" || o.RuntimeConfig == "" || o.PricingSnapshot == "" || o.CacheControl != "observed" || o.Warmup != 0 || o.WarmupSet || o.methodologyVersion != exactMatchMethodologyVersion || o.TargetValid != 1 || o.MaxAttempts != 2 || o.Task.WorkspaceMode != "corpus" || o.Task.Skill != "" {
-		return errors.New("read-description treatment requires exact-match, corpus-only task, openai/gpt-6-luna/high, runtime-config, pinned pricing, observed cache control, target-valid 1, max-attempts 2 and no warmup")
+		return inputErrorf("read-description treatment requires exact-match, corpus-only task, openai/gpt-6-luna/high, runtime-config, pinned pricing, observed cache control, target-valid 1, max-attempts 2 and no warmup")
 	}
 	if o.Task.ScoringKind == "read_preservation" {
 		if err := validateReadPreservationTask(o.Task); err != nil {
@@ -60,10 +60,10 @@ func validateReadDescriptionOptions(o CompareOptions) error {
 			return err
 		}
 		if err := readDescriptionPipeline(data); err != nil {
-			return err
+			return asInputError(err)
 		}
 		if baseline != nil && !bytes.Equal(baseline, data) {
-			return errors.New("read-description arms require byte-identical passthrough configurations")
+			return inputErrorf("read-description arms require byte-identical passthrough configurations")
 		}
 		baseline = data
 	}

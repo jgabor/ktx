@@ -40,14 +40,18 @@ may cover those parts more completely.
 
 ## Paths and Precedence
 
-For `init`, `db`, `stats`, `bench`, `plugin`, and `optimize`, owned options may surround
-the runtime or subcommand. Value-taking options consume their next token even
+For every command except `run`, `--help` and `--quiet` may appear anywhere before
+a standalone `--`, and `--help` only prints help. For `init` and commands with
+subcommands, owned options may surround the runtime or subcommand. Value-taking options consume their next token even
 when it looks like `--help` or `--format`; use `--name=value` for clarity.
 The first standalone `--` ends option handling, and the command still validates
 its remaining operands. Boolean flags such as `--help` accept `=false`.
 Local `--format` overrides the global format, with the last local value winning;
-an empty final format is invalid. Raw I/O and fixed JSON outputs retain their
-command-specific output contracts.
+an empty final format is invalid. Raw I/O commands take no `--format`. Commands
+that print only a JSON document (`db report`, `bench show` without
+`--current-cost`, `bench export`, `bench screen`, and `telemetry` input commands)
+reject `--format text`. Every command rejects arguments it does not use. Unknown
+IDs exit `2`, and an ID that is already stored exits `3`.
 
 ```bash
 ktx init --project=false opencode --show --help=false
@@ -353,7 +357,9 @@ ktx write < tool-call.json
 ```
 
 For a `tool_call`, the current implementation requires `id`, `tool`, and
-`timestamp`. `session_id` can be resolved from the parent process; a missing
+`timestamp`. `id` must be 16 lowercase letters (a-z); an ID that is already stored
+exits `3` and leaves the first record unchanged. Flat `ktx hook` input follows the
+same rule for `id`, which it generates when absent. `session_id` can be resolved from the parent process; a missing
 `content_hash` is derived when output is non-empty; `input` and `output` may be
 empty. Optional evidence includes `tokens_in`, `tokens_out`, `cost`,
 `latency_ms`, `model`, `provider`, `exit_code`, `is_error`, and `runtime`.

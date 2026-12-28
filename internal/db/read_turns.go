@@ -2,10 +2,11 @@
 // handle otherwise keeps shared ownership of the database file until the
 // command ends, and every hook waits that long.
 //
-// Session attribution, dispositions, and the set of artifacts can change
-// between turns, so a report that must describe one database state reads all of
-// them in a single turn. Recorded calls and artifact text never change, so they
-// can be read in later turns.
+// Recorded calls and artifacts are never changed or deleted. A report that must
+// describe one database state therefore notes the last row of each of those
+// tables in its first turn, reads no further in later ones, and copies the
+// session rows it needs at once, because those do change. A compression
+// decision can change once; a report that meets a late change starts over.
 package db
 
 import (
@@ -20,7 +21,8 @@ const (
 	textBatchCalls = 128
 	textBatchBytes = 4 << 20
 	// A started report waits this long for its next turn before it fails.
-	readTurnWait = 30 * time.Second
+	readTurnWait  = 30 * time.Second
+	readTurnPause = 25 * time.Millisecond
 )
 
 // A turn also ends after this time, checked after every row, so that a slow disk
@@ -66,6 +68,8 @@ func (d *DB) readTurn(fn func(*sql.DB) error) error {
 		started := time.Now()
 		reopened, err := OpenQuery(d.queryPath)
 		for IsDatabaseUnavailable(err) && time.Since(started) < readTurnWait {
+			// OpenQuery usually waits itself, but SQLite can also refuse at once.
+			time.Sleep(readTurnPause)
 			reopened, err = OpenQuery(d.queryPath)
 		}
 		if err != nil {

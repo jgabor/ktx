@@ -1,23 +1,24 @@
-// `ktx init opencode` installs the ktx OpenCode package through the opencode
-// CLI.
+// `ktx init opencode` installs the ktx OpenCode package.
 //
-// The package is published to npm as @jgabor/ktx. Its server target
-// compresses tool output and records model-step telemetry, and its TUI target
-// shows ktx statistics in the sidebar; both run the ktx on PATH. Install runs
-// `opencode plugin -g <spec>`, or `opencode plugin <spec>` in the current
-// folder with --project, which adds the package to OpenCode's server and TUI
-// plugin config. The spec is the package pinned to this binary's release, so
-// a ktx upgrade followed by `ktx init opencode` replaces an older pin. A build
-// without a release number installs the unpinned package, and keeps any one
-// ktx entry the scope already has, such as a checkout folder.
+// The package is published to npm as @jgabor/ktx and needs OpenCode 2. Its
+// server target compresses tool output and records model-step telemetry, and
+// its TUI target shows ktx statistics in the sidebar; both run the ktx on
+// PATH, and one config entry loads both. Install runs
+// `opencode plugin add <spec>`. OpenCode has no command for a project, so
+// --project adds the entry to the project's opencode.json itself, as
+// OpenCode's documentation describes. The spec is the package pinned to this
+// binary's release, so a ktx upgrade followed by `ktx init opencode` replaces
+// an older pin. A build without a release number installs the unpinned
+// package, and keeps any one ktx entry the scope already has, such as a
+// checkout folder.
 //
-// OpenCode's plugin command can only add entries, so ktx removes its own
-// entries itself before it adds a different one, and --uninstall removes
-// them. Every other entry, comment and byte of each config file stays as it
-// was. Install also removes the ktx.ts plugin file earlier ktx versions
-// generated, globally and in the current project, once the package is in
-// place. Without opencode on PATH, install changes nothing and prints the
-// commands.
+// ktx removes its own other entries first, including those an OpenCode 1 setup
+// left behind, and --uninstall removes them all. Every other entry, comment
+// and byte of each config file stays as it was. Install also removes the
+// ktx.ts plugin file earlier ktx versions generated, globally and in the
+// current project, once the package is in place. Without opencode on PATH,
+// install changes nothing and prints the steps. With an unsupported OpenCode
+// it changes nothing and fails.
 //
 // Exit codes follow the rest of `ktx init`: 0 on success, 1 on usage error,
 // 2 when nothing is installed (--show, --uninstall), 4 on internal error.
@@ -42,7 +43,7 @@ const (
 	opencodeTelemetryEvidence      = "OpenCode-normalized optional model-step token evidence"
 	opencodeTelemetryClaimBoundary = "not raw provider responses; no cache hit, cache miss, native request, or cache isolation claims"
 	opencodeTroubleshooting        = "docs/guides/opencode-telemetry.md#troubleshooting"
-	opencodeRestartNote            = "restart OpenCode to load the plugin"
+	opencodeRestartNote            = "restart OpenCode to load the plugin, and its background service with `opencode service restart`"
 )
 
 // opencodeScopeReport is the JSON form of one scope.
@@ -104,11 +105,6 @@ func runOpencode(name string, args ...string) (string, string, error) {
 	command.Stderr = &stderr
 	err := command.Run()
 	return stdout.String(), stderr.String(), err
-}
-
-// opencodeCommand is the command line that adds spec to a scope.
-func opencodeCommand(scope opencodeplugin.Scope, spec string) string {
-	return "opencode " + strings.Join(scope.InstallArgs(spec), " ")
 }
 
 // unpinnedKeeps reports whether a ktx without a release number keeps the
@@ -177,12 +173,15 @@ func initOpencodeInstall(target, other opencodeplugin.State, all []opencodeplugi
 	}
 	changed := false
 	if !satisfied {
+		if err := opencodeplugin.CheckVersion(opencode, runOpencode); err != nil {
+			return usageError("ktx init opencode: %v", err)
+		}
 		if changed, err = opencodeplugin.Point(target, opencode, spec, "", runOpencode); err != nil {
 			if errors.Is(err, opencodeplugin.ErrRestored) {
 				return internalError("ktx init opencode: %v", err)
 			}
-			return internalError("ktx init opencode: %v\n  Recovery: remove every %s entry from the plugin lists in %s, then run `%s`%s", err,
-				opencodeplugin.PackageName, strings.Join(target.Scope.ConfigFiles(), ", "), opencodeCommand(target.Scope, spec), projectFolderNote(target.Scope))
+			return internalError("ktx init opencode: %v\n  Recovery: remove every %s entry from the plugin lists in %s, then: %s", err,
+				opencodeplugin.PackageName, strings.Join(target.Scope.ConfigFiles(), ", "), target.Scope.InstallStep(spec))
 		}
 	}
 	removed := []string{}
@@ -250,48 +249,16 @@ func initOpencodeInstall(target, other opencodeplugin.State, all []opencodeplugi
 	return nil
 }
 
-// projectFolderNote says where a project command must run.
-func projectFolderNote(scope opencodeplugin.Scope) string {
-	if scope.Global {
-		return ""
-	}
-	return " in " + filepath.Dir(scope.Dir)
-}
-
-// opencodeEntriesForceKeeps returns the target's ktx entries that
-// `opencode plugin -f` would leave beside the new one: every entry when one
-// of them is a folder or a config list holds more than one.
-func opencodeEntriesForceKeeps(target opencodeplugin.State) []opencodeplugin.Entry {
-	if len(target.Server) > 1 || len(target.TUI) > 1 {
-		return target.Entries()
-	}
-	for _, entry := range target.Entries() {
-		if entry.Spec != opencodeplugin.PackageName && !strings.HasPrefix(entry.Spec, opencodeplugin.PackageName+"@") {
-			return target.Entries()
-		}
-	}
-	return nil
-}
-
-// writeOpencodeManualInstall prints the commands install would run when
-// opencode is not on PATH. -f replaces an older pin of the package; entries
-// it would not replace are listed for removal first. A target that already
-// has the right entry is reported as installed, with only the removal of
-// generated plugin files left to do.
+// writeOpencodeManualInstall prints the steps install would take when opencode
+// is not on PATH. The target's other ktx entries are listed for removal first.
+// A target that already has the right entry is reported as installed, with only
+// the removal of generated plugin files left to do.
 func writeOpencodeManualInstall(w io.Writer, format string, target opencodeplugin.State, spec, installed string, pinned, satisfied bool, legacy []string) {
 	steps := []string{}
 	removeFirst := []opencodeplugin.Entry{}
 	if !satisfied {
-		removeFirst = append(removeFirst, opencodeEntriesForceKeeps(target)...)
-		args := []string{"plugin"}
-		if target.Scope.Global {
-			args = append(args, "-g")
-		}
-		step := "opencode " + strings.Join(append(args, "-f", spec), " ")
-		if !target.Scope.Global {
-			step = "cd " + shellQuote(filepath.Dir(target.Scope.Dir)) + " && " + step
-		}
-		steps = append(steps, step)
+		removeFirst = append(removeFirst, target.Entries()...)
+		steps = append(steps, target.Scope.InstallStep(spec))
 	}
 	for _, path := range legacy {
 		steps = append(steps, "rm "+shellQuote(path))
@@ -325,7 +292,7 @@ func writeOpencodeManualInstall(w io.Writer, format string, target opencodeplugi
 	if format == FormatText {
 		fmt.Fprintln(w, "opencode not found on PATH; nothing changed. Install the ktx OpenCode plugin with:")
 		if len(removeFirst) > 0 {
-			fmt.Fprintln(w, "  first remove these ktx entries, which `opencode plugin -f` does not replace:")
+			fmt.Fprintln(w, "  first remove these ktx entries:")
 			for _, entry := range removeFirst {
 				fmt.Fprintf(w, "    %s in %s\n", entry.Spec, entry.File)
 			}

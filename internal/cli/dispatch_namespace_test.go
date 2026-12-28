@@ -592,12 +592,12 @@ func buildDoctorReportForDB(t *testing.T, d *dbpkg.DB) *doctorReport {
 }
 
 // TestRunWith_InitDispatched covers `ktx init opencode` through the
-// production entry point: --project runs `opencode plugin` for the current
-// project, and the default scope runs it for the global config under
+// production entry point: --project edits the current project's config, and
+// the default scope runs `opencode plugin add` for the global config under
 // $XDG_CONFIG_HOME. Fail companions assert that the other scope is NOT
 // touched.
 func TestRunWith_InitDispatched(t *testing.T) {
-	t.Run("--project installs into <cwd>/.opencode", func(t *testing.T) {
+	t.Run("--project installs into <cwd>", func(t *testing.T) {
 		fake := setupFakeOpencode(t, true, "v0.2.0")
 		testutil.WithTempXDG(t)
 
@@ -606,14 +606,14 @@ func TestRunWith_InitDispatched(t *testing.T) {
 		if code != ExitOK {
 			t.Fatalf("exit code = %d, want %d (stderr=%q)", code, ExitOK, stderr.String())
 		}
-		if got := fake.calls(t); len(got) != 1 || got[0] != "plugin @jgabor/ktx@0.2.0" {
+		if got := fake.calls(t); len(got) != 0 {
 			t.Fatalf("opencode calls = %q", got)
 		}
 		var env map[string]any
 		if err := json.Unmarshal(stdout.Bytes(), &env); err != nil {
 			t.Fatalf("stdout is not valid JSON: %v\nstdout=%q", err, stdout.String())
 		}
-		if env["installed"] != true || env["config_dir"] != fake.projectConfig() {
+		if env["installed"] != true || env["config_dir"] != fake.project {
 			t.Errorf("envelope = %#v", env)
 		}
 	})
@@ -629,13 +629,13 @@ func TestRunWith_InitDispatched(t *testing.T) {
 		if code != ExitOK {
 			t.Fatalf("exit code = %d, want %d (stderr=%q)", code, ExitOK, stderr.String())
 		}
-		if _, err := os.Stat(filepath.Join(configHome, "opencode", "tui.json")); err != nil {
-			t.Errorf("global TUI config not written under XDG_CONFIG_HOME: %v", err)
+		if _, err := os.Stat(filepath.Join(configHome, "opencode", "opencode.json")); err != nil {
+			t.Errorf("global config not written under XDG_CONFIG_HOME: %v", err)
 		}
 		if _, err := os.Stat(filepath.Join(os.Getenv("HOME"), ".config", "opencode")); !os.IsNotExist(err) {
 			t.Errorf("the HOME fallback was written although XDG_CONFIG_HOME is set: %v", err)
 		}
-		if _, err := os.Stat(fake.projectConfig()); !os.IsNotExist(err) {
+		if _, err := os.Stat(filepath.Join(fake.project, "opencode.json")); !os.IsNotExist(err) {
 			t.Errorf("a global install touched the project: %v", err)
 		}
 	})

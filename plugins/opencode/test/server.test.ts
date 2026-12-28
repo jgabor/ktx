@@ -279,5 +279,8 @@ test("a collection run requires its own envelope and acknowledges a recovery cue
   })
   process.env.FAKE_KTX_HOOK = "fail"
   await assert.rejects(host.after(call("shell", [text("original output")])), /ktx command exited 3/)
+  // The wrapper records the run's model steps from its stream.
+  await host.emit(started, ended)
   await host.cleanup?.()
+  assert.equal(calls("telemetry record --ack").length, 0)
 })

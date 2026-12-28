@@ -442,8 +442,10 @@ const setup = async (ctx: Context): Promise<(() => Promise<void>) | void> => {
     return next.then(() => result)
   }
 
-  // An ordinary wrapper owns all evidence when it supplies the session.
-  const wrapperOwns = (): boolean => !!process.env.KTX_SESSION_ID && !process.env.KTX_COLLECTION_ID
+  // `ktx run` supplies the session. It records the run's model steps, and its
+  // tool calls too unless a collection asks this plugin to compress them.
+  const wrapped = (): boolean => !!process.env.KTX_SESSION_ID
+  const wrapperOwnsCalls = (): boolean => wrapped() && !process.env.KTX_COLLECTION_ID
 
   const identities = new Map<string, { provider: string; model: string }>()
   let ordinal = 0
@@ -495,7 +497,7 @@ const setup = async (ctx: Context): Promise<(() => Promise<void>) | void> => {
   const collecting = (async () => {
     const steps = ctx.event.subscribe({ types: ["session.step.started", "session.step.ended"], signal: events.signal })
     for await (const event of steps as AsyncIterable<any>) {
-      if (wrapperOwns() || elsewhere(event)) continue
+      if (wrapped() || elsewhere(event)) continue
       const data = event.data
       if (event.type === "session.step.started") {
         if (nonblank(data?.model?.providerID) && nonblank(data.model.id)) {
@@ -513,7 +515,7 @@ const setup = async (ctx: Context): Promise<(() => Promise<void>) | void> => {
   await ctx.tool.hook("execute.after", async (event: any) => {
     // A call from inside Code Mode returns to a program, not to the model; the
     // program's own result comes through this hook as the execute tool.
-    if (wrapperOwns() || event.status !== "completed" || event.codemode === true) return
+    if (wrapperOwnsCalls() || event.status !== "completed" || event.codemode === true) return
     const text = toolText(event.tool, event.result?.content)
     if (!text) return
     const input = { tool: event.tool, sessionID: event.sessionID, callID: event.id, args: event.input }

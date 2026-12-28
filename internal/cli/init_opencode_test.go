@@ -3,7 +3,7 @@
 // Each test puts a fake opencode on a PATH of its own, points HOME and the
 // XDG folders at temporary folders and works in a temporary project folder.
 // The fake is this test binary run as TestFakeOpencodeProcess: it records
-// every call and edits the config files the way `opencode plugin` 1.19 does,
+// every plugin call and edits the config files the way `opencode plugin add` 2.6 does,
 // so no test reaches the real OpenCode configuration or the npm registry.
 package cli
 
@@ -38,6 +38,12 @@ func TestFakeOpencodeProcess(t *testing.T) {
 			break
 		}
 	}
+	if len(args) == 1 && args[0] == "--version" {
+		reported, _ := os.ReadFile(filepath.Join(dir, "version"))
+		output, _ := fakeopencode.CLI{Version: string(reported)}.Run(args)
+		fmt.Print(output)
+		os.Exit(0)
+	}
 	calls, err := os.OpenFile(filepath.Join(dir, "calls"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 	if err == nil {
 		fmt.Fprintln(calls, strings.Join(args, " "))
@@ -52,14 +58,8 @@ func TestFakeOpencodeProcess(t *testing.T) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
 	}
-	cwd, err := os.Getwd()
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(2)
-	}
 	_, duplicate := os.Stat(filepath.Join(dir, "duplicate"))
-	fake := fakeopencode.Plugin{Global: global, Project: filepath.Join(cwd, ".opencode"), Duplicate: duplicate == nil}
-	if err := fake.Run(args); err != nil {
+	if _, err := (fakeopencode.CLI{Global: global, Duplicate: duplicate == nil}).Run(args); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
 	}
@@ -168,16 +168,13 @@ func ktxSpecs(t *testing.T, files ...string) []string {
 	t.Helper()
 	specs := []string{}
 	for _, file := range files {
-		_, array, err := opencodeplugin.ReadPluginArray(file)
+		config, err := opencodeplugin.ReadConfig(file)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if array == nil {
-			continue
-		}
-		for _, element := range array.Elements {
-			if opencodeplugin.IsKtxSpec(element.Spec, filepath.Dir(file), "") {
-				specs = append(specs, element.Spec)
+		for _, spec := range config.Specs() {
+			if opencodeplugin.IsKtxSpec(spec, filepath.Dir(file), "") {
+				specs = append(specs, spec)
 			}
 		}
 	}
@@ -194,13 +191,11 @@ func TestInitOpencodeInstallsThePinnedPackageGlobally(t *testing.T) {
 	if code != ExitOK {
 		t.Fatalf("exit = %d, stderr=%q", code, stderr)
 	}
-	if want := []string{"plugin -g @jgabor/ktx@0.2.0"}; !reflect.DeepEqual(fake.calls(t), want) {
+	if want := []string{"plugin add @jgabor/ktx@0.2.0"}; !reflect.DeepEqual(fake.calls(t), want) {
 		t.Fatalf("calls = %q, want %q", fake.calls(t), want)
 	}
-	for _, file := range []string{"opencode.jsonc", "tui.json"} {
-		if got := ktxSpecs(t, filepath.Join(fake.global, file)); !reflect.DeepEqual(got, []string{"@jgabor/ktx@0.2.0"}) {
-			t.Errorf("%s ktx entries = %q", file, got)
-		}
+	if got := ktxSpecs(t, filepath.Join(fake.global, "opencode.json"), filepath.Join(fake.global, "tui.json")); !reflect.DeepEqual(got, []string{"@jgabor/ktx@0.2.0"}) {
+		t.Errorf("ktx entries = %q", got)
 	}
 	if _, err := os.Stat(fake.projectConfig()); !os.IsNotExist(err) {
 		t.Fatalf("a global install touched the project: %v", err)
@@ -221,10 +216,10 @@ func TestInitOpencodeReplacesAnOlderPinAndKeepsOtherEntries(t *testing.T) {
 	if code != ExitOK {
 		t.Fatalf("exit = %d, stderr=%q", code, stderr)
 	}
-	if want := "{\n  // mine\n  \"plugin\": [\n    \"other-plugin\",\n    [\"tuple-plugin\", {\"a\": 1}], \"@jgabor/ktx@0.2.0\",\n  ],\n}\n"; readOpencodeFile(t, server) != want {
+	if want := "{\n  // mine\n  \"plugin\": [\n    \"other-plugin\",\n    [\"tuple-plugin\", {\"a\": 1}],\n  ],\n  \"plugins\": [\"@jgabor/ktx@0.2.0\"],\n}\n"; readOpencodeFile(t, server) != want {
 		t.Fatalf("server config = %q, want %q", readOpencodeFile(t, server), want)
 	}
-	if got := readOpencodeFile(t, filepath.Join(fake.global, "tui.json")); got != `{"plugin": ["other-tui", "@jgabor/ktx@0.2.0"]}` {
+	if got := readOpencodeFile(t, filepath.Join(fake.global, "tui.json")); got != `{"plugin": ["other-tui"]}` {
 		t.Fatalf("TUI config = %q", got)
 	}
 	for _, want := range []string{"ktx OpenCode plugin installed: @jgabor/ktx@0.2.0 (global, " + fake.global + ")", "Note: restart OpenCode"} {
@@ -240,16 +235,16 @@ func TestInitOpencodeProjectInstallsInTheProject(t *testing.T) {
 	if code != ExitOK {
 		t.Fatalf("exit = %d, stderr=%q", code, stderr)
 	}
-	if want := []string{"plugin @jgabor/ktx@0.2.0"}; !reflect.DeepEqual(fake.calls(t), want) {
-		t.Fatalf("calls = %q, want %q", fake.calls(t), want)
+	if calls := fake.calls(t); len(calls) != 0 {
+		t.Fatalf("calls = %q: OpenCode has no command for a project", calls)
 	}
-	if got := ktxSpecs(t, filepath.Join(fake.projectConfig(), "opencode.json"), filepath.Join(fake.projectConfig(), "tui.json")); len(got) != 2 {
+	if got := ktxSpecs(t, filepath.Join(fake.project, "opencode.json")); !reflect.DeepEqual(got, []string{"@jgabor/ktx@0.2.0"}) {
 		t.Fatalf("project ktx entries = %q", got)
 	}
 	if _, err := os.Stat(fake.global); !os.IsNotExist(err) {
 		t.Fatalf("a project install touched the global config: %v", err)
 	}
-	if report := decodeOpencodeReport(t, stdout); report["scope"] != "project" || report["config_dir"] != fake.projectConfig() {
+	if report := decodeOpencodeReport(t, stdout); report["scope"] != "project" || report["config_dir"] != fake.project {
 		t.Fatalf("report = %#v", report)
 	}
 }
@@ -259,7 +254,7 @@ func TestInitOpencodeRerunChangesNothing(t *testing.T) {
 	if code, _, stderr := runOpencodeInit(t, FormatJSON); code != ExitOK {
 		t.Fatalf("first exit = %d, stderr=%q", code, stderr)
 	}
-	before := readOpencodeFile(t, filepath.Join(fake.global, "opencode.jsonc")) + readOpencodeFile(t, filepath.Join(fake.global, "tui.json"))
+	before := readOpencodeFile(t, filepath.Join(fake.global, "opencode.json"))
 	code, stdout, stderr := runOpencodeInit(t, FormatJSON)
 	if code != ExitOK {
 		t.Fatalf("second exit = %d, stderr=%q", code, stderr)
@@ -267,7 +262,7 @@ func TestInitOpencodeRerunChangesNothing(t *testing.T) {
 	if len(fake.calls(t)) != 1 {
 		t.Fatalf("calls = %q, want only the first install", fake.calls(t))
 	}
-	if after := readOpencodeFile(t, filepath.Join(fake.global, "opencode.jsonc")) + readOpencodeFile(t, filepath.Join(fake.global, "tui.json")); after != before {
+	if after := readOpencodeFile(t, filepath.Join(fake.global, "opencode.json")); after != before {
 		t.Fatalf("re-run changed the config: %q", after)
 	}
 	if report := decodeOpencodeReport(t, stdout); report["already_installed"] != true || report["changed"] != false {
@@ -281,7 +276,7 @@ func TestInitOpencodeFailsOnADuplicateEntry(t *testing.T) {
 	writeOpencodeFile(t, filepath.Join(fake.global, "opencode.json"), `{"plugin": ["other"]}`)
 	writeOpencodeFile(t, filepath.Join(fake.global, "tui.json"), `{"plugin": ["other"]}`)
 	code, stdout, stderr := runOpencodeInit(t, FormatJSON)
-	if code != ExitInternal || !strings.Contains(stderr, "2 ktx server entries and 2 ktx TUI entries") || stdout != "" {
+	if code != ExitInternal || !strings.Contains(stderr, "holds 2 ktx entries, want exactly one") || stdout != "" {
 		t.Fatalf("exit = %d, stdout=%q stderr=%q", code, stdout, stderr)
 	}
 }
@@ -321,7 +316,7 @@ func TestInitOpencodeWithoutAReleaseNumber(t *testing.T) {
 		if code != ExitOK {
 			t.Fatalf("exit = %d, stderr=%q", code, stderr)
 		}
-		if want := []string{"plugin -g @jgabor/ktx"}; !reflect.DeepEqual(fake.calls(t), want) {
+		if want := []string{"plugin add @jgabor/ktx"}; !reflect.DeepEqual(fake.calls(t), want) {
 			t.Fatalf("calls = %q, want %q", fake.calls(t), want)
 		}
 		if !strings.Contains(stdout, "note: this ktx (dev) has no release number, so the unpinned @jgabor/ktx is installed") {
@@ -332,8 +327,7 @@ func TestInitOpencodeWithoutAReleaseNumber(t *testing.T) {
 		fake := setupFakeOpencode(t, true, "v0.0.0-20261022101500-0123456789ab")
 		checkout := filepath.Join(t.TempDir(), "ktx", "plugins", "opencode")
 		writeOpencodeFile(t, filepath.Join(checkout, "package.json"), `{"name":"@jgabor/ktx"}`)
-		writeOpencodeFile(t, filepath.Join(fake.global, "opencode.jsonc"), `{"plugin": ["`+checkout+`"]}`)
-		writeOpencodeFile(t, filepath.Join(fake.global, "tui.json"), `{"plugin": ["`+checkout+`"]}`)
+		writeOpencodeFile(t, filepath.Join(fake.global, "opencode.jsonc"), `{"plugins": ["`+checkout+`"]}`)
 		code, stdout, stderr := runOpencodeInit(t, FormatJSON)
 		if code != ExitOK || len(fake.calls(t)) != 0 {
 			t.Fatalf("exit = %d, calls = %q, stderr=%q", code, fake.calls(t), stderr)
@@ -351,10 +345,10 @@ func TestInitOpencodeWithoutAReleaseNumber(t *testing.T) {
 		if code != ExitOK {
 			t.Fatalf("exit = %d, stderr=%q", code, stderr)
 		}
-		if want := []string{"plugin -g @jgabor/ktx"}; !reflect.DeepEqual(fake.calls(t), want) {
+		if want := []string{"plugin add @jgabor/ktx"}; !reflect.DeepEqual(fake.calls(t), want) {
 			t.Fatalf("calls = %q, want %q: a build without a release number kept a release pin", fake.calls(t), want)
 		}
-		if got := ktxSpecs(t, filepath.Join(fake.global, "opencode.json"), filepath.Join(fake.global, "tui.json")); !reflect.DeepEqual(got, []string{"@jgabor/ktx", "@jgabor/ktx"}) {
+		if got := ktxSpecs(t, filepath.Join(fake.global, "opencode.json"), filepath.Join(fake.global, "tui.json")); !reflect.DeepEqual(got, []string{"@jgabor/ktx"}) {
 			t.Fatalf("ktx entries = %q", got)
 		}
 		report := decodeOpencodeReport(t, stdout)
@@ -371,7 +365,7 @@ func TestInitOpencodeWithoutAReleaseNumber(t *testing.T) {
 		if code, _, stderr := runOpencodeInit(t, FormatJSON); code != ExitOK {
 			t.Fatalf("exit = %d, stderr=%q", code, stderr)
 		}
-		if got := ktxSpecs(t, filepath.Join(fake.global, "opencode.jsonc"), filepath.Join(fake.global, "tui.json")); !reflect.DeepEqual(got, []string{"@jgabor/ktx@0.2.0", "@jgabor/ktx@0.2.0"}) {
+		if got := ktxSpecs(t, filepath.Join(fake.global, "opencode.jsonc"), filepath.Join(fake.global, "tui.json")); !reflect.DeepEqual(got, []string{"@jgabor/ktx@0.2.0"}) {
 			t.Fatalf("ktx entries = %q", got)
 		}
 	})
@@ -387,7 +381,7 @@ func TestInitOpencodeWithoutOpencodePrintsTheCommands(t *testing.T) {
 	if code != ExitOK {
 		t.Fatalf("exit = %d, stderr=%q", code, stderr)
 	}
-	for _, want := range []string{"opencode not found on PATH; nothing changed", "  opencode plugin -g -f @jgabor/ktx@0.2.0\n", "  rm " + legacy + "\n"} {
+	for _, want := range []string{"opencode not found on PATH; nothing changed", "  first remove these ktx entries:\n    @jgabor/ktx@0.1.0 in " + server + "\n  opencode plugin add @jgabor/ktx@0.2.0\n", "  rm " + legacy + "\n"} {
 		if !strings.Contains(stdout, want) {
 			t.Errorf("output lacks %q:\n%s", want, stdout)
 		}
@@ -399,16 +393,14 @@ func TestInitOpencodeWithoutOpencodePrintsTheCommands(t *testing.T) {
 	code, stdout, _ = runOpencodeInit(t, FormatJSON, "--project")
 	report := decodeOpencodeReport(t, stdout)
 	steps, _ := report["next_steps"].([]any)
-	if code != ExitOK || report["installed"] != false || len(steps) != 2 || steps[0] != "cd "+fake.project+" && opencode plugin -f @jgabor/ktx@0.2.0" {
+	if code != ExitOK || report["installed"] != false || len(steps) != 2 || steps[0] != `add "@jgabor/ktx@0.2.0" to the "plugins" list in `+filepath.Join(fake.project, "opencode.json") {
 		t.Fatalf("project report = %#v", report)
 	}
 }
 
 func TestInitOpencodeWithoutOpencodeWhenAlreadyInstalled(t *testing.T) {
 	fake := setupFakeOpencode(t, false, "v0.2.0")
-	for _, name := range []string{"opencode.json", "tui.json"} {
-		writeOpencodeFile(t, filepath.Join(fake.global, name), `{"plugin": ["@jgabor/ktx@0.2.0"]}`)
-	}
+	writeOpencodeFile(t, filepath.Join(fake.global, "opencode.json"), `{"plugin": ["@jgabor/ktx@0.2.0"]}`)
 	code, stdout, stderr := runOpencodeInit(t, FormatText)
 	if code != ExitOK || !strings.Contains(stdout, "ktx OpenCode plugin already installed: @jgabor/ktx@0.2.0") || strings.Contains(stdout, "not found on PATH") {
 		t.Fatalf("exit = %d, stdout=%q stderr=%q", code, stdout, stderr)
@@ -437,22 +429,24 @@ func TestInitOpencodeWithoutOpencodeWhenAlreadyInstalled(t *testing.T) {
 	}
 }
 
-func TestInitOpencodeWithoutOpencodeNamesEntriesForceKeeps(t *testing.T) {
-	fake := setupFakeOpencode(t, false, "v0.2.0")
-	checkout := filepath.Join(t.TempDir(), "ktx", "plugins", "opencode")
-	writeOpencodeFile(t, filepath.Join(checkout, "package.json"), `{"name":"@jgabor/ktx"}`)
-	server := filepath.Join(fake.global, "opencode.json")
-	writeOpencodeFile(t, server, `{"plugin": ["`+checkout+`"]}`)
-	code, stdout, _ := runOpencodeInit(t, FormatText)
-	if code != ExitOK || !strings.Contains(stdout, "first remove these ktx entries, which `opencode plugin -f` does not replace:\n    "+checkout+" in "+server+"\n") {
-		t.Fatalf("exit = %d, output:\n%s", code, stdout)
-	}
-
-	// An older pin alone is replaced by -f, so nothing is listed.
-	writeOpencodeFile(t, server, `{"plugin": ["@jgabor/ktx@0.1.0"]}`)
-	code, stdout, _ = runOpencodeInit(t, FormatJSON)
-	if report := decodeOpencodeReport(t, stdout); code != ExitOK || !reflect.DeepEqual(report["remove_entries_first"], []any{}) {
-		t.Fatalf("report = %#v", report)
+func TestInitOpencodeRefusesAnUnsupportedOpenCode(t *testing.T) {
+	for reported, want := range map[string]string{
+		"1.18.5":          "opencode plugin -g -f @jgabor/ktx@0.2.0",
+		"opencode v2.4.0": "opencode upgrade",
+	} {
+		fake := setupFakeOpencode(t, true, "v0.3.0")
+		writeOpencodeFile(t, filepath.Join(fake.dir, "version"), reported)
+		server := filepath.Join(fake.global, "opencode.json")
+		writeOpencodeFile(t, server, `{"plugin": ["@jgabor/ktx@0.2.0"]}`)
+		for _, args := range [][]string{nil, {"--project"}} {
+			code, stdout, stderr := runOpencodeInit(t, FormatText, args...)
+			if code != ExitUsage || stdout != "" || !strings.Contains(stderr, want) {
+				t.Errorf("OpenCode %s %q: exit = %d, stdout=%q stderr=%q", reported, args, code, stdout, stderr)
+			}
+		}
+		if got := readOpencodeFile(t, server); got != `{"plugin": ["@jgabor/ktx@0.2.0"]}` || len(fake.calls(t)) != 0 {
+			t.Errorf("OpenCode %s: config = %s, calls = %q", reported, got, fake.calls(t))
+		}
 	}
 }
 
@@ -468,9 +462,6 @@ func TestInitOpencodeRerunReplacesASecondEntry(t *testing.T) {
 	}
 	if report := decodeOpencodeReport(t, stdout); report["already_installed"] == true || report["changed"] != true {
 		t.Fatalf("a scope loading ktx twice counted as installed: %#v", report)
-	}
-	if want := []string{"plugin @jgabor/ktx@0.2.0"}; !reflect.DeepEqual(fake.calls(t), want) {
-		t.Fatalf("calls = %q, want %q", fake.calls(t), want)
 	}
 	files := []string{filepath.Join(fake.projectConfig(), "opencode.json"), filepath.Join(fake.project, "opencode.json")}
 	if got := ktxSpecs(t, files...); !reflect.DeepEqual(got, []string{"@jgabor/ktx@0.2.0"}) {
@@ -529,15 +520,14 @@ func TestInitOpencodeRemovesGeneratedPluginsOnly(t *testing.T) {
 func TestInitOpencodeShow(t *testing.T) {
 	t.Run("installed", func(t *testing.T) {
 		fake := setupFakeOpencode(t, false, "v0.2.0")
-		writeOpencodeFile(t, filepath.Join(fake.global, "opencode.jsonc"), `{"plugin": ["other", "@jgabor/ktx@0.2.0"]}`)
-		writeOpencodeFile(t, filepath.Join(fake.global, "tui.json"), `{"plugin": ["@jgabor/ktx@0.2.0"]}`)
+		writeOpencodeFile(t, filepath.Join(fake.global, "opencode.jsonc"), `{"plugins": ["other", "@jgabor/ktx@0.2.0"]}`)
 		code, stdout, stderr := runOpencodeInit(t, FormatText, "--show")
 		if code != ExitOK {
 			t.Fatalf("exit = %d, stderr=%q", code, stderr)
 		}
 		for _, want := range []string{
 			"global (" + fake.global + "): @jgabor/ktx@0.2.0 in " + filepath.Join(fake.global, "opencode.jsonc"),
-			"project (" + fake.projectConfig() + "): not installed",
+			"project (" + fake.project + "): not installed",
 			"expected for this ktx: @jgabor/ktx@0.2.0",
 			"ktx on PATH: " + filepath.Join(fake.bin, "ktx"),
 			"this ktx: v0.2.0",

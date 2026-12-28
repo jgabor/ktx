@@ -234,12 +234,16 @@ func readOpencodeSetup(opencode string, scopes []opencodeplugin.Scope, checkoutP
 }
 
 // useOpencodePlugin points every set-up scope at spec, a package folder or a
-// pinned npm spec. A scope that already has exactly one ktx entry for spec in
-// its server and TUI config is left as it is. Otherwise every ktx entry in
-// the scope is removed, keeping every other entry and the rest of each file
-// byte for byte, and `opencode plugin` adds spec. A plugin file an earlier ktx
+// pinned npm spec. A scope whose one ktx entry is spec is left as it is.
+// Otherwise every ktx entry in the scope is removed, keeping every other entry
+// and the rest of each file byte for byte, and spec is added. An OpenCode the
+// package does not load in is skipped with a note. A plugin file an earlier ktx
 // generated is removed afterwards.
 func useOpencodePlugin(setup opencodeSetup, spec string, runner installRunner, stdout io.Writer) error {
+	if err := opencodeplugin.CheckVersion(setup.opencode, opencodeplugin.Runner(runner)); err != nil {
+		fmt.Fprintf(stdout, "OpenCode: skipping the OpenCode plugin: %v\n", err)
+		return nil
+	}
 	for _, state := range setup.scopes {
 		scope := state.Scope
 		changed, err := opencodeplugin.Point(state, setup.opencode, spec, setup.checkoutPackage, opencodeplugin.Runner(runner))
@@ -247,8 +251,8 @@ func useOpencodePlugin(setup opencodeSetup, spec string, runner installRunner, s
 			return fmt.Errorf("point the OpenCode %s config at %s: %w", scope.Name, spec, err)
 		}
 		if err != nil {
-			return fmt.Errorf("point the OpenCode %s config at %s: %w\n  Recovery: remove every %s entry from the plugin lists in %s, then run `%s`", scope.Name, spec, err,
-				opencodeplugin.PackageName, strings.Join(scope.ConfigFiles(), ", "), recoveryCommand("opencode", scope.InstallArgs(spec)...))
+			return fmt.Errorf("point the OpenCode %s config at %s: %w\n  Recovery: remove every %s entry from the plugin lists in %s, then: %s", scope.Name, spec, err,
+				opencodeplugin.PackageName, strings.Join(scope.ConfigFiles(), ", "), scope.InstallStep(spec))
 		}
 		if state.Legacy {
 			if err := opencodeplugin.RemoveGenerated(scope.Legacy); err != nil {

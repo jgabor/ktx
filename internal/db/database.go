@@ -524,6 +524,7 @@ func OpenQuery(path string) (*DB, error) {
 		database.Close()
 		return nil, fmt.Errorf("db: validate current query schema: %w", err)
 	}
+	database.queryPath = path
 	return database, nil
 }
 
@@ -669,6 +670,9 @@ type DB struct {
 	db     *sql.DB
 	writer *writerCoordinator
 	lease  *coordinationLease
+	// queryPath is the file behind a query handle, set by OpenQuery so that a
+	// long report can reopen it between reads.
+	queryPath string
 }
 
 // HookWriter keeps a hook's independently committed acceptance phases under

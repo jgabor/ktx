@@ -658,7 +658,7 @@ func printDoctorHelp(w io.Writer) {
 	fmt.Fprintln(w, "  4  status: error, database unavailable, or KTX-owned deadline exhausted")
 	fmt.Fprintln(w, "  5  database schema is newer than this binary")
 	fmt.Fprintln(w)
-	fmt.Fprintln(w, "Database path: KTX_DB env or $XDG_DATA_HOME/ktx/ktx.db (see 'ktx db --path').")
+	fmt.Fprintln(w, "Database path: KTX_DB env or $XDG_DATA_HOME/ktx/ktx.db (see 'ktx db path').")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Doctor automatically prepares a supported older schema. Inspection is")
 	fmt.Fprintln(w, "read-only after readiness; a missing database is not created, and Doctor")

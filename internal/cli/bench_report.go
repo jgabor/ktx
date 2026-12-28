@@ -9,6 +9,7 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/jgabor/ktx/internal/benchregistry"
 	dbpkg "github.com/jgabor/ktx/internal/db"
 	"github.com/jgabor/ktx/internal/experiment"
 	methodologypkg "github.com/jgabor/ktx/internal/methodology"
@@ -76,10 +77,15 @@ func runBenchReport(args []string, opts Options, stdout, stderr io.Writer) int {
 	}
 	methodologyFilter := ""
 	if specFilter != "" {
+		if _, err := benchregistry.Active().Lookup(benchregistry.Spec, specFilter); err != nil {
+			lookupErr := benchRunnerError("ktx bench report", err)
+			printError(stderr, lookupErr, format)
+			return exitCodeOf(lookupErr)
+		}
 		spec, _, err := methodologypkg.Load(specFilter)
 		if err != nil {
-			printError(stderr, usageError("ktx bench report: unknown spec ID %q; use a registered ID such as exact-match", specFilter), format)
-			return ExitUsage
+			printError(stderr, internalError("ktx bench report: %v", err), format)
+			return ExitInternal
 		}
 		methodologyFilter = spec.Version
 	}

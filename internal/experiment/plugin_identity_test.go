@@ -3,6 +3,7 @@ package experiment
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -162,6 +163,16 @@ func TestPreflightPluginSourceUnavailable(t *testing.T) {
 	}
 	if got := strings.Join(report.Reasons, ","); got != "plugin_source_unavailable" {
 		t.Fatalf("reasons = %q", got)
+	}
+}
+
+func TestPreflightReportsUnsupportedProcessGroups(t *testing.T) {
+	runner := &Runner{Executor: responseExecutor(func(context.Context, Command) (CommandResult, error) {
+		return CommandResult{}, errProcessGroupUnsupported
+	})}
+	report, _, err := runner.preflightPrepared(context.Background(), CompareOptions{RepoRoot: t.TempDir(), Image: "image", DockerBin: "docker"})
+	if !errors.Is(err, errProcessGroupUnsupported) || report.Eligible || len(report.Reasons) != 0 {
+		t.Fatalf("report=%+v err=%v", report, err)
 	}
 }
 

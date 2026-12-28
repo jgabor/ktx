@@ -804,7 +804,7 @@ func printRunHelp(w io.Writer) {
 	fmt.Fprintln(w, "  with the same newline normalization. Lines above 64 MiB are forwarded")
 	fmt.Fprintln(w, "  completely, but event parsing is skipped with a stderr warning.")
 	fmt.Fprintln(w)
-	fmt.Fprintln(w, "Database path: KTX_DB env or $XDG_DATA_HOME/ktx/ktx.db (see 'ktx db --path').")
+	fmt.Fprintln(w, "Database path: KTX_DB env or $XDG_DATA_HOME/ktx/ktx.db (see 'ktx db path').")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Run 'ktx --help' for the top-level command list.")
 }

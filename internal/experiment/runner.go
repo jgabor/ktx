@@ -113,6 +113,9 @@ func NewRunner() *Runner {
 	return &Runner{Executor: OSExecutor{}, Diagnostics: os.Stderr, Now: time.Now, PID: os.Getpid(), ResolvePrice: db.ResolvePrice}
 }
 
+// Compare runs one retained experiment. The returned code is 0 when both sides
+// reach their target, 1 when they do not, and 2 with an error; campaign records
+// retain it. Callers classify the error by its type, not by the code.
 func (runner *Runner) Compare(ctx context.Context, options CompareOptions) (string, Summary, int, error) {
 	if err := ctx.Err(); err != nil {
 		return "", nil, 2, err
@@ -125,24 +128,28 @@ func (runner *Runner) Compare(ctx context.Context, options CompareOptions) (stri
 		experimentID = runner.experimentID(ctx, options)
 	}
 	if err := ValidateExperimentID(experimentID); err != nil {
-		return "", nil, 2, err
+		return "", nil, 2, asInputError(err)
 	}
 	experimentDir := filepath.Join(options.DataDir, experimentID)
 	if _, err := os.Lstat(experimentDir); err == nil {
-		return "", nil, 2, fmt.Errorf("experiment id already exists: %s", experimentID)
+		return "", nil, 2, fmt.Errorf("%w: %s", ErrExperimentExists, experimentID)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return "", nil, 2, err
 	}
 	provider, model, err := splitModel(options.Model)
 	if err != nil {
-		return "", nil, 2, err
+		return "", nil, 2, asInputError(err)
 	}
 	preflight, runtime, err := runner.preflightPrepared(ctx, options)
 	if err != nil {
 		return "", nil, 2, err
 	}
 	if !preflight.Eligible {
-		return "", nil, 2, fmt.Errorf("benchmark preflight failed: %s", strings.Join(preflight.Reasons, "; "))
+		err := fmt.Errorf("benchmark preflight failed: %s", strings.Join(preflight.Reasons, "; "))
+		if slices.ContainsFunc(preflight.Reasons, func(reason string) bool { return preflightInputReasons[reason] }) {
+			err = asInputError(err)
+		}
+		return "", nil, 2, err
 	}
 	if err := runner.preparePaidRun(&options); err != nil {
 		return "", nil, 2, err
@@ -172,7 +179,7 @@ func (runner *Runner) Compare(ctx context.Context, options CompareOptions) (stri
 			return "", nil, 2, err
 		}
 		if options.RuntimeConfig != "" && cacheControl.mode == "isolated" {
-			return "", nil, 2, errors.New("isolated cache configuration conflicts with explicit runtime configuration; use --cache-control observed")
+			return "", nil, 2, inputErrorf("isolated cache configuration conflicts with explicit runtime configuration; use --cache-control observed")
 		}
 	}
 	resolvePrice := runner.ResolvePrice
@@ -188,7 +195,7 @@ func (runner *Runner) Compare(ctx context.Context, options CompareOptions) (stri
 	}
 	if err := os.Mkdir(experimentDir, 0o755); err != nil {
 		if errors.Is(err, os.ErrExist) {
-			return "", nil, 2, fmt.Errorf("experiment directory already exists: %s", experimentDir)
+			return "", nil, 2, fmt.Errorf("%w: %s", ErrExperimentExists, experimentID)
 		}
 		return "", nil, 2, err
 	}
@@ -359,7 +366,7 @@ measured:
 
 func (runner *Runner) prepareStructuralOptions(options *CompareOptions) error {
 	if err := validateExecutionControlOptions(*options); err != nil {
-		return err
+		return asInputError(err)
 	}
 	if options.RepoRoot == "" {
 		cwd, err := os.Getwd()
@@ -387,7 +394,7 @@ func (runner *Runner) prepareStructuralOptions(options *CompareOptions) error {
 		return err
 	}
 	if options.DataDir == options.RepoRoot {
-		return errors.New("experiment data directory must not be the repository root")
+		return inputErrorf("experiment data directory must not be the repository root")
 	}
 	if options.Image == "" {
 		options.Image = "ktx-bench"
@@ -395,7 +402,7 @@ func (runner *Runner) prepareStructuralOptions(options *CompareOptions) error {
 	if options.RegisteredInputs {
 		registry := benchregistry.Active()
 		if options.MethodologyPath == "" {
-			return errors.New("--spec is required; use a registered benchmark spec ID")
+			return inputErrorf("--spec is required; use a registered benchmark spec ID")
 		}
 		if options.BaselineConfig == "" {
 			options.BaselineConfig = "passthrough"
@@ -451,10 +458,10 @@ func (runner *Runner) prepareStructuralOptions(options *CompareOptions) error {
 		}
 	}
 	if options.Task.ID == "" || options.Task.Prompt == "" {
-		return errors.New("task id and prompt are required")
+		return inputErrorf("task id and prompt are required")
 	}
 	if options.Task.ExpectedOutput == nil && options.Task.ExpectedFacts == nil {
-		return errors.New("task expected output or facts are required")
+		return inputErrorf("task expected output or facts are required")
 	}
 	if options.AuthPath == "" {
 		home, err := os.UserHomeDir()
@@ -480,7 +487,7 @@ func (runner *Runner) prepareStructuralOptions(options *CompareOptions) error {
 	}
 	cacheAware := cacheAwareMethodology(methodology.Version)
 	if !cacheAware && (options.CacheControl != "" || options.WarmupSet || options.Warmup != 0) && options.ReadDescriptionTreatment == "" {
-		return errors.New("--cache-control and --warmup require a cache-aware methodology")
+		return inputErrorf("--cache-control and --warmup require a cache-aware methodology")
 	}
 	if options.TargetValid <= 0 {
 		if cacheAware {
@@ -493,7 +500,7 @@ func (runner *Runner) prepareStructuralOptions(options *CompareOptions) error {
 		options.Warmup = 1
 	}
 	if options.Warmup < 0 {
-		return errors.New("warmup must be non-negative")
+		return inputErrorf("warmup must be non-negative")
 	}
 	setupAttempts := 0
 	if cacheAware {
@@ -507,10 +514,10 @@ func (runner *Runner) prepareStructuralOptions(options *CompareOptions) error {
 		}
 	}
 	if options.MinimumCompletePairs < 0 || (options.MinimumCompletePairs > 0 && (!cacheAware || options.MinimumCompletePairs*2+setupAttempts > options.MaxAttempts)) {
-		return errors.New("complete paired cycles require a cache-aware methodology and sufficient attempts")
+		return inputErrorf("complete paired cycles require a cache-aware methodology and sufficient attempts")
 	}
 	if setupAttempts+options.TargetValid*2 > options.MaxAttempts {
-		return errors.New("max attempts must allow setup and requested measured completions")
+		return inputErrorf("max attempts must allow setup and requested measured completions")
 	}
 	if options.DockerBin == "" {
 		options.DockerBin, err = exec.LookPath("docker")
@@ -598,7 +605,7 @@ func (runner *Runner) preflightPrepared(ctx context.Context, options CompareOpti
 	}
 	source, err := runner.localPluginSource(ctx, options.RepoRoot)
 	if err != nil {
-		if ctx.Err() != nil {
+		if ctx.Err() != nil || errors.Is(err, errProcessGroupUnsupported) {
 			return report, benchmarkRuntime{}, err
 		}
 		report.Reasons = append(report.Reasons, "plugin_source_unavailable")

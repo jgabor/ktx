@@ -29,12 +29,16 @@ record:
     gate: null
     queue_rank: 41
     order_reason: Help that changes files is unsafe for agents, and the shared test keeps new exceptions out before the command surface changes.
-  status: open
+  status: resolved
   reconciliation:
     schema_version: agentera.todoReconciliation.v1
     public:
       present: true
       description: "[bug] Fix command help, argument, format and exit-code inconsistencies"
       severity: degraded
-      status: open
-      order: 1
+      status: resolved
+      order: 63
+  lifecycle:
+    operation: resolve
+    reason: Commands declare their subcommands to the dispatcher, which handles help before anything runs, and one test runs every command through the same help, argument, format and unknown-ID checks and fails when a command is left out. It also exposed ignored arguments in ktx bench compare and ktx hook, which are fixed too. Focused tests cover ktx config show, the duplicate-record conflict and the ktx write ID rule, and mage check passed with disposable roots and KTX_DB unset.
+    date: 2026-12-28

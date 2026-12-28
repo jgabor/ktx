@@ -36,6 +36,10 @@ Without Mage, use `go build -o build/ktx ./cmd/ktx`. Avoid a bare
 and the portable replay gate. CI runs this same command on every push and pull
 request. You need both `golangci-lint` and `govulncheck` installed.
 
+`mage check` also runs `go vet` with `GOOS=windows`. That only checks that the
+code and its tests compile for Windows. Nothing runs there, and ktx still
+supports Linux only.
+
 The checks also need Node and Bun. Tests run the OpenCode package's server
 target, `plugins/opencode/server.ts`, read from the checkout, on Node 22.18 or
 newer (23.6 or newer on the 23 line), and the generated-adapter gate runs it on

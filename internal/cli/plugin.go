@@ -29,6 +29,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"text/tabwriter"
 
 	"github.com/jgabor/ktx/internal/config"
 	"github.com/jgabor/ktx/internal/durablefile"
@@ -46,14 +47,18 @@ func pluginCommandFunc(ctx *DispatchContext) (any, error) {
 	subArgs := args[1:]
 	switch sub {
 	case "add":
-		return pluginAdd(subArgs, ctx.Stdout)
+		return pluginAdd(subArgs, ctx.Format, ctx.Stdout)
 	case "list":
 		if len(subArgs) > 1 || (len(subArgs) == 1 && subArgs[0] != "--json") {
 			return nil, usageError("ktx plugin list: unknown argument %q", subArgs[0])
 		}
-		return pluginList(ctx.Stdout)
+		format := ctx.Format
+		if len(subArgs) == 1 {
+			format = FormatJSON
+		}
+		return pluginList(format, ctx.Stdout)
 	case "remove":
-		return pluginRemove(subArgs, ctx.Stdout)
+		return pluginRemove(subArgs, ctx.Format, ctx.Stdout)
 	default:
 		return nil, usageError("ktx plugin: unknown subcommand %q; run 'ktx plugin --help'", sub)
 	}
@@ -64,7 +69,7 @@ func pluginCommandFunc(ctx *DispatchContext) (any, error) {
 // path ($XDG_CONFIG_HOME/ktx/ktx.toml). When one exists, the block
 // is appended preserving existing content.
 // A duplicate name is rejected with a conflict error.
-func pluginAdd(args []string, stdout io.Writer) (any, error) {
+func pluginAdd(args []string, format string, stdout io.Writer) (any, error) {
 	description, rest := extractDescription(args)
 	if len(rest) < 2 {
 		return nil, usageError("ktx plugin add: missing required arguments: <name> <command>")
@@ -120,6 +125,11 @@ func pluginAdd(args []string, stdout io.Writer) (any, error) {
 		return nil, internalError("ktx plugin add: write ktx.toml: %v", err)
 	}
 
+	if format == FormatText {
+		fmt.Fprintf(stdout, "added plugin %s\n", name)
+		return nil, nil
+	}
+
 	envelope := map[string]any{
 		"plugin": map[string]any{
 			"name":        name,
@@ -134,7 +144,7 @@ func pluginAdd(args []string, stdout io.Writer) (any, error) {
 // pluginList returns a unified JSON view of all valid stage names:
 // built-in stages (builtin=true, removable=false) followed by user
 // plugins (builtin=false, removable=true) in document order.
-func pluginList(stdout io.Writer) (any, error) {
+func pluginList(format string, stdout io.Writer) (any, error) {
 	type pluginEntry struct {
 		Name        string `json:"name"`
 		Builtin     bool   `json:"builtin"`
@@ -171,6 +181,19 @@ func pluginList(stdout io.Writer) (any, error) {
 		}
 	}
 
+	if format == FormatText {
+		w := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
+		fmt.Fprintln(w, "NAME\tKIND\tCOMMAND\tDESCRIPTION")
+		for _, p := range plugins {
+			kind := "user"
+			if p.Builtin {
+				kind = "built-in"
+			}
+			fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", p.Name, kind, textCell(p.Command), textCell(p.Description))
+		}
+		return nil, w.Flush()
+	}
+
 	envelope := map[string]any{
 		"plugins": plugins,
 	}
@@ -182,7 +205,7 @@ func pluginList(stdout io.Writer) (any, error) {
 // Removing a built-in stage name without a user override returns a
 // self-correcting usage error listing removable plugins. Removing a
 // user override of a built-in name restores the built-in.
-func pluginRemove(args []string, stdout io.Writer) (any, error) {
+func pluginRemove(args []string, format string, stdout io.Writer) (any, error) {
 	if len(args) < 1 {
 		return nil, usageError("ktx plugin remove: missing required argument: <name>")
 	}
@@ -268,6 +291,11 @@ func pluginRemove(args []string, stdout io.Writer) (any, error) {
 		return nil, internalError("ktx plugin remove: write ktx.toml: %v", err)
 	}
 
+	if format == FormatText {
+		fmt.Fprintf(stdout, "removed plugin %s\n", removed.Name)
+		return nil, nil
+	}
+
 	envelope := map[string]any{
 		"removed": map[string]any{
 			"name":        removed.Name,
@@ -277,6 +305,14 @@ func pluginRemove(args []string, stdout io.Writer) (any, error) {
 	}
 	_ = json.NewEncoder(stdout).Encode(envelope)
 	return nil, nil
+}
+
+// textCell shows an empty table cell as "-".
+func textCell(value string) string {
+	if value == "" {
+		return "-"
+	}
+	return value
 }
 
 func configPluginError(operation string, err error) error {
@@ -428,6 +464,7 @@ func matchesPluginName(blockText, name string) bool {
 // init registers the `ktx plugin` verb with the dispatch module.
 func init() {
 	Register("plugin", RegisterOptions{
+		Subcommands:   []string{"add", "list", "remove"},
 		Description:   "manage compression plugins",
 		FormatDefault: FormatJSON,
 		Help:          printPluginHelp,
@@ -443,7 +480,7 @@ func printPluginHelp(w io.Writer) {
 	printOwnedArgumentHelp(w)
 	fmt.Fprintln(w, "Subcommands:")
 	fmt.Fprintln(w, "  add <name> <command> [--description <text>]  register a new plugin")
-	fmt.Fprintln(w, "  list [--json]                                 list all plugins (builtins + user)")
+	fmt.Fprintln(w, "  list [--format json|text]                     list all plugins (builtins + user)")
 	fmt.Fprintln(w, "  remove <name>                                 remove a user plugin")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Plugins are stored as [[plugin]] blocks in ktx.toml. A plugin extends")
@@ -452,7 +489,7 @@ func printPluginHelp(w io.Writer) {
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Examples:")
 	fmt.Fprintln(w, "  ktx plugin add mycat /bin/cat --description \"passthrough\"")
-	fmt.Fprintln(w, "  ktx plugin list --json")
+	fmt.Fprintln(w, "  ktx plugin list --format text")
 	fmt.Fprintln(w, "  ktx plugin remove mycat")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Related commands:")

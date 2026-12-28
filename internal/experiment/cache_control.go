@@ -42,7 +42,7 @@ func resolveCacheControl(requested, experimentID string, request CacheCapability
 		requested = "auto"
 	}
 	if requested != "auto" && requested != "isolated" && requested != "observed" {
-		return resolvedCacheControl{}, fmt.Errorf("invalid cache control %q: want auto, isolated, or observed", requested)
+		return resolvedCacheControl{}, inputErrorf("invalid cache control %q: want auto, isolated, or observed", requested)
 	}
 	if requested == "observed" {
 		return resolvedCacheControl{mode: "observed", source: "unavailable"}, nil
@@ -53,7 +53,7 @@ func resolveCacheControl(requested, experimentID string, request CacheCapability
 	capability := resolver(request)
 	if !capability.Supported {
 		if requested == "isolated" {
-			return resolvedCacheControl{}, fmt.Errorf("isolated cache control is unsupported for %s version %q provider %q; use --cache-control observed", request.Runtime, request.RuntimeVersion, request.Provider)
+			return resolvedCacheControl{}, inputErrorf("isolated cache control is unsupported for %s version %q provider %q; use --cache-control observed", request.Runtime, request.RuntimeVersion, request.Provider)
 		}
 		return resolvedCacheControl{mode: "observed", source: "unavailable"}, nil
 	}

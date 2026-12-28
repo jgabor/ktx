@@ -114,7 +114,7 @@ func TestPreflightBuildPassesTheCheckoutCommit(t *testing.T) {
 		name, status, wantModified string
 	}{
 		{"clean tree", "", "false"},
-		{"tree with changes", " M plugins/opencode/server.ts\n", "true"},
+		{"tree with changes", " M tools/bench/opencode-plugin/server.ts\n", "true"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fake := &fakeExecutor{sessions: map[string]string{}}

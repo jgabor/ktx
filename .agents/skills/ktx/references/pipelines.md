@@ -113,7 +113,7 @@ three states. Explicit failure returns original output unchanged before the
 pipeline. Unknown may follow `any` or default ordinary behavior, but it is not
 success.
 
-The OpenCode 1.18.5 wrapper uses terminal error, then supported shell exit, then
+The OpenCode 1.18.5 and 2.x wrapper uses terminal error, then supported shell exit, then
 completed result, else unknown. Its hook has only supported shell exit evidence;
 absent, malformed, or unsupported evidence is unknown. A trusted,
 schema-conforming Codex 0.144.4 `PostToolUse` occurrence is success; unconstrained

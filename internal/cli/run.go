@@ -50,7 +50,6 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -247,6 +246,10 @@ func executeRun(agent string, agentArgs []string, opts runOptions, stdout, stder
 	if len(agentArgsTail) > 0 && agentArgsTail[0] == agent {
 		agentArgsTail = agentArgsTail[1:]
 	}
+	stepVersion := ""
+	if isOpencodeAgent(agent) {
+		agentArgsTail, stepVersion = prepareOpencodeRun(agent, agentArgsTail, stderr)
+	}
 	cmd := runCmd(ctx, agent, agentArgsTail...)
 	if err := configureRunProcess(cmd); err != nil {
 		fmt.Fprintf(stderr, "ktx: warning: retaining inherited process group: %v\n", err)
@@ -300,7 +303,7 @@ func executeRun(agent string, agentArgs []string, opts runOptions, stdout, stder
 			teeOut = io.MultiWriter(stdout, stream)
 		}
 	}
-	toolCalls, collectionErr := teeAndParseRuntimeCollection(stdoutR, teeOut, db, sessionID, stderr, filepath.Base(agent), opts.CollectionID)
+	toolCalls, collectionErr := teeAndParseRuntimeCollection(stdoutR, teeOut, db, sessionID, stderr, stepVersion, opts.CollectionID)
 	shutdown := settleProcess(collectionErr)
 	collectionErr = errors.Join(collectionErr, shutdown.err)
 
@@ -541,20 +544,22 @@ func teeAndParse(r io.Reader, stdout io.Writer, db *dbpkg.DB, sessionID string, 
 	return teeAndParseRuntime(r, stdout, db, sessionID, stderr, "")
 }
 
-func teeAndParseRuntime(r io.Reader, stdout io.Writer, db *dbpkg.DB, sessionID string, stderr io.Writer, runtimeName string) int {
-	count, err := teeAndParseRuntimeCollection(r, stdout, db, sessionID, stderr, runtimeName, "")
+func teeAndParseRuntime(r io.Reader, stdout io.Writer, db *dbpkg.DB, sessionID string, stderr io.Writer, stepVersion string) int {
+	count, err := teeAndParseRuntimeCollection(r, stdout, db, sessionID, stderr, stepVersion, "")
 	if err != nil {
 		fmt.Fprintf(stderr, "ktx: warning: %v\n", err)
 	}
 	return count
 }
 
-func teeAndParseRuntimeCollection(r io.Reader, stdout io.Writer, db *dbpkg.DB, sessionID string, stderr io.Writer, runtimeName, collectionID string) (int, error) {
+// stepVersion is the OpenCode version whose model steps are recorded; "" records
+// none.
+func teeAndParseRuntimeCollection(r io.Reader, stdout io.Writer, db *dbpkg.DB, sessionID string, stderr io.Writer, stepVersion, collectionID string) (int, error) {
 	reader := bufio.NewReaderSize(r, 64*1024)
 	var persisted int
 	var telemetryCollector *telemetryopencode.Collector
-	if runtimeName == telemetryopencode.Runtime {
-		telemetryCollector = telemetryopencode.NewCollector()
+	if stepVersion != "" {
+		telemetryCollector = telemetryopencode.NewCollector(stepVersion)
 	}
 	for {
 		line, oversized, err := forwardAgentLine(reader, stdout)
@@ -756,6 +761,10 @@ func printRunHelp(w io.Writer) {
 	fmt.Fprintln(w, "Newline-delimited JSON events are parsed; tool events")
 	fmt.Fprintln(w, "are persisted as tool_calls and identifiable OpenCode model steps as")
 	fmt.Fprintln(w, "separate session telemetry.")
+	fmt.Fprintln(w)
+	fmt.Fprintln(w, "OpenCode 2 sessions start with --standalone unless the arguments set it or")
+	fmt.Fprintln(w, "--server, so OpenCode's background service does not record the run a second")
+	fmt.Fprintln(w, "time. stderr says when ktx adds the flag.")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "When the child exits, the session is closed immediately (ended_at set).")
 	fmt.Fprintln(w, "ktx run's exit code matches the child's unless forwarding or collection fails.")

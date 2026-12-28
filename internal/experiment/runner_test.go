@@ -747,7 +747,7 @@ func TestPreflightLocalSourceMismatchPreventsDockerCommands(t *testing.T) {
 		}
 	}
 	write("Dockerfile.benchmark", "ARG OPENCODE_VERSION="+benchcontract.RuntimeVersion+"\nARG KTX_COMMIT\nRUN go build -ldflags=-X=github.com/jgabor/ktx/internal/version.Commit=x\nRUN --network=none opencode plugin --global "+benchcontract.PluginSpec+" </dev/null\nENTRYPOINT [\"/usr/local/bin/ktx\", \"bench\", \"agent\"]\n")
-	write(filepath.Join("plugins", "opencode", "server.ts"), `["telemetry", "collector-open"] ["telemetry", "event-record"] eventQueue.then next.catch(() => undefined)`)
+	write(filepath.Join(filepath.FromSlash(benchcontract.PluginSourceDir), "server.ts"), `["telemetry", "collector-open"] ["telemetry", "event-record"] eventQueue.then next.catch(() => undefined)`)
 	write(filepath.Join("internal", "db", "schema.go"), "runtime_event_intervals runtime_events model_step_classification contradiction_count")
 	write(filepath.Join("internal", "benchcontract", "contract.go"), `const (
 	ContractVersion = "wrong"

@@ -8,14 +8,13 @@ import plugin, { SessionPromptThroughput } from "../tui.js";
 test("package entry is external-runtime-only and updates without host JSX compilation", async () => {
   const pkg = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
   expect(pkg.exports["./tui"].import).toBe("./tui.js");
-  const sdk = "@opencode-ai/plugin";
+  const sdk = "@opencode/plugin";
   expect(pkg.peerDependencies).not.toHaveProperty(sdk);
   expect(pkg.peerDependenciesMeta ?? {}).not.toHaveProperty(sdk);
   expect(pkg.dependencies ?? {}).not.toHaveProperty(sdk);
   expect(pkg.devDependencies).toHaveProperty(sdk);
   expect(plugin.id).toBe("ktx");
-  expect(typeof plugin.tui).toBe("function");
-  expect(plugin).not.toHaveProperty("setup");
+  expect(typeof plugin.setup).toBe("function");
   const compiled = await readFile(new URL("../tui.js", import.meta.url), "utf8");
   expect(compiled).not.toContain("@opencode/plugin");
   expect(compiled).not.toContain("@opencode-ai/plugin");
@@ -23,7 +22,7 @@ test("package entry is external-runtime-only and updates without host JSX compil
   expect(compiled).toContain('from "solid-js"');
 
   const color = RGBA.fromInts(255, 255, 255, 255);
-  const theme = { text: color, textMuted: color, primary: color, warning: color, error: color };
+  const theme = { text: color, textMuted: color, info: color, warning: color, error: color };
   const [summary, setSummary] = createSignal(null);
   const view = await testRender(() => createComponent(SessionPromptThroughput, {
     theme,

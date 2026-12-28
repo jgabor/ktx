@@ -697,13 +697,13 @@ recover_footer = true
 	}
 }
 
-// The OpenCode plugin must set output.output = envelope.output verbatim — the
+// The OpenCode plugin must deliver envelope.output verbatim — the
 // footer propagates through envelope.Output without any plugin-side footer
 // logic. This guards against accidental footer wiring leaking into the plugin.
 func TestPluginTemplate_PropagatesEnvelopeUnchanged(t *testing.T) {
 	plugin := testjs.OpenCodeServer(t)
-	if !strings.Contains(plugin, "output.output = envelope.output") {
-		t.Errorf("OpenCode plugin must set output.output = envelope.output to propagate the footer-bearing envelope verbatim")
+	if !strings.Contains(plugin, "content: text.replace(envelope.output)") {
+		t.Errorf("OpenCode plugin must put envelope.output in the tool result to propagate the footer-bearing envelope verbatim")
 	}
 	for _, probe := range []string{"footer", "output compressed:", "get full output with", "buildRecoveryFooter", "recover_footer"} {
 		if strings.Contains(plugin, probe) {

@@ -204,21 +204,31 @@ func newGeneratedAdapterFixture(t *testing.T, binary, bun string) generatedAdapt
 	source := `import plugin from ` + strconv.Quote(plugin) + `
 import { access, writeFile } from "node:fs/promises"
 import { setTimeout as sleep } from "node:timers/promises"
-const telemetryHooks: any = await plugin({ $: () => ({ quiet: async () => {} }) } as any)
-const toolHooks: any = await plugin({ $: () => ({ quiet: async () => {} }) } as any)
-if (!telemetryHooks.event || !toolHooks["tool.execute.after"]) throw new Error("generated hooks unavailable")
+const load = async () => {
+  let after: any, release = (_: any[]) => {}
+  const steps = new Promise<any[]>((resolve) => { release = resolve })
+  const cleanup: any = await plugin.setup({
+    app: { version: "2.6.7", channel: "latest" }, location: { directory: "/project" },
+    event: { subscribe: () => (async function* () { yield* await steps })() },
+    tool: { hook: async (_: string, callback: any) => { after = callback; return { dispose: async () => {} } } },
+  } as any)
+  if (!after || !cleanup) throw new Error("plugin hooks unavailable")
+  return { after, emit: (...events: any[]) => release(events), cleanup }
+}
+const telemetry = await load()
+const tool = await load()
 await writeFile(process.env.KTX_TEST_ADAPTER_READY!, "ready")
 while (!(await access(process.env.KTX_TEST_ADAPTER_START!).then(() => true, () => false))) await sleep(5)
-const identity = {type:"message.updated",properties:{info:{id:"message-overlap",sessionID:"session-overlap",role:"assistant",providerID:"openai",modelID:"gpt-5"}}}
-const step = {type:"message.part.updated",properties:{part:{id:"part-overlap",sessionID:"session-overlap",messageID:"message-overlap",type:"step-finish",reason:"stop",cost:1.25,tokens:{input:11,output:7,reasoning:3,cache:{read:5,write:2}}}}}
-await telemetryHooks.event({event:identity})
-const output: any = {title:"tool",output:"adapter overlap output",metadata:{kept:true}}
+const step = {sessionID:"session-overlap",assistantMessageID:"message-overlap"}
+const started = {id:"evt_started",type:"session.step.started",data:{...step,model:{providerID:"openai",id:"gpt-5"}}}
+const ended = {id:"evt_overlap",type:"session.step.ended",data:{...step,finish:"stop",cost:1.25,tokens:{input:11,output:7,reasoning:3,cache:{read:5,write:2}}}}
+const call: any = {tool:"shell",sessionID:"session-overlap",id:"call-overlap",codemode:false,input:{command:"true"},status:"completed",result:{content:[{type:"text",text:"adapter overlap output"}],metadata:{kept:true}}}
 await writeFile(process.env.KTX_TEST_CALLBACKS_STARTED!, "started")
-await Promise.all([
-  telemetryHooks.event({event:step}),
-  toolHooks["tool.execute.after"]({tool:"bash",sessionID:"session-overlap",callID:"call-overlap",args:{command:"true"}}, output),
-])
-console.log(JSON.stringify(output))
+telemetry.emit(started, ended)
+await Promise.all([telemetry.cleanup(), tool.after(call)])
+tool.emit()
+await tool.cleanup()
+console.log(JSON.stringify({ output: call.result.content[0].text, metadata: call.result.metadata }))
 `
 	if err := os.WriteFile(driver, []byte(source), 0o600); err != nil {
 		t.Fatal(err)
@@ -671,7 +681,7 @@ func assertGeneratedAdapterEvidence(t *testing.T, path string) {
 		{`SELECT count(*),session_id,output FROM tool_calls WHERE id=?`, []any{sourceID}, []any{&sources, &sourceSession, &sourceOutput}},
 		{`SELECT count(*) FROM compressed`, nil, []any{&compressedRows}},
 		{`SELECT count(*) FROM compression_dispositions WHERE source_id=?`, []any{sourceID}, []any{&dispositions}},
-		{`SELECT count(*),session_id FROM session_telemetry WHERE source_session_id='session-overlap' AND message_id='message-overlap' AND part_id='part-overlap' AND ordinal=1 AND cost=1.25 AND tokens_input=11 AND tokens_output=7 AND tokens_reasoning=3 AND cache_read=5 AND cache_write=2`, nil, []any{&telemetryRows, &telemetrySession}},
+		{`SELECT count(*),session_id FROM session_telemetry WHERE source_session_id='session-overlap' AND message_id='message-overlap' AND part_id='prt_overlap' AND ordinal=1 AND cost=1.25 AND tokens_input=11 AND tokens_output=7 AND tokens_reasoning=3 AND cache_read=5 AND cache_write=2`, nil, []any{&telemetryRows, &telemetrySession}},
 		{`SELECT count(*) FROM sqlite_master WHERE type='table' AND name='compressed_timestamp_migration'`, nil, []any{&cursor}},
 		{`PRAGMA integrity_check`, nil, []any{&integrity}},
 	}

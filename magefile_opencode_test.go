@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -14,16 +15,17 @@ import (
 	"github.com/jgabor/ktx/internal/opencodeplugin/fakeopencode"
 )
 
-// fakeOpencodeCLI answers `opencode plugin` the way OpenCode 1.19 does, on
+// fakeOpencodeCLI answers `opencode` the way OpenCode 2.6 does, on
 // real config files (see fakeopencode), answers `npm view`, and hands every
 // other call to next.
 type fakeOpencodeCLI struct {
-	global, project string
-	published       bool
-	duplicate       bool
-	failOn          string
-	calls           []string
-	next            installRunner
+	global    string
+	version   string
+	published bool
+	duplicate bool
+	failOn    string
+	calls     []string
+	next      installRunner
 }
 
 func (f *fakeOpencodeCLI) run(name string, args ...string) (string, string, error) {
@@ -36,14 +38,17 @@ func (f *fakeOpencodeCLI) run(name string, args ...string) (string, string, erro
 		}
 		return `{"error":{"code":"E404"}}`, "npm error code E404", errors.New("exit 1")
 	case "/bin/opencode":
-		f.calls = append(f.calls, "opencode "+call)
+		if call != "--version" {
+			f.calls = append(f.calls, "opencode "+call)
+		}
 		if call == f.failOn {
 			return "", "network unreachable", errors.New("exit 1")
 		}
-		if err := (fakeopencode.Plugin{Global: f.global, Project: f.project, Duplicate: f.duplicate}).Run(args); err != nil {
+		out, err := fakeopencode.CLI{Global: f.global, Version: f.version, Duplicate: f.duplicate}.Run(args)
+		if err != nil {
 			return "", err.Error(), err
 		}
-		return "", "", nil
+		return out, "", nil
 	}
 	if f.next == nil {
 		return "", "unexpected call", errors.New("exit 2")
@@ -80,7 +85,7 @@ func newOpencodeFixture(t *testing.T) opencodeFixture {
 }
 
 func (f opencodeFixture) fake() *fakeOpencodeCLI {
-	return &fakeOpencodeCLI{global: f.global, project: filepath.Join(f.project, ".opencode")}
+	return &fakeOpencodeCLI{global: f.global}
 }
 
 func writeFile(t *testing.T, path, content string) {
@@ -107,15 +112,11 @@ func pluginSpecs(t *testing.T, files ...string) []string {
 	t.Helper()
 	specs := []string{}
 	for _, file := range files {
-		_, array, err := opencodeplugin.ReadPluginArray(file)
+		config, err := opencodeplugin.ReadConfig(file)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if array != nil {
-			for _, element := range array.Elements {
-				specs = append(specs, element.Spec)
-			}
-		}
+		specs = append(specs, config.Specs()...)
 	}
 	return specs
 }
@@ -182,10 +183,10 @@ func TestReadOpencodeSetup(t *testing.T) {
 	if err != nil || setup == nil || len(setup.scopes) != 2 {
 		t.Fatalf("set up = %+v, %v", setup, err)
 	}
-	if global := setup.scopes[0]; len(global.Server) != 0 || len(global.TUI) != 1 || global.Legacy {
+	if global := setup.scopes[0]; len(global.Server) != 0 || len(global.Leftover) != 1 || global.Legacy {
 		t.Fatalf("global = %+v", global)
 	}
-	if project := setup.scopes[1]; len(project.Server)+len(project.TUI) != 0 || !project.Legacy {
+	if project := setup.scopes[1]; len(project.Server)+len(project.Leftover) != 0 || !project.Legacy {
 		t.Fatalf("project = %+v", project)
 	}
 
@@ -207,6 +208,8 @@ func TestUseOpencodePluginSwitchesSources(t *testing.T) {
 		seed   func(f opencodeFixture) seed
 		target func(f opencodeFixture) string
 		calls  func(f opencodeFixture, target string) []string
+		// unchanged marks a scope that already points at the target.
+		unchanged bool
 	}{
 		{
 			name: "release to checkout",
@@ -217,9 +220,7 @@ func TestUseOpencodePluginSwitchesSources(t *testing.T) {
 				}
 			},
 			target: func(f opencodeFixture) string { return f.checkout },
-			calls: func(f opencodeFixture, target string) []string {
-				return []string{"opencode plugin -g " + target}
-			},
+			calls:  func(opencodeFixture, string) []string { return nil },
 		},
 		{
 			name: "checkout to release",
@@ -231,7 +232,7 @@ func TestUseOpencodePluginSwitchesSources(t *testing.T) {
 			},
 			target: func(opencodeFixture) string { return release },
 			calls: func(f opencodeFixture, target string) []string {
-				return []string{"opencode plugin -g " + target}
+				return []string{"opencode plugin add " + target}
 			},
 		},
 		{
@@ -244,9 +245,7 @@ func TestUseOpencodePluginSwitchesSources(t *testing.T) {
 				}
 			},
 			target: func(f opencodeFixture) string { return f.checkout },
-			calls: func(f opencodeFixture, target string) []string {
-				return []string{"opencode plugin " + target}
-			},
+			calls:  func(opencodeFixture, string) []string { return nil },
 		},
 		{
 			name: "earlier generated plugin only, both scopes",
@@ -255,15 +254,16 @@ func TestUseOpencodePluginSwitchesSources(t *testing.T) {
 			},
 			target: func(opencodeFixture) string { return release },
 			calls: func(f opencodeFixture, target string) []string {
-				return []string{"opencode plugin -g " + target, "opencode plugin " + target}
+				return []string{"opencode plugin add " + target}
 			},
 		},
 		{
-			name: "already on the checkout",
+			name:      "already on the checkout",
+			unchanged: true,
 			seed: func(f opencodeFixture) seed {
 				return seed{
-					"global/opencode.json": `{"plugin": ["other-plugin", "file://` + f.checkout + `"]}`,
-					"global/tui.json":      `{"plugin": ["` + f.checkout + `", "other-tui"]}`,
+					"global/opencode.json": `{"plugins": ["other-plugin", "file://` + f.checkout + `"]}`,
+					"global/tui.json":      `{"plugin": ["other-tui"]}`,
 				}
 			},
 			target: func(f opencodeFixture) string { return f.checkout },
@@ -294,7 +294,7 @@ func TestUseOpencodePluginSwitchesSources(t *testing.T) {
 			}
 			others := map[string][2][]string{}
 			for _, state := range setup.scopes {
-				others[state.Scope.Name] = [2][]string{otherSpecs(t, f.checkout, state.Scope.Server...), otherSpecs(t, f.checkout, state.Scope.TUI...)}
+				others[state.Scope.Name] = [2][]string{otherSpecs(t, f.checkout, state.Scope.Server...), otherSpecs(t, f.checkout, state.Scope.Leftover...)}
 			}
 			fake := f.fake()
 			target := c.target(f)
@@ -306,14 +306,15 @@ func TestUseOpencodePluginSwitchesSources(t *testing.T) {
 			}
 			for _, state := range setup.scopes {
 				scope := state.Scope
-				otherServer, otherTUI := others[scope.Name][0], others[scope.Name][1]
-				requireOneKtxEntry(t, f.checkout, target, otherServer, scope.Server...)
-				requireOneKtxEntry(t, f.checkout, target, otherTUI, scope.TUI...)
+				requireOneKtxEntry(t, f.checkout, target, slices.Concat(others[scope.Name][0], others[scope.Name][1]), scope.ConfigFiles()...)
+				if state, err := opencodeplugin.Inspect(scope, f.checkout); err != nil || len(state.Leftover) != 0 {
+					t.Errorf("leftover ktx entries = %+v, %v", state.Leftover, err)
+				}
 				if _, err := os.Stat(scope.Legacy); !os.IsNotExist(err) {
 					t.Errorf("generated plugin %s remains: %v", scope.Legacy, err)
 				}
 			}
-			if c.calls(f, target) == nil {
+			if c.unchanged {
 				for relative, content := range before {
 					if readFile(t, resolve(relative)) != content {
 						t.Errorf("%s changed although it already pointed at the target", relative)
@@ -343,7 +344,7 @@ func TestUseOpencodePluginKeepsOtherEntriesAndComments(t *testing.T) {
 	if err := useOpencodePlugin(*setup, f.checkout, f.fake().run, &strings.Builder{}); err != nil {
 		t.Fatal(err)
 	}
-	want := "{\n  // mine\n  \"plugin\": [\n    \"other-plugin\",\n    [\"tuple-plugin\", {\"a\": 1}], \"" + f.checkout + "\",\n  ],\n}\n"
+	want := "{\n  // mine\n  \"plugin\": [\n    \"other-plugin\",\n    [\"tuple-plugin\", {\"a\": 1}],\n  ],\n  \"plugins\": [\"" + f.checkout + "\"],\n}\n"
 	if got := readFile(t, server); got != want {
 		t.Fatalf("server config = %q, want %q", got, want)
 	}
@@ -361,8 +362,8 @@ func TestUseOpencodePluginFailsOnADuplicateEntry(t *testing.T) {
 	fake := f.fake()
 	fake.duplicate = true
 	var output strings.Builder
-	err = useOpencodePlugin(*setup, f.checkout, fake.run, &output)
-	if err == nil || !strings.Contains(err.Error(), "2 ktx server entries and 2 ktx TUI entries") {
+	err = useOpencodePlugin(*setup, "@jgabor/ktx@0.2.0", fake.run, &output)
+	if err == nil || !strings.Contains(err.Error(), "holds 2 ktx entries, want exactly one") {
 		t.Fatalf("duplicate entry = %v", err)
 	}
 	if strings.Contains(output.String(), "now loads") {
@@ -382,7 +383,7 @@ func TestUseOpencodePluginFailureRestoresTheConfig(t *testing.T) {
 		t.Fatalf("setup = %+v, %v", setup, err)
 	}
 	fake := f.fake()
-	fake.failOn = "plugin -g @jgabor/ktx@0.2.0"
+	fake.failOn = "plugin add @jgabor/ktx@0.2.0"
 	var output strings.Builder
 	err = useOpencodePlugin(*setup, "@jgabor/ktx@0.2.0", fake.run, &output)
 	if err == nil {
@@ -431,11 +432,10 @@ func TestInstallReleasePinsOpencodeToTheRelease(t *testing.T) {
 	if want := []string{"go install github.com/jgabor/ktx/cmd/ktx@v0.2.0"}; !reflect.DeepEqual(codex.changes, want) {
 		t.Fatalf("changes = %q, want %q", codex.changes, want)
 	}
-	if want := []string{"npm view @jgabor/ktx@0.2.0 version --json", "opencode plugin -g @jgabor/ktx@0.2.0"}; !reflect.DeepEqual(fake.calls, want) {
+	if want := []string{"npm view @jgabor/ktx@0.2.0 version --json", "opencode plugin add @jgabor/ktx@0.2.0"}; !reflect.DeepEqual(fake.calls, want) {
 		t.Fatalf("calls = %q, want %q", fake.calls, want)
 	}
-	requireOneKtxEntry(t, f.checkout, "@jgabor/ktx@0.2.0", []string{"other-plugin"}, filepath.Join(f.global, "opencode.json"))
-	requireOneKtxEntry(t, f.checkout, "@jgabor/ktx@0.2.0", nil, filepath.Join(f.global, "tui.json"))
+	requireOneKtxEntry(t, f.checkout, "@jgabor/ktx@0.2.0", []string{"other-plugin"}, f.scopes[0].ConfigFiles()...)
 	if !strings.Contains(output.String(), "now loads from @jgabor/ktx@0.2.0") {
 		t.Fatalf("output = %q", output.String())
 	}
@@ -500,5 +500,25 @@ func TestInstallReleaseLeavesOpencodeAloneWhenNotSetUp(t *testing.T) {
 	entries, err := os.ReadDir(f.global)
 	if err != nil || len(entries) != 1 {
 		t.Fatalf("global config folder = %v, %v", entries, err)
+	}
+}
+
+func TestUseOpencodePluginSkipsOpenCode1(t *testing.T) {
+	f := newOpencodeFixture(t)
+	server := filepath.Join(f.global, "opencode.json")
+	const pinned = `{"plugin": ["@jgabor/ktx@0.2.0"]}`
+	writeFile(t, server, pinned)
+	setup, err := readOpencodeSetup("/bin/opencode", f.scopes, f.checkout, &strings.Builder{})
+	if err != nil || setup == nil {
+		t.Fatalf("setup = %+v, %v", setup, err)
+	}
+	fake := f.fake()
+	fake.version = "1.19.6"
+	var output strings.Builder
+	if err := useOpencodePlugin(*setup, f.checkout, fake.run, &output); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(output.String(), "skipping the OpenCode plugin: OpenCode 1.19.6 is not supported") || readFile(t, server) != pinned {
+		t.Fatalf("output = %q, config = %s", output.String(), readFile(t, server))
 	}
 }

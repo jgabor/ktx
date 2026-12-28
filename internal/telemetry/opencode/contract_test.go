@@ -74,7 +74,7 @@ func TestContractFixtures(t *testing.T) {
 }
 
 func TestCollectorDurableRetryAndOverlappingCallbacks(t *testing.T) {
-	c := NewCollector()
+	c := NewCollector(RuntimeVersion)
 	event := modelStep("prt_1", "msg_1", 1, 2)
 	failure := errors.New("uncertain persistence")
 	var first []byte
@@ -120,7 +120,7 @@ func TestCollectorDurableRetryAndOverlappingCallbacks(t *testing.T) {
 }
 
 func TestCollectorRetainsLateAssociationAndPendingRetry(t *testing.T) {
-	c := NewCollector()
+	c := NewCollector(RuntimeVersion)
 	for n := range 256 {
 		id := fmt.Sprintf("message-%d", n)
 		identity, _ := json.Marshal(map[string]any{"type": "message.updated", "properties": map[string]any{"info": map[string]any{"id": id, "sessionID": "ses_1", "role": "assistant", "providerID": "first", "modelID": "first"}}})
@@ -157,7 +157,7 @@ func measurementRule(rule string) bool {
 }
 
 func TestCollectorCorrelatesDeduplicatesAndOrders(t *testing.T) {
-	collector := &testCollector{NewCollector()}
+	collector := &testCollector{NewCollector(RuntimeVersion)}
 	identity := []byte(`{"type":"message.updated","properties":{"info":{"id":"msg_1","sessionID":"ses_1","role":"assistant","providerID":"openai","modelID":"gpt-5"}}}`)
 	if observation, err := collector.Add(identity); err != nil || observation != nil {
 		t.Fatalf("identity result = %#v, %v", observation, err)
@@ -193,7 +193,7 @@ func TestCollectorCorrelatesDeduplicatesAndOrders(t *testing.T) {
 }
 
 func TestCollectorKeepsFirstObservationAuthoritative(t *testing.T) {
-	collector := &testCollector{NewCollector()}
+	collector := &testCollector{NewCollector(RuntimeVersion)}
 	first, err := collector.Add(modelStep("prt_1", "msg_1", 1, 2))
 	if err != nil {
 		t.Fatal(err)
@@ -281,4 +281,42 @@ func modelStep(partID, messageID string, read, write int64) []byte {
 	}
 	data, _ := json.Marshal(payload)
 	return data
+}
+
+func TestSupportedVersion(t *testing.T) {
+	for version, want := range map[string]bool{
+		"1.18.5": true, "2.5.1": true, "2.6.7": true, "2.10.0": true,
+		"1.18.4": false, "1.19.6": false, "2.5.0": false, "3.0.0": false,
+		"2.6.7-beta.1": false, "2.6": false, "v2.6.7": false, "0.0.0-dev": false, "": false,
+		"2.06.7": false, "2.99999999999.0": false,
+	} {
+		if got := SupportedVersion(version); got != want {
+			t.Errorf("SupportedVersion(%q) = %t, want %t", version, got, want)
+		}
+	}
+}
+
+func TestVersionFromCLI(t *testing.T) {
+	for output, want := range map[string]string{
+		"1.18.5\n": "1.18.5", "opencode v2.6.7\n": "2.6.7", "": "",
+	} {
+		if got := VersionFromCLI(output); got != want {
+			t.Errorf("VersionFromCLI(%q) = %q, want %q", output, got, want)
+		}
+	}
+}
+
+func TestCollectorLabelsStreamStepsWithItsVersion(t *testing.T) {
+	collector := NewCollector("2.6.7")
+	line := `{"type":"step_finish","timestamp":1,"sessionID":"ses_1","part":{"id":"prt_1","sessionID":"ses_1","messageID":"msg_1","type":"step-finish","reason":"stop","cost":0.5,"tokens":{"input":10,"output":2,"reasoning":1,"cache":{"read":90,"write":0}}}}`
+	var got telemetry.Observation
+	if err := collector.CollectStream([]byte(line), func(observation *telemetry.Observation, _ string) error {
+		got = *observation
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got.RuntimeVersion != "2.6.7" || *got.Tokens.CacheRead.Value != 90 {
+		t.Fatalf("observation = %+v", got)
+	}
 }

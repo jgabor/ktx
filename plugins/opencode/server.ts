@@ -1,4 +1,7 @@
-import type { Plugin } from "@opencode-ai/plugin"
+// The server target of the ktx OpenCode package. It compresses tool output
+// before the model reads it, and records the token usage of each model step,
+// both through the ktx binary on PATH.
+import type { Plugin } from "@opencode/plugin"
 import childProcess from "node:child_process"
 import { access, constants, lstat, realpath, stat } from "node:fs/promises"
 import os from "node:os"
@@ -59,7 +62,7 @@ const telemetryAcknowledged = (result: KtxCommandResult | null, expected: any): 
     const ack = JSON.parse(result.stdout)
     const observation = ack?.observation
     if (ack?.schema !== "ktx.telemetry-ack.v1" || ack.ok !== true || ack.durable !== true ||
-        !observation || observation.runtime !== "opencode" || observation.runtime_version !== "1.18.5" ||
+        !observation || observation.runtime !== "opencode" || observation.runtime_version !== expected.opencode_version ||
         observation.source !== "event_hook") return false
     for (const key of ["session_id", "message_id", "part_id", "ordinal", "reason"]) {
       if (observation[key] !== expected[key]) return false
@@ -140,11 +143,13 @@ const parseDeadlineExceeded = (
 // Runs ktx directly, without a shell. ktx may exit before it reads stdin, so a
 // stdin write error is ignored and the exit status stays authoritative. A
 // signal exit reports 128 plus the signal number; a spawn failure rejects.
+// OpenCode ends its own process group with SIGTERM when it exits, so ktx runs in
+// a group of its own and the last step of a run is still recorded.
 const spawnKtx = (
   executablePath: string, args: string[], payload?: string,
 ): Promise<KtxCommandResult> => new Promise((settle, reject) => {
   const child = childProcess.spawn(executablePath, args, {
-    env: process.env, stdio: [payload === undefined ? "ignore" : "pipe", "pipe", "pipe"],
+    env: process.env, detached: true, stdio: [payload === undefined ? "ignore" : "pipe", "pipe", "pipe"],
   })
   const stdout: Buffer[] = []
   const stderr: Buffer[] = []
@@ -223,36 +228,6 @@ const databaseFingerprint = async (databasePath: string): Promise<string> => {
   return JSON.stringify(entries)
 }
 
-const requiredEventKind = (event: any): string => {
-  const partType = event?.properties?.part?.type
-  if (event?.type === "message.part.updated" && partType === "step-finish") return "model_step"
-  if ((event?.type === "message.part.updated" && partType === "retry") ||
-      (event?.type === "session.status" && event?.properties?.status?.type === "retry")) return "retry"
-  if ((event?.type === "message.part.updated" && partType === "compaction") || event?.type === "session.compacted") return "compaction"
-  if (event?.type === "session.error" || event?.type === "server.instance.disposed") return "interruption"
-  return "other"
-}
-
-const requiredAck = (value: unknown, expected: {
-  sessionID: string, intervalID: string, epochID: string, epochOrdinal: number,
-  kind: string, contract: string, afterOrdinal?: number,
-}): number => {
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("malformed ktx acknowledgement")
-  const ack = value as Record<string, unknown>
-  const ordinal = ack.ordinal
-  const ordinalMatches = Number.isSafeInteger(ordinal) && (ordinal as number) > 0 &&
-    (expected.afterOrdinal === undefined ||
-      (Number.isSafeInteger(expected.afterOrdinal) && expected.afterOrdinal >= 0 &&
-       expected.afterOrdinal < Number.MAX_SAFE_INTEGER && ordinal === expected.afterOrdinal + 1))
-  if (ack.ok !== true || ack.session_id !== expected.sessionID || ack.interval_id !== expected.intervalID ||
-      ack.epoch_id !== expected.epochID || ack.epoch_ordinal !== expected.epochOrdinal ||
-      ack.kind !== expected.kind || ack.contract !== expected.contract ||
-      !ordinalMatches) {
-    throw new Error("ktx acknowledgement contract mismatch")
-  }
-  return ordinal as number
-}
-
 const canonicalID = (value: unknown): value is string =>
   typeof value === "string" && value.length === 16 && /^[a-z]+$/.test(value)
 
@@ -315,27 +290,42 @@ const costMeasurement = (value: unknown): Measurement => {
   return { state: "malformed", value: null }
 }
 
-const requiredEventSnapshot = (event: any): string => {
-  const part = event?.properties?.part
-  if (event?.type !== "message.part.updated" || part?.type !== "step-finish") return JSON.stringify(event)
-  // JSON maps nonfinite numbers to null (unknown). Strings retain the existing
-  // malformed measurement classification without changing unrelated metadata.
-  const number = (value: any): any =>
-    typeof value === "number" && !Number.isFinite(value) ? String(value) : value
-  const tokens = part.tokens
-  const cache = tokens?.cache
-  return JSON.stringify({ ...event, properties: { ...event.properties, part: {
-    ...part, cost: number(part.cost),
-    tokens: objectMeasurementState(tokens) === "measured" ? {
-      ...tokens, input: number(tokens.input), output: number(tokens.output), reasoning: number(tokens.reasoning),
-      cache: objectMeasurementState(cache) === "measured"
-        ? { ...cache, read: number(cache.read), write: number(cache.write) } : number(cache),
-    } : number(tokens),
-  } } })
+type Context = Plugin.Context
+type AfterEvent = Parameters<Parameters<Context["tool"]["hook"]>[1]>[0] & { status?: string }
+type TextPart = { readonly type: "text"; readonly text: string }
+
+// OpenCode places the shell tool's own notice, such as "Exit code: 1", in a
+// text part after the command's output.
+const shellTool = "shell"
+
+interface ToolText {
+  output: string
+  // Puts text in place of the output, keeping every other part.
+  replace: (text: string) => string | unknown[]
 }
 
-const KtxPlugin: Plugin = async () => {
-  const required = process.env.KTX_BENCH_COLLECTOR_MODE === "required"
+// The text of a tool result that ktx may compress: a string result, the first
+// text part of a shell result, or every text part of another tool's result
+// joined as OpenCode shows them. Other parts, such as files, stay in place.
+const toolText = (tool: string, content: unknown): ToolText | null => {
+  if (typeof content === "string") return { output: content, replace: (text) => text }
+  if (!Array.isArray(content)) return null
+  const isText = (part: any): part is TextPart => part?.type === "text" && typeof part.text === "string"
+  const first = content.findIndex(isText)
+  if (first < 0) return null
+  const taken = tool === shellTool ? [content[first]] : content.filter(isText)
+  return {
+    output: taken.map((part) => part.text).join("\n"),
+    replace: (text) => content.flatMap((part, index) =>
+      index === first ? [{ ...part, text }] : taken.includes(part) ? [] : [part]),
+  }
+}
+
+// The part ID `opencode run --format json` prints for the same step, so a step
+// seen by this plugin and by `ktx run` is one record.
+const partID = (eventID: string): string => "prt_" + eventID.replace(/^evt_/, "")
+
+const setup = async (ctx: Context): Promise<(() => Promise<void>) | void> => {
   let ktxExecutable = ""
   // Resolve one candidate and pin its canonical path for this plugin instance.
   try {
@@ -343,13 +333,11 @@ const KtxPlugin: Plugin = async () => {
     if (!candidate) throw new Error("ktx binary not found in PATH")
     ktxExecutable = await realpath(candidate)
   } catch (e) {
-    const correction = "reinstall ktx at a readable stable path, run ktx init opencode, and restart OpenCode"
-    if (required) throw new Error("ktx candidate verification failed: " + String(e) + "; " + correction)
-    console.warn("[ktx] ktx candidate verification failed; plugin disabled: " + String(e) + "; " + correction)
-    return {}
+    console.warn("[ktx] ktx candidate verification failed; plugin disabled: " + String(e) +
+      "; reinstall ktx at a readable stable path, run ktx init opencode, and restart OpenCode")
+    return
   }
-
-  const openBackedArgs = (args: string[]): string[] => args
+  const opencodeVersion = ctx.app.version
 
   const runOrdinaryProcess = (args: string[], payload?: string): Promise<KtxCommandResult> =>
     spawnKtx(ktxExecutable, args, payload)
@@ -399,7 +387,7 @@ const KtxPlugin: Plugin = async () => {
       } catch {
         // Suppression requires a complete stable observation around the command.
       }
-		const commandResult = await runOrdinaryProcess(openBackedArgs(args), payload)
+		const commandResult = await runOrdinaryProcess(args, payload)
       let fingerprintAfter: string | null = null
       try {
         fingerprintAfter = await databaseFingerprint(databasePath)
@@ -454,229 +442,120 @@ const KtxPlugin: Plugin = async () => {
     return next.then(() => result)
   }
 
-	const requiredSessionID = process.env.KTX_BENCH_SESSION_ID || ""
-	const requiredIntervalID = process.env.KTX_BENCH_EVENT_INTERVAL_ID || ""
-	const requiredContract = process.env.KTX_BENCH_EVENT_CONTRACT || ""
-  const epochID = crypto.randomUUID()
-	const readDescriptionHook = benchmarkReadDescription(required, epochID)
-	let globalOrdinal = 0
-  if (required) {
-	const ack = await ktxRequiredCommand(ktxExecutable, openBackedArgs(["telemetry", "collector-open"]), JSON.stringify({ epoch_id: epochID }))
-    globalOrdinal = requiredAck(ack, { sessionID: requiredSessionID, intervalID: requiredIntervalID, epochID, epochOrdinal: 0, kind: "collector_open", contract: requiredContract })
-  }
+  // `ktx run` supplies the session. It records the run's model steps, and its
+  // tool calls too unless a collection asks this plugin to compress them.
+  const wrapped = (): boolean => !!process.env.KTX_SESSION_ID
+  const wrapperOwnsCalls = (): boolean => wrapped() && !process.env.KTX_COLLECTION_ID
 
   const identities = new Map<string, { provider: string; model: string }>()
-  const observed = new Map<string, { evidence: string } & (
-    { accepted: false; payload: string } | { accepted: true }
-  )>()
   let ordinal = 0
-	let epochOrdinal = 0
-  const pendingRequired = new Map<string, { event: string; payload: string; ordinal: number; after: number; kind: string }>()
-  let eventQueue: Promise<void> = Promise.resolve()
+  let queue: Promise<unknown> = Promise.resolve()
+  // Runs work after everything queued before it, whatever the outcome of that.
+  const enqueue = <T>(work: () => Promise<T>): Promise<T> => {
+    const next = queue.then(work)
+    queue = next.catch(() => undefined)
+    return next
+  }
 
-  const collectEvent = async (event: any, capturedAt: string): Promise<void> => {
-    if (!event || typeof event !== "object") return
-    if (event.type === "message.updated") {
-      const info = event.properties?.info
-      if (!info || typeof info !== "object" || info.role !== "assistant" ||
-          !nonblank(info.sessionID) || !nonblank(info.id) ||
-          !nonblank(info.providerID) || !nonblank(info.modelID)) return
-      const key = JSON.stringify([info.sessionID, info.id])
-      const prior = identities.get(key)
-      if (prior && (prior.provider !== info.providerID || prior.model !== info.modelID)) return
-      identities.set(key, { provider: info.providerID, model: info.modelID })
-      return
-    }
-    if (event.type !== "message.part.updated") return
-
-    const part = event.properties?.part
-    const tokens = part?.tokens
-    const cache = tokens?.cache
-    if (!part || typeof part !== "object" || part.type !== "step-finish" ||
-        !nonblank(part.sessionID) || !nonblank(part.messageID) ||
-        !nonblank(part.id) || !nonblank(part.reason)) return
-
-    const key = JSON.stringify([part.sessionID, part.messageID, part.id])
-    const identity = identities.get(JSON.stringify([part.sessionID, part.messageID]))
-    const tokensState = objectMeasurementState(tokens)
+  const recordStep = async (event: any, capturedAt: string): Promise<void> => {
+    const data = event.data
+    if (!nonblank(event.id) || !nonblank(data?.sessionID) || !nonblank(data.assistantMessageID) || !nonblank(data.finish)) return
+    const tokensState = objectMeasurementState(data.tokens)
+    const cache = data.tokens?.cache
     const cacheState = tokensState === "measured" ? objectMeasurementState(cache) : tokensState
-    const observation: any = {
-      session_id: part.sessionID,
-      message_id: part.messageID,
-      part_id: part.id,
-      reason: part.reason,
-      cost: costMeasurement(part.cost),
+    const key = JSON.stringify([data.sessionID, data.assistantMessageID])
+    const observation = {
+      opencode_version: opencodeVersion,
+      captured_at: capturedAt,
+      session_id: data.sessionID,
+      message_id: data.assistantMessageID,
+      part_id: partID(event.id),
+      ordinal: ++ordinal,
+      reason: data.finish,
+      cost: costMeasurement(data.cost),
       tokens: {
-        input: integerMeasurement(tokens?.input, tokensState),
-        output: integerMeasurement(tokens?.output, tokensState),
-        reasoning: integerMeasurement(tokens?.reasoning, tokensState),
+        input: integerMeasurement(data.tokens?.input, tokensState),
+        output: integerMeasurement(data.tokens?.output, tokensState),
+        reasoning: integerMeasurement(data.tokens?.reasoning, tokensState),
         cache_read: integerMeasurement(cache?.read, cacheState),
         cache_write: integerMeasurement(cache?.write, cacheState),
       },
+      ...identities.get(key),
     }
-    const evidence = JSON.stringify(observation)
-    let delivery = observed.get(key)
-    if (delivery) {
-      if (delivery.evidence !== evidence) throw new Error("conflicting model-step redelivery")
-      if (delivery.accepted) return
-    } else {
-      observation.ordinal = ++ordinal
-      observation.captured_at = capturedAt
-      if (identity) {
-        observation.provider = identity.provider
-        observation.model = identity.model
-      }
-      delivery = { evidence, payload: JSON.stringify(observation), accepted: false }
-      observed.set(key, delivery)
-    }
-		const result = await ordinaryCommand(["telemetry", "record", "--ack"], delivery.payload, "telemetry record", "opencode-telemetry")
-		if (result?.stderr.trim()) console.error(result.stderr.trim())
-    if (telemetryAcknowledged(result, JSON.parse(delivery.payload))) observed.set(key, { evidence: delivery.evidence, accepted: true })
-    else if (result) console.error("[ktx] telemetry persistence not acknowledged; awaiting redelivery")
+    identities.delete(key)
+    const result = await ordinaryCommand(["telemetry", "record", "--ack"], JSON.stringify(observation), "telemetry record", "opencode-telemetry")
+    if (result?.stderr.trim()) console.error(result.stderr.trim())
+    if (result && !telemetryAcknowledged(result, observation)) console.error("[ktx] telemetry persistence not acknowledged")
   }
 
-  return {
-    "event": async ({ event }: any) => {
-      // An ordinary wrapper owns all evidence when it supplies the session.
-      if (process.env.KTX_SESSION_ID && !process.env.KTX_COLLECTION_ID) return
-	  if (required) {
-		const snapshot = requiredEventSnapshot(event)
-		const capturedAt = new Date().toISOString()
-		const next = eventQueue.then(async () => {
-          const retained = JSON.parse(snapshot)
-          const part = retained?.properties?.part
-          const key = requiredEventKind(retained) === "model_step"
-            ? JSON.stringify([part.sessionID, part.messageID, part.id]) : snapshot
-          let pending = pendingRequired.get(key)
-          if (pending && pending.event !== snapshot) throw new Error("conflicting model-step redelivery")
-          if (!pending) {
-            const ordinal = ++epochOrdinal
-            pending = { event: snapshot, ordinal, after: globalOrdinal, kind: requiredEventKind(retained),
-              payload: JSON.stringify({ epoch_id: epochID, epoch_ordinal: ordinal, after_ordinal: globalOrdinal, captured_at: capturedAt, event: retained }) }
-            pendingRequired.set(key, pending)
-          }
-		  const ack = await ktxRequiredCommand(ktxExecutable, openBackedArgs(["telemetry", "event-record"]), pending.payload)
-		  const acknowledged = requiredAck(ack, { sessionID: requiredSessionID, intervalID: requiredIntervalID, epochID, epochOrdinal: pending.ordinal, kind: pending.kind, contract: requiredContract, afterOrdinal: pending.after })
-          globalOrdinal = Math.max(globalOrdinal, acknowledged)
-          pendingRequired.delete(key)
-		})
-		eventQueue = next.catch(() => undefined)
-		await next
-		return
-	  }
-      // Snapshot before queueing: runtime-owned objects may change while an
-      // earlier callback is awaiting persistence.
+  // The event stream covers every location the OpenCode server has open, and
+  // each location loads its own plugin instance. Each instance records its own.
+  const elsewhere = (event: any): boolean =>
+    nonblank(event.location?.directory) && event.location.directory !== ctx.location.directory
+
+  const events = new AbortController()
+  const collecting = (async () => {
+    const steps = ctx.event.subscribe({ types: ["session.step.started", "session.step.ended"], signal: events.signal })
+    for await (const event of steps as AsyncIterable<any>) {
+      if (wrapped() || elsewhere(event)) continue
+      const data = event.data
+      if (event.type === "session.step.started") {
+        if (nonblank(data?.model?.providerID) && nonblank(data.model.id)) {
+          identities.set(JSON.stringify([data.sessionID, data.assistantMessageID]), { provider: data.model.providerID, model: data.model.id })
+        }
+        continue
+      }
       const capturedAt = new Date().toISOString()
-      let snapshot: any
-      try { snapshot = structuredClone(event) }
-      catch (e) { console.error("[ktx] telemetry collector error: " + String(e)); return }
-      const next = eventQueue.then(() => collectEvent(snapshot, capturedAt)).catch((e) => {
-        console.error("[ktx] telemetry collector error: " + String(e))
-      })
-      eventQueue = next
-      await next
-    },
-    ...(readDescriptionHook ? { "tool.definition": readDescriptionHook } : {}),
-    "tool.execute.after": async (input: any, output: any) => {
-      // Noop when an ordinary wrapper is active.
-      if (process.env.KTX_SESSION_ID && !process.env.KTX_COLLECTION_ID) return
+      void enqueue(() => recordStep(event, capturedAt)).catch((e) => console.error("[ktx] telemetry collector error: " + String(e)))
+    }
+  })().catch((e) => {
+    if (!events.signal.aborted) console.error("[ktx] telemetry collector error: " + String(e))
+  })
 
-      const record = {
-        runtime: "opencode",
-        input: input,
-        output: output,
+  await ctx.tool.hook("execute.after", async (event: any) => {
+    // A call from inside Code Mode returns to a program, not to the model; the
+    // program's own result comes through this hook as the execute tool.
+    if (wrapperOwnsCalls() || event.status !== "completed" || event.codemode === true) return
+    const text = toolText(event.tool, event.result?.content)
+    if (!text) return
+    const input = { tool: event.tool, sessionID: event.sessionID, callID: event.id, args: event.input }
+    const payload = JSON.stringify({
+      runtime: "opencode", opencode_version: opencodeVersion, input,
+      output: { output: text.output, metadata: event.result.metadata },
+    })
+    const collection = process.env.KTX_COLLECTION_ID
+    if (collection) {
+      const envelope = await enqueue(async () =>
+        requiredEnvelope(await ktxRequiredCommand(ktxExecutable, ["hook"], payload), input, process.env.KTX_SESSION_ID || ""))
+      event.result = { ...event.result, content: text.replace(envelope.output) }
+      if (!envelope.recovery_cue) return
+      const value = await ktxRequiredCommand(ktxExecutable, ["telemetry", "cue-delivered"], JSON.stringify({
+        source_id: envelope.source_id, artifact_id: envelope.compressed_id, session_id: envelope.ktx_session_id,
+        runtime_session_id: envelope.runtime_session_id, call_id: envelope.call_id,
+      })) as Record<string, unknown>
+      if (value.ok !== true || value.collection_id !== collection || value.session_id !== envelope.ktx_session_id ||
+          value.source_id !== envelope.source_id || value.artifact_id !== envelope.compressed_id) {
+        throw new Error("ktx recovery cue acknowledgement mismatch")
       }
+      return
+    }
+    // On any failure the result stays as it was, and the model reads the
+    // original output.
+    const result = await enqueue(() => ordinaryCommand(["hook"], payload, "hook", "opencode-hook"))
+    if (!result) return
+    try {
+      const envelope = hookEnvelope(JSON.parse(result.stdout))
+      if (envelope.output !== text.output) event.result = { ...event.result, content: text.replace(envelope.output) }
+    } catch (e) {
+      console.error("[ktx] hook error: " + String(e))
+    }
+  })
 
-	  let envelope: KtxEnvelope | null
-	  if (required || process.env.KTX_COLLECTION_ID) {
-		const next = eventQueue.then(async () => {
-		  const strict = await ktxRequiredCommand(ktxExecutable, openBackedArgs(["hook"]), JSON.stringify(record))
-		  return requiredEnvelope(strict, input, required ? requiredSessionID : process.env.KTX_SESSION_ID || "")
-		})
-		eventQueue = next.then(() => undefined, () => undefined)
-		envelope = await next
-	  } else {
-		const next = eventQueue.then(async () => {
-		  const result = await ordinaryCommand(["hook"], JSON.stringify(record), "hook", "opencode-hook")
-		  if (!result) return null
-		  try {
-			return hookEnvelope(JSON.parse(result.stdout))
-		  } catch (e) {
-			console.error("[ktx] hook error: " + String(e))
-			return null
-		  }
-		})
-		eventQueue = next.then(() => undefined, () => undefined)
-		envelope = await next
-	  }
-      if (envelope) {
-        // Mutate output.output to the compressed bytes.
-        // The agent sees the compressed output instead of the original.
-        if (output && typeof output === "object" && "output" in output) {
-          output.output = envelope.output
-		  if ((required || process.env.KTX_COLLECTION_ID) && envelope.recovery_cue) {
-			if (!envelope.compressed_id) throw new Error("ktx recovery cue lacks artifact identity")
-			const ack = await ktxRequiredCommand(ktxExecutable, openBackedArgs(["telemetry", "cue-delivered"]), JSON.stringify({source_id:envelope.source_id,artifact_id:envelope.compressed_id,session_id:envelope.ktx_session_id,runtime_session_id:envelope.runtime_session_id,call_id:envelope.call_id}))
-			const value = ack as Record<string, unknown>
-			const ownerID = required ? requiredIntervalID : process.env.KTX_COLLECTION_ID
-			if (value?.ok !== true || value.collection_id !== ownerID || value.session_id !== envelope.ktx_session_id || value.source_id !== envelope.source_id || value.artifact_id !== envelope.compressed_id) throw new Error("ktx recovery cue acknowledgement mismatch")
-		  }
-        }
-      }
-      // On failure (envelope === null), output is left unchanged.
-      // The agent sees the original tool output (conservative failure).
-    },
+  return async () => {
+    events.abort()
+    await collecting
+    await queue
   }
 }
 
-export default KtxPlugin
-
-import { appendFileSync, readFileSync } from "node:fs"
-import { createHash } from "node:crypto"
-const benchmarkReadDescription = (required: boolean, epoch: string) => {
-  const side = process.env.KTX_BENCH_READ_DESCRIPTION
-  if (!side) return undefined
-  if (!required || !["baseline", "candidate"].includes(side)) throw new Error("read-description treatment requires an owned benchmark arm")
-  const directory = "/home/node/.local/share/ktx/read-description"
-  const digest = (text: string) => createHash("sha256").update(text).digest("hex")
-  const original = readFileSync(directory + "/original.txt", "utf8")
-  const candidate = readFileSync(directory + "/candidate.txt", "utf8")
-  if (digest(original) !== "98ee843341c2dab2227add0019e48d4b2f0f00f9b042b853d1ee52bb34e6363d" || digest(candidate) !== "d4ebb60002e2b98eb8337341e5572548ab283f7e44cad29aa5335f28e18d61a2") throw new Error("read-description fixture identity mismatch")
-  const tools = new Set(["invalid", "question", "bash", "read", "glob", "grep", "task", "webfetch", "todowrite", "skill", "apply_patch"])
-  let ordinal = 0
-  return async (input: any, output: any) => {
-    if (!tools.has(input.toolID)) throw new Error("unexpected tool in read-description experiment")
-    const before = output.description
-    const parameters = output.parameters
-    const jsonSchema = output.jsonSchema
-    const ast = JSON.stringify(parameters?.ast)
-    if (typeof before !== "string" || typeof ast !== "string" || before.length > 65536 || ast.length > 65536) throw new Error("unavailable or oversized public tool definition")
-    if (input.toolID === "read") {
-      if (before !== original || digest(ast) !== "f90c59de1b9ad91f6d52892c3beae2e73fca5e290ec87f5999b74655633be355" || jsonSchema !== undefined) throw new Error("read-description source or parameter schema changed")
-      if (side === "candidate") {
-        let transformed = before
-        for (const line of [
-          "- The filePath parameter should be an absolute path.\n",
-          "- By default, this tool returns up to 2000 lines from the start of the file.\n",
-          "- The offset parameter is the line number to start from (1-indexed).\n",
-        ]) {
-          if (transformed.split(line).length !== 2) throw new Error("read-description removal mismatch")
-          transformed = transformed.replace(line, "")
-        }
-        if (transformed !== candidate) throw new Error("read-description transform mismatch")
-        output.description = transformed
-      }
-    }
-    const record = {
-      version: "read-three-bullets-v1", boundary: "tool.definition", runtime: "1.18.5",
-      owner: process.env.KTX_BENCH_SESSION_ID, interval: process.env.KTX_BENCH_EVENT_INTERVAL_ID,
-      epoch, ordinal: ++ordinal, side, tool: input.toolID,
-      before_sha256: digest(before), after_sha256: digest(output.description),
-      parameters_sha256: digest(ast), json_schema_sha256: digest(JSON.stringify(jsonSchema ?? null)),
-      parameters_unchanged: parameters === output.parameters && ast === JSON.stringify(output.parameters?.ast),
-      json_schema_unchanged: jsonSchema === output.jsonSchema,
-      ...(input.toolID === "read" ? {before, after: output.description, parameters_ast: ast} : {}),
-    }
-    appendFileSync(directory + "/hooks.jsonl", JSON.stringify(record) + "\n", {mode: 0o600})
-  }
-}
+export default { id: "ktx", setup } satisfies Plugin.Plugin

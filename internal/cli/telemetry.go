@@ -42,6 +42,9 @@ type telemetryRecordInput struct {
 	} `json:"tokens"`
 	Provider *string `json:"provider"`
 	Model    *string `json:"model"`
+	// OpencodeVersion is the OpenCode version that produced the step. Absent
+	// means OpenCode 1, whose plugin sends none.
+	OpencodeVersion *string `json:"opencode_version"`
 }
 
 type telemetryListResult struct {
@@ -362,6 +365,12 @@ func recordTelemetry(args []string, stdin io.Reader, db *dbpkg.DB, stdout, stder
 	if err != nil {
 		return usageError("ktx telemetry record: %v", err)
 	}
+	if input.OpencodeVersion != nil {
+		if !opencode.SupportedVersion(*input.OpencodeVersion) {
+			return usageError("ktx telemetry record: OpenCode %q is not supported; want %s, or a stable 2.x from %s", *input.OpencodeVersion, opencode.RuntimeVersion, opencode.MinimumVersion2)
+		}
+		observation.RuntimeVersion = *input.OpencodeVersion
+	}
 	if err := telemetry.ValidateObservation(observation); err != nil {
 		detail := strings.TrimPrefix(err.Error(), telemetry.ErrInvalid.Error())
 		return usageError("ktx telemetry record: %s%s", opencode.ErrInvalid, detail)
@@ -625,6 +634,8 @@ func printTelemetryHelp(w io.Writer) {
 	fmt.Fprintln(w, "--ack emits a versioned JSON acknowledgement; only ok=true and durable=true")
 	fmt.Fprintln(w, "with matching observation evidence acknowledge persistence. Exit 0 alone does not.")
 	fmt.Fprintln(w, "Optional captured_at retains the first RFC3339 observation time across retries.")
+	fmt.Fprintf(w, "Optional opencode_version names the OpenCode release: %s, the default, or a\n", opencode.RuntimeVersion)
+	fmt.Fprintf(w, "stable 2.x from %s.\n", opencode.MinimumVersion2)
 	fmt.Fprintf(w, "This is %s: %s.\n", opencodeTelemetryEvidence, opencodeTelemetryClaimBoundary)
 	fmt.Fprintln(w, "list returns at most 100 observations by default; --limit accepts 1 through 1000.")
 	fmt.Fprintln(w, "cue-delivered is an adapter-only acknowledgement used by explicit collection.")

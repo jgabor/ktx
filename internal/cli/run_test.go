@@ -136,6 +136,7 @@ func TestExecuteRun_RunCmdInjection(t *testing.T) {
 }
 
 func TestExecuteRunExplicitCollectionFailsWithoutHookOwnedSource(t *testing.T) {
+	stubOpencodeVersion(t, "")
 	testutil.WithTempXDG(t)
 	origRunCmd := runCmd
 	t.Cleanup(func() { runCmd = origRunCmd })
@@ -170,6 +171,7 @@ func TestExecuteRunExplicitCollectionFailsWithoutHookOwnedSource(t *testing.T) {
 }
 
 func TestExecuteRunExplicitCollectionJoinsHookSourceAndRuntimeTiming(t *testing.T) {
+	stubOpencodeVersion(t, "")
 	testutil.WithTempXDG(t)
 	hookWriteUserConfig(t, `[pipeline.default]
 stages = ["keep-ends:2:1"]
@@ -350,7 +352,7 @@ func TestWrapperRetainsModelStepsSeparatelyWithFirstEvidenceAuthority(t *testing
 	rejected := `{"type":"step_finish","part":{"type":"step-finish"}}`
 	stream := strings.Join([]string{first, conflict, incomplete, rejected}, "\n") + "\n"
 	var stdout, stderr bytes.Buffer
-	if got := teeAndParseRuntime(strings.NewReader(stream), &stdout, d, sessionID, &stderr, "opencode"); got != 0 {
+	if got := teeAndParseRuntime(strings.NewReader(stream), &stdout, d, sessionID, &stderr, "1.18.5"); got != 0 {
 		t.Fatalf("tool calls = %d, want 0", got)
 	}
 	rows, err := d.ListSessionTelemetry(sessionID, 10)

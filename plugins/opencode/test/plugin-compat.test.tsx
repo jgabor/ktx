@@ -2,15 +2,19 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 import { RGBA } from "@opentui/core";
 import { testRender } from "@opentui/solid";
-import type { TuiPlugin } from "@opencode-ai/plugin/tui";
+import type { Plugin } from "@opencode/plugin/tui";
 import * as stats from "../ktx-stats.ts";
 // Exercise the published Solid transform, including reactive prop getters.
 const { default: plugin } = await import(new URL("../tui.js", import.meta.url).href) as typeof import("../tui.tsx");
 
 const color = RGBA.fromInts(255, 255, 255, 255);
 const theme = {
-  text: color, textMuted: color, primary: color, warning: color, error: color,
-  selectedListItemText: color, backgroundElement: color, borderSubtle: color,
+  text: {
+    base: color, muted: color, action: { primary: { focused: color } },
+    feedback: { info: { base: color }, warning: { base: color }, error: { base: color } },
+  },
+  background: { action: { primary: { focused: color } }, raised: { high: color } },
+  border: { base: color },
 };
 const originalCreate = stats.createKtxStatsStore;
 let restore = () => {};
@@ -72,32 +76,29 @@ function instrumentStore(version: string | Error = "dev") {
 
 async function load(version?: string | Error) {
   const resources = instrumentStore(version);
-  let cleanup = () => {};
-  let registration: any;
+  const slots: Record<string, () => any> = {};
   let cleared = 0;
   const host = { clearSelection: () => {} };
-  const api = {
-    theme: { current: theme }, renderer: { clearSelection() { cleared++; host.clearSelection(); } },
-    lifecycle: { onDispose(fn: () => void) { cleanup = fn; } },
-    slots: { register(value: unknown) { registration = value; return "slot-id"; } },
-  } as unknown as Parameters<TuiPlugin>[0];
-  await plugin.tui(api, undefined, {} as never);
+  const context = {
+    theme, renderer: { clearSelection() { cleared++; host.clearSelection(); } },
+    ui: { slot(claim: any) { slots[claim.append] = claim.render; return () => {}; } },
+  } as unknown as Plugin.Context;
+  const cleanup = plugin.setup(context) as () => void;
   await settle();
   return {
-    resources, registration, host,
+    resources, slots, host,
     get cleared() { return cleared; },
-    cleanup: () => cleanup(),
+    cleanup,
   };
 }
 
-test("keeps the sidebar slots and order and disposes polling and in-flight reads once", async () => {
+test("claims the sidebar and prompt footer slots and disposes polling and in-flight reads once", async () => {
   const loaded = await load();
-  const { resources, registration, host, cleanup } = loaded;
+  const { resources, slots, host, cleanup } = loaded;
   expect(plugin.id).toBe("ktx");
-  expect(registration.order).toBe(600);
-  expect(Object.keys(registration.slots)).toEqual(["sidebar_content", "session_prompt_right"]);
+  expect(Object.keys(slots)).toEqual(["sidebar.content", "prompt.footer.status"]);
   resources.assertStarted();
-  const view = await testRender(() => registration.slots.sidebar_content(), { width: 32, height: 8 });
+  const view = await testRender(() => slots["sidebar.content"]!(), { width: 32, height: 8 });
   host.clearSelection = () => view.renderer.clearSelection();
   try {
     await view.renderOnce();
@@ -122,14 +123,14 @@ test("keeps the sidebar slots and order and disposes polling and in-flight reads
 });
 
 test("shows statistics and throughput once the summary arrives", async () => {
-  const { resources, registration, cleanup } = await load();
+  const { resources, slots, cleanup } = await load();
   await resources.provideSummary();
   const view = await testRender(() => (
     <box flexDirection="column">
-      {registration.slots.sidebar_content()}
+      {slots["sidebar.content"]!()}
       <box flexDirection="row" width={32}>
         <text>Other plugin</text>
-        {registration.slots.session_prompt_right()}
+        {slots["prompt.footer.status"]!()}
       </box>
     </box>
   ), { width: 32, height: 16 });
@@ -143,15 +144,15 @@ test("shows statistics and throughput once the summary arrives", async () => {
 });
 
 test("an older ktx release shows one upgrade line and never polls", async () => {
-  const { resources, registration, cleanup } = await load("v0.1.0");
+  const { resources, slots, cleanup } = await load("v0.1.0");
   resources.assertNotPolling();
   const line = `ktx v0.1.0 is older than ${stats.minimumKtxVersion}; upgrade ktx`;
   expect(resources.store.getState().outdated).toBe(line);
   const view = await testRender(() => (
     <box flexDirection="column">
-      {registration.slots.sidebar_content()}
+      {slots["sidebar.content"]!()}
       <box flexDirection="row" width={60}>
-        {registration.slots.session_prompt_right()}
+        {slots["prompt.footer.status"]!()}
       </box>
     </box>
   ), { width: 60, height: 8 });
@@ -170,13 +171,13 @@ test("an older ktx release shows one upgrade line and never polls", async () => 
   } finally { view.renderer.destroy(); cleanup(); }
 });
 
-for (const version of [stats.minimumKtxVersion, "v1.0.0", "dev", "v0.1.1-0.20261022200737-5c06df354e8c+dirty"]) {
+for (const version of [stats.minimumKtxVersion, "v1.0.0", "dev", "v0.3.1-0.20261022200737-5c06df354e8c+dirty"]) {
   test(`ktx ${version} shows statistics`, async () => {
-    const { resources, registration, cleanup } = await load(version);
+    const { resources, slots, cleanup } = await load(version);
     resources.assertStarted();
     expect(resources.store.getState().outdated).toBeNull();
     await resources.provideSummary();
-    const view = await testRender(() => registration.slots.sidebar_content(), { width: 32, height: 12 });
+    const view = await testRender(() => slots["sidebar.content"]!(), { width: 32, height: 12 });
     try {
       await view.renderOnce();
       expect(view.captureCharFrame()).toContain("Compressed");

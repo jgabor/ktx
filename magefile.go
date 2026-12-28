@@ -1161,6 +1161,10 @@ func opencodePackageTest() error {
 		filepath.Join("test", "server.test.ts"), filepath.Join("test", "ktx-stats.test.ts")); err != nil {
 		return err
 	}
+	if err := run(jsRuntimeExecutable("node"), "--disable-warning=ExperimentalWarning", "--test",
+		filepath.Join("tools", "bench", "opencode-plugin", "test", "server.test.ts")); err != nil {
+		return err
+	}
 	return runIn(opencodePackageDir, jsRuntimeExecutable("bun"), "test", "--conditions=browser",
 		filepath.Join("test", "mouse-interaction.test.ts"), filepath.Join("test", "sidebar-render.test.tsx"),
 		filepath.Join("test", "plugin-compat.test.tsx"), filepath.Join("test", "built-tui.test.mjs"))

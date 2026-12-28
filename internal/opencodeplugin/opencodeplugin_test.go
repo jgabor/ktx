@@ -40,7 +40,7 @@ func TestGeneratedPluginMarkers(t *testing.T) {
 		path string
 		want bool
 	}{
-		"the package server target":  {filepath.Join("..", "..", "plugins", "opencode", "server.ts"), true},
+		"the OpenCode 1 plugin":      {filepath.Join("..", "..", "tools", "bench", "opencode-plugin", "server.ts"), true},
 		"the first generated plugin": {filepath.Join(dir, "first.ts"), true},
 		"someone else's ktx.ts":      {filepath.Join(dir, "user.ts"), false},
 		"absent":                     {filepath.Join(dir, "absent.ts"), false},
@@ -77,32 +77,32 @@ func TestRemoveArrayElementKeepsOtherBytes(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			array, err := opencodeplugin.FindPluginArray([]byte(c.in))
+			config, err := opencodeplugin.ParseConfig([]byte(c.in))
 			if err != nil {
 				t.Fatal(err)
 			}
-			got := string(opencodeplugin.RemoveArrayElement([]byte(c.in), *array, c.index))
+			got := string(opencodeplugin.RemoveArrayElement([]byte(c.in), *config.Plugin, c.index))
 			if got != c.want {
 				t.Fatalf("got %q, want %q", got, c.want)
 			}
-			if _, err := opencodeplugin.FindPluginArray([]byte(got)); err != nil {
+			if _, err := opencodeplugin.ParseConfig([]byte(got)); err != nil {
 				t.Fatalf("result does not parse: %v", err)
 			}
 		})
 	}
-	array, err := opencodeplugin.FindPluginArray([]byte(jsonc))
+	config, err := opencodeplugin.ParseConfig([]byte(jsonc))
 	if err != nil {
 		t.Fatal(err)
 	}
-	var specs []string
-	for _, element := range array.Elements {
-		specs = append(specs, element.Spec)
+	if want := []string{"a", "t", "k"}; !reflect.DeepEqual(config.Specs(), want) {
+		t.Fatalf("specs = %q, want %q", config.Specs(), want)
 	}
-	if want := []string{"a", "t", "k"}; !reflect.DeepEqual(specs, want) {
-		t.Fatalf("specs = %q, want %q", specs, want)
+	both := `{"plugins": ["new", {"options": {"package": "no"}, /* c */ "package": "obj"}, {"a": 1}], "plugin": ["old"]}`
+	if config, err = opencodeplugin.ParseConfig([]byte(both)); err != nil || !reflect.DeepEqual(config.Specs(), []string{"old", "new", "obj", ""}) {
+		t.Fatalf("specs = %q, %v", config.Specs(), err)
 	}
-	for _, bad := range []string{`{"plugin": "k"}`, `{"plugin": ["k"`, `{"plugin": [] /* open`, `["k"]`, `{"plugin": [x]}`, `{"plugin": []} extra`} {
-		if _, err := opencodeplugin.FindPluginArray([]byte(bad)); err == nil {
+	for _, bad := range []string{`{"plugin": "k"}`, `{"plugins": {}}`, `{"plugin": ["k"`, `{"plugin": [] /* open`, `["k"]`, `{"plugin": [x]}`, `{"plugin": []} extra`} {
+		if _, err := opencodeplugin.ParseConfig([]byte(bad)); err == nil {
 			t.Errorf("%q parsed", bad)
 		}
 	}
@@ -167,11 +167,11 @@ func TestCurrent(t *testing.T) {
 		want   string
 		wantOK bool
 	}{
-		{"one pin in both", opencodeplugin.State{Server: []opencodeplugin.Entry{{server, "@jgabor/ktx@0.1.0"}}, TUI: []opencodeplugin.Entry{{tui, "@jgabor/ktx@0.1.0"}}}, "@jgabor/ktx@0.1.0", true},
-		{"one folder, two spellings", opencodeplugin.State{Server: []opencodeplugin.Entry{{server, "./pkg"}}, TUI: []opencodeplugin.Entry{{tui, "file://" + folder}}}, folder, true},
-		{"pins disagree", opencodeplugin.State{Server: []opencodeplugin.Entry{{server, "@jgabor/ktx@0.1.0"}}, TUI: []opencodeplugin.Entry{{tui, "@jgabor/ktx@0.2.0"}}}, "", false},
-		{"no TUI entry", opencodeplugin.State{Server: []opencodeplugin.Entry{{server, "@jgabor/ktx"}}}, "", false},
-		{"two server entries", opencodeplugin.State{Server: []opencodeplugin.Entry{{server, "@jgabor/ktx"}, {server, "@jgabor/ktx"}}, TUI: []opencodeplugin.Entry{{tui, "@jgabor/ktx"}}}, "", false},
+		{"one pin", opencodeplugin.State{Server: []opencodeplugin.Entry{{server, "@jgabor/ktx@0.1.0"}}}, "@jgabor/ktx@0.1.0", true},
+		{"one folder", opencodeplugin.State{Server: []opencodeplugin.Entry{{server, "./pkg"}}}, folder, true},
+		{"a leftover entry", opencodeplugin.State{Server: []opencodeplugin.Entry{{server, "@jgabor/ktx"}}, Leftover: []opencodeplugin.Entry{{tui, "@jgabor/ktx"}}}, "", false},
+		{"no server entry", opencodeplugin.State{Leftover: []opencodeplugin.Entry{{tui, "@jgabor/ktx"}}}, "", false},
+		{"two server entries", opencodeplugin.State{Server: []opencodeplugin.Entry{{server, "@jgabor/ktx"}, {server, "@jgabor/ktx"}}}, "", false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			got, ok := c.state.Current()
@@ -184,7 +184,7 @@ func TestCurrent(t *testing.T) {
 
 // pointFixture is a global config folder whose server config holds an older
 // pin beside another plugin.
-func pointFixture(t *testing.T) (opencodeplugin.State, fakeopencode.Plugin) {
+func pointFixture(t *testing.T) (opencodeplugin.State, fakeopencode.CLI) {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "opencode")
 	writeFile(t, filepath.Join(dir, "opencode.jsonc"), "{\n  // mine\n  \"plugin\": [\n    \"other-plugin\",\n    \"@jgabor/ktx@0.1.0\",\n  ],\n}\n")
@@ -193,7 +193,7 @@ func pointFixture(t *testing.T) (opencodeplugin.State, fakeopencode.Plugin) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return state, fakeopencode.Plugin{Global: dir}
+	return state, fakeopencode.CLI{Global: dir}
 }
 
 func TestPointReplacesTheKtxEntryOnly(t *testing.T) {
@@ -201,19 +201,20 @@ func TestPointReplacesTheKtxEntryOnly(t *testing.T) {
 	var calls []string
 	run := func(name string, args ...string) (string, string, error) {
 		calls = append(calls, name+" "+strings.Join(args, " "))
-		return "", "", fake.Run(args)
+		out, err := fake.Run(args)
+		return out, "", err
 	}
 	changed, err := opencodeplugin.Point(state, "opencode", "@jgabor/ktx@0.2.0", "", run)
 	if err != nil || !changed {
 		t.Fatalf("Point = %t, %v", changed, err)
 	}
-	if want := []string{"opencode plugin -g @jgabor/ktx@0.2.0"}; !reflect.DeepEqual(calls, want) {
+	if want := []string{"opencode plugin add @jgabor/ktx@0.2.0"}; !reflect.DeepEqual(calls, want) {
 		t.Fatalf("calls = %q, want %q", calls, want)
 	}
-	if got, want := readFile(t, filepath.Join(fake.Global, "opencode.jsonc")), "{\n  // mine\n  \"plugin\": [\n    \"other-plugin\", \"@jgabor/ktx@0.2.0\",\n  ],\n}\n"; got != want {
+	if got, want := readFile(t, filepath.Join(fake.Global, "opencode.jsonc")), "{\n  // mine\n  \"plugin\": [\n    \"other-plugin\",\n  ],\n  \"plugins\": [\"@jgabor/ktx@0.2.0\"],\n}\n"; got != want {
 		t.Fatalf("server config = %q, want %q", got, want)
 	}
-	if got, want := readFile(t, filepath.Join(fake.Global, "tui.json")), `{"plugin": ["other-tui", "@jgabor/ktx@0.2.0"]}`; got != want {
+	if got, want := readFile(t, filepath.Join(fake.Global, "tui.json")), `{"plugin": ["other-tui"]}`; got != want {
 		t.Fatalf("TUI config = %q, want %q", got, want)
 	}
 
@@ -254,7 +255,7 @@ func TestPointFailsWhenOpencodeFailsOrDuplicates(t *testing.T) {
 			return "", "network unreachable\n", errors.New("exit status 1")
 		}
 		_, err := opencodeplugin.Point(state, "opencode", "@jgabor/ktx@0.2.0", "", run)
-		if err == nil || !errors.Is(err, opencodeplugin.ErrRestored) || err.Error() != "opencode plugin -g @jgabor/ktx@0.2.0: exit status 1: network unreachable; every OpenCode config file is back as it was" {
+		if err == nil || !errors.Is(err, opencodeplugin.ErrRestored) || err.Error() != "opencode plugin add @jgabor/ktx@0.2.0: exit status 1: network unreachable; every OpenCode config file is back as it was" {
 			t.Fatalf("Point = %v", err)
 		}
 		if after := configContents(t, state.Scope); !reflect.DeepEqual(after, before) {
@@ -265,9 +266,12 @@ func TestPointFailsWhenOpencodeFailsOrDuplicates(t *testing.T) {
 		state, fake := pointFixture(t)
 		before := configContents(t, state.Scope)
 		fake.Duplicate = true
-		run := func(_ string, args ...string) (string, string, error) { return "", "", fake.Run(args) }
+		run := func(_ string, args ...string) (string, string, error) {
+			out, err := fake.Run(args)
+			return out, "", err
+		}
 		_, err := opencodeplugin.Point(state, "opencode", "@jgabor/ktx@0.2.0", "", run)
-		if err == nil || !errors.Is(err, opencodeplugin.ErrRestored) || !strings.Contains(err.Error(), "2 ktx server entries and 2 ktx TUI entries") {
+		if err == nil || !errors.Is(err, opencodeplugin.ErrRestored) || !strings.Contains(err.Error(), "holds 2 ktx entries, want exactly one") {
 			t.Fatalf("Point = %v", err)
 		}
 		if after := configContents(t, state.Scope); !reflect.DeepEqual(after, before) {
@@ -282,7 +286,7 @@ func TestPointFailsWhenOpencodeFailsOrDuplicates(t *testing.T) {
 			return stdout, "\x1b[0m\n", errors.New("exit status 1")
 		}
 		_, err := opencodeplugin.Point(state, "opencode", "@jgabor/ktx@0.2.0", "", run)
-		want := `opencode plugin -g @jgabor/ktx@0.2.0: exit status 1: Install plugin @jgabor/ktx; Install failed; Could not install "@jgabor/ktx"; 404 Not Found - GET https://registry.npmjs.org/@jgabor%2fktx - Not found; Done; every OpenCode config file is back as it was`
+		want := `opencode plugin add @jgabor/ktx@0.2.0: exit status 1: Install plugin @jgabor/ktx; Install failed; Could not install "@jgabor/ktx"; 404 Not Found - GET https://registry.npmjs.org/@jgabor%2fktx - Not found; Done; every OpenCode config file is back as it was`
 		if err == nil || err.Error() != want {
 			t.Fatalf("Point = %v, want %s", err, want)
 		}
@@ -361,5 +365,104 @@ func TestRemoveKtxEntriesReportsWhatItRemoved(t *testing.T) {
 	}
 	if removed, err := opencodeplugin.RemoveKtxEntries(filepath.Join(t.TempDir(), "absent.json"), ""); err != nil || removed != nil {
 		t.Fatalf("absent file = %q, %v", removed, err)
+	}
+}
+
+func TestAddEntryKeepsOtherBytes(t *testing.T) {
+	for _, c := range []struct{ name, in, want string }{
+		{"inline", `{"plugins": ["a"]}`, `{"plugins": ["a", "n"]}`},
+		{"inline, trailing comma", `{"plugins": ["a",]}`, `{"plugins": ["a", "n"]}`},
+		{"empty", `{"plugins": []}`, `{"plugins": ["n"]}`},
+		{"own lines", "{\n  \"plugins\": [\n    \"a\", // about a\n    \"b\" // about b\n  ],\n}\n", "{\n  \"plugins\": [\n    \"a\", // about a\n    \"b\", // about b\n    \"n\"\n  ],\n}\n"},
+		{"own lines, trailing comma", "{\n\t\"plugins\": [\n\t\t\"a\",\n\t],\n}\n", "{\n\t\"plugins\": [\n\t\t\"a\",\n\t\t\"n\",\n\t],\n}\n"},
+		{"only a comment", "{\"plugins\": [\n  // none yet\n]}", "{\"plugins\": [\n  // none yet\n  \"n\"\n]}"},
+		{"no list", "{\n  // mine\n  \"model\": \"m\" // m\n}\n", "{\n  // mine\n  \"model\": \"m\", // m\n  \"plugins\": [\"n\"]\n}\n"},
+		{"no list, one line", `{"model": "m"}`, `{"model": "m", "plugins": ["n"]}`},
+		{"empty object", `{}`, `{"plugins": ["n"]}`},
+		{"the OpenCode 1 key stays", `{"plugin": ["a"]}`, `{"plugin": ["a"], "plugins": ["n"]}`},
+		{"objects", `{"plugins": [{"package": "a", "options": {"x": [1]}}], "z": 1}`, `{"plugins": [{"package": "a", "options": {"x": [1]}}, "n"], "z": 1}`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			file := filepath.Join(t.TempDir(), "opencode.jsonc")
+			writeFile(t, file, c.in)
+			if err := opencodeplugin.AddEntry(file, "n"); err != nil {
+				t.Fatal(err)
+			}
+			if got := readFile(t, file); got != c.want {
+				t.Fatalf("got %q, want %q", got, c.want)
+			}
+			config, err := opencodeplugin.ReadConfig(file)
+			if err != nil || config.Specs()[len(config.Specs())-1] != "n" {
+				t.Fatalf("specs = %q, %v", config.Specs(), err)
+			}
+		})
+	}
+	absent := filepath.Join(t.TempDir(), "new", "opencode.json")
+	if err := opencodeplugin.AddEntry(absent, `/a "b"`); err != nil {
+		t.Fatal(err)
+	}
+	if config, err := opencodeplugin.ReadConfig(absent); err != nil || !reflect.DeepEqual(config.Specs(), []string{`/a "b"`}) {
+		t.Fatalf("specs = %q, %v", config.Specs(), err)
+	}
+}
+
+func TestPointEditsTheConfigWhereOpenCodeHasNoCommand(t *testing.T) {
+	project := t.TempDir()
+	config := filepath.Join(project, ".opencode", "opencode.jsonc")
+	writeFile(t, config, `{"plugin": ["@jgabor/ktx@0.2.0", "other"]}`)
+	leftover := filepath.Join(project, ".opencode", "tui.json")
+	writeFile(t, leftover, `{"plugin": ["@jgabor/ktx@0.2.0"]}`)
+	run := func(string, ...string) (string, string, error) {
+		t.Error("ran opencode")
+		return "", "", nil
+	}
+	state, err := opencodeplugin.Inspect(opencodeplugin.ProjectScope(project), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changed, err := opencodeplugin.Point(state, "opencode", "@jgabor/ktx@0.3.0", "", run); err != nil || !changed {
+		t.Fatalf("Point = %t, %v", changed, err)
+	}
+	if got := readFile(t, config); got != `{"plugin": ["other"], "plugins": ["@jgabor/ktx@0.3.0"]}` {
+		t.Fatalf("config = %s", got)
+	}
+	if got := readFile(t, leftover); got != `{"plugin": []}` {
+		t.Fatalf("leftover = %s", got)
+	}
+
+	// A folder goes into the global config the same way, and OpenCode's copy of
+	// the old sidebar entry goes.
+	global := filepath.Join(t.TempDir(), "opencode")
+	writeFile(t, filepath.Join(global, "cli.json"), `{"plugins": ["@jgabor/ktx@0.2.0", "sidebar"]}`)
+	folder := filepath.Join(t.TempDir(), "plugins", "opencode")
+	if state, err = opencodeplugin.Inspect(opencodeplugin.GlobalScope(global), folder); err != nil || state.HasEntries() != true {
+		t.Fatalf("state = %+v, %v", state, err)
+	}
+	if changed, err := opencodeplugin.Point(state, "opencode", folder, folder, run); err != nil || !changed {
+		t.Fatalf("Point = %t, %v", changed, err)
+	}
+	if state, err = opencodeplugin.Inspect(opencodeplugin.GlobalScope(global), folder); err != nil || !state.PointsAt(folder) {
+		t.Fatalf("state = %+v, %v", state, err)
+	}
+	if got := readFile(t, filepath.Join(global, "cli.json")); got != `{"plugins": ["sidebar"]}` {
+		t.Fatalf("cli.json = %s", got)
+	}
+}
+
+func TestCheckVersion(t *testing.T) {
+	for output, want := range map[string]string{
+		"opencode v2.6.7\n": "", "opencode v2.5.1": "", "opencode v3.0.0": "", "opencode v0.0.0-dev-1": "", "opencode v2.5.0-beta.1": "", "": "",
+		"1.18.5\n":          "opencode plugin -g -f @jgabor/ktx@0.2.0",
+		"opencode v2.4.0\n": "opencode upgrade",
+	} {
+		err := opencodeplugin.CheckVersion("opencode", func(_ string, args ...string) (string, string, error) {
+			if !reflect.DeepEqual(args, []string{"--version"}) {
+				t.Errorf("args = %q", args)
+			}
+			return output, "", nil
+		})
+		if (err == nil) != (want == "") || (err != nil && !strings.Contains(err.Error(), want)) {
+			t.Errorf("CheckVersion for %q = %v, want %q", output, err, want)
+		}
 	}
 }

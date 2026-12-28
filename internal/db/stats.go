@@ -128,20 +128,20 @@ func (d *DB) StatsSummaryRows(from, to time.Time) ([]StatsSummaryRow, error) {
 
 // StatsSummaryCacheRows returns accepted runtime model-step observations from
 // current trusted collection sources whose capture timestamp is in the inclusive
-// [from, to] interval and whose runtime identity matches the requested accounting
-// contract.
-func (d *DB) StatsSummaryCacheRows(from, to time.Time, runtime, runtimeVersion string) ([]StatsSummaryCacheRow, error) {
+// [from, to] interval, whose runtime matches, and whose runtime version
+// supported accepts as following the requested accounting contract.
+func (d *DB) StatsSummaryCacheRows(from, to time.Time, runtime string, supported func(version string) bool) ([]StatsSummaryCacheRow, error) {
 	if d == nil || d.db == nil {
 		return nil, fmt.Errorf("db: stats summary cache: database is nil")
 	}
 	from = from.UTC()
 	to = to.UTC()
-	rows, err := d.db.Query(`SELECT tokens_input, cache_read, cache_write,
+	rows, err := d.db.Query(`SELECT runtime_version, tokens_input, cache_read, cache_write,
 			tokens_input_state, cache_read_state, cache_write_state
 		FROM session_telemetry
 		WHERE captured_at_unix_nano BETWEEN ? AND ?
-			AND runtime = ? AND runtime_version = ?
-			AND source IN (?, ?)`, from.UnixNano(), to.UnixNano(), runtime, runtimeVersion, telemetry.SourceEventHook, telemetry.SourceWrapperStream)
+			AND runtime = ?
+			AND source IN (?, ?)`, from.UnixNano(), to.UnixNano(), runtime, telemetry.SourceEventHook, telemetry.SourceWrapperStream)
 	if err != nil {
 		return nil, fmt.Errorf("db: stats summary cache query: %w", err)
 	}
@@ -149,13 +149,17 @@ func (d *DB) StatsSummaryCacheRows(from, to time.Time, runtime, runtimeVersion s
 
 	result := make([]StatsSummaryCacheRow, 0)
 	for rows.Next() {
-		var inputState, cacheReadState, cacheWriteState string
+		var version, inputState, cacheReadState, cacheWriteState string
 		var input, cacheRead, cacheWrite sql.NullInt64
 		if err := rows.Scan(
+			&version,
 			&input, &cacheRead, &cacheWrite,
 			&inputState, &cacheReadState, &cacheWriteState,
 		); err != nil {
 			return nil, fmt.Errorf("db: stats summary cache scan: %w", err)
+		}
+		if !supported(version) {
+			continue
 		}
 		row := StatsSummaryCacheRow{
 			UncachedInput: databaseIntegerMeasurement(inputState, input),

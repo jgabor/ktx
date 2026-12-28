@@ -15,18 +15,22 @@ ktx init opencode            # globally
 ktx init opencode --project  # or only in the current project
 ```
 
-`ktx init opencode` runs `opencode plugin` with this package pinned to your
-ktx release, so ktx v0.2.0 loads `@jgabor/ktx@0.2.0`. After you upgrade ktx,
+`ktx init opencode` runs `opencode plugin add` with this package pinned to your
+ktx release, so ktx v0.3.0 loads `@jgabor/ktx@0.3.0`. With `--project`, it adds
+the package to the project's `opencode.json`. After you upgrade ktx,
 run `ktx init opencode` again to move the pin. `ktx init opencode --show`
 reports the entry and whether it matches the ktx on `PATH`;
 `ktx init opencode --uninstall` removes it.
 
 ## Targets
 
-- `./server` (`server.ts`): compression and telemetry hooks.
+One config entry loads both.
+
+- `./server` (`server.ts`): compression and telemetry.
 - `./tui` (`tui.js`): the statistics sidebar.
 
-The package supports OpenCode `>=1.18.5 <2`. Each release of this package is
+The package supports OpenCode `>=2.5.1 <3`. On OpenCode 1, use
+`@jgabor/ktx@0.2.0`, the last version it loads. Each release of this package is
 published from the same commit as the ktx release with the same version.
 
 ## License

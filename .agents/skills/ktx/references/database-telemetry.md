@@ -112,7 +112,7 @@ delivered estimated tokens are excluded.
   when `measured`; measured zero remains `0`.
 - Unavailable states retain the state and use `null` for the value.
 - `contributing_model_steps` is a count.
-- The percentage pools all accepted providers and models under OpenCode 1.18.5,
+- The percentage pools all accepted providers and models under OpenCode 1.18.5 and 2.x,
   including missing provider/model identities, by summing token buckets. It does
   not average per-identity percentages.
 - The percentage is token-weighted runtime reporting, not a provider request
@@ -198,20 +198,20 @@ fields.
 
 ## OpenCode Contract
 
-The OpenCode plugin (`@jgabor/ktx`) currently supports the reviewed OpenCode 1.18.5
-event contract. It accepts identifiable `message.part.updated` events whose part
-type is `step-finish` and retains:
+The OpenCode plugin (`@jgabor/ktx`) supports OpenCode 2.5.1 and later stable
+2.x. It accepts identifiable `session.step.ended` events and retains:
 
 - Runtime session, message, and part identity.
 - Local accepted-event ordinal.
 - Reason and capture provenance.
 - Uncached input, output, reasoning, cache read, cache write, and cost states.
+- The OpenCode version that produced the step.
 - Optional correlated provider and model identity.
 
-The plugin has no runtime event timestamp for these events; `captured_at` is ktx
+`captured_at` is ktx
 collection time. Ordinal is local capture order, not provider request order.
 
-When wrapper collection is active, generated hooks no-op and the wrapper records
+When wrapper collection is active, the plugin does nothing and the wrapper records
 the same normalized model-step contract to avoid duplicates.
 
 ## Claim Boundaries

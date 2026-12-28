@@ -1,6 +1,7 @@
 package opencodeplugin
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,41 +12,72 @@ import (
 // Span is a byte range [Start, End) of a JSONC document.
 type Span struct{ Start, End int }
 
-// Element is one element of a plugin array: its bytes and its plugin spec,
-// the string itself or the first string of a [spec, options] tuple.
+// Element is one element of a plugin list: its bytes and its plugin spec, the
+// string itself, the package of a {package, options} object, or the first
+// string of the [spec, options] tuple OpenCode 1 used.
 type Element struct {
 	Span
 	Spec string
 }
 
-// Array is the top-level plugin array of a config file: the offsets of its
-// brackets and its elements.
-type Array struct {
+// List is a bracketed list of a config file: the offsets of its brackets and
+// its elements. For the top-level object, the elements are its properties.
+type List struct {
 	Open, Close int
 	Elements    []Element
 }
 
-// ReadPluginArray reads a JSONC config file and finds the plugin array of its
-// top-level object. It returns a nil array when the file is absent or has no
-// plugin key.
-func ReadPluginArray(path string) ([]byte, *Array, error) {
-	data, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil, nil
-	}
-	if err != nil {
-		return nil, nil, fmt.Errorf("read OpenCode config %s: %w", path, err)
-	}
-	array, err := FindPluginArray(data)
-	if err != nil {
-		return nil, nil, fmt.Errorf("read OpenCode config %s: %w", path, err)
-	}
-	return data, array, nil
+// Config is a parsed config file: its top-level object and its plugin lists.
+// OpenCode 2 reads the "plugins" key, and the "plugin" key of OpenCode 1 too.
+type Config struct {
+	Data    []byte
+	Object  List
+	Plugins *List
+	Plugin  *List
 }
 
-// FindPluginArray finds the plugin array of a JSONC document's top-level
-// object, or nil when it has no plugin key.
-func FindPluginArray(data []byte) (*Array, error) {
+// Lists returns the plugin lists the config has, in the order OpenCode loads
+// them.
+func (c *Config) Lists() []*List {
+	var lists []*List
+	for _, list := range []*List{c.Plugin, c.Plugins} {
+		if list != nil {
+			lists = append(lists, list)
+		}
+	}
+	return lists
+}
+
+// Specs returns the spec of every plugin entry.
+func (c *Config) Specs() []string {
+	var specs []string
+	for _, list := range c.Lists() {
+		for _, element := range list.Elements {
+			specs = append(specs, element.Spec)
+		}
+	}
+	return specs
+}
+
+// ReadConfig reads a JSONC config file. An absent file is an empty Config.
+func ReadConfig(path string) (*Config, error) {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return &Config{}, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read OpenCode config %s: %w", path, err)
+	}
+	config, err := ParseConfig(data)
+	if err != nil {
+		return nil, fmt.Errorf("read OpenCode config %s: %w", path, err)
+	}
+	return config, nil
+}
+
+// ParseConfig finds the plugin lists of a JSONC document's top-level object.
+func ParseConfig(data []byte) (*Config, error) {
+	config := &Config{Data: data}
 	s := &scanner{data: data}
 	if err := s.skip(); err != nil {
 		return nil, err
@@ -53,16 +85,18 @@ func FindPluginArray(data []byte) (*Array, error) {
 	if !s.at('{') {
 		return nil, s.fail("expected an object")
 	}
+	config.Object.Open = s.pos
 	s.pos++
-	var plugin *Array
 	for {
 		if err := s.skip(); err != nil {
 			return nil, err
 		}
 		if s.at('}') {
+			config.Object.Close = s.pos
 			s.pos++
 			break
 		}
+		start := s.pos
 		key, _, err := s.str()
 		if err != nil {
 			return nil, err
@@ -77,16 +111,23 @@ func FindPluginArray(data []byte) (*Array, error) {
 		if err := s.skip(); err != nil {
 			return nil, err
 		}
-		if key == "plugin" {
+		if key == "plugin" || key == "plugins" {
 			if !s.at('[') {
-				return nil, s.fail("plugin is not an array")
+				return nil, s.fail(key + " is not an array")
 			}
-			if plugin, err = s.pluginArray(); err != nil {
+			list, err := s.pluginList()
+			if err != nil {
 				return nil, err
+			}
+			if key == "plugin" {
+				config.Plugin = list
+			} else {
+				config.Plugins = list
 			}
 		} else if _, err := s.value(); err != nil {
 			return nil, err
 		}
+		config.Object.Elements = append(config.Object.Elements, Element{Span: Span{start, s.pos}})
 		if err := s.skip(); err != nil {
 			return nil, err
 		}
@@ -104,14 +145,80 @@ func FindPluginArray(data []byte) (*Array, error) {
 	if s.pos != len(data) {
 		return nil, s.fail("unexpected content after the object")
 	}
-	return plugin, nil
+	return config, nil
+}
+
+// WithPlugin returns the config's content with spec added at the end of its
+// "plugins" list, which it adds when absent. Every other byte stays.
+func (c *Config) WithPlugin(spec string) ([]byte, error) {
+	var quoted bytes.Buffer
+	encoder := json.NewEncoder(&quoted)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(spec); err != nil {
+		return nil, err
+	}
+	element := strings.TrimSpace(quoted.String())
+	switch {
+	case c.Data == nil:
+		return []byte("{\n  \"$schema\": \"https://opencode.ai/config.json\",\n  \"plugins\": [" + element + "]\n}\n"), nil
+	case c.Plugins != nil:
+		return appendElement(c.Data, *c.Plugins, element), nil
+	default:
+		return appendElement(c.Data, c.Object, `"plugins": [`+element+`]`), nil
+	}
+}
+
+// appendElement returns data with text as the last element of list, on a line
+// of its own when the list's closing bracket has one. Comments stay with the
+// elements they follow.
+func appendElement(data []byte, list List, text string) []byte {
+	comma := list.Close
+	needsComma, trailingComma := false, false
+	if count := len(list.Elements); count > 0 {
+		comma = list.Elements[count-1].End
+		s := &scanner{data: data, pos: comma}
+		trailingComma = s.skip() == nil && s.at(',')
+		needsComma = !trailingComma
+	}
+	line := lineStart(data, list.Close)
+	at, addition := list.Close, text
+	if line > list.Open && strings.TrimSpace(string(data[line:list.Close])) == "" {
+		indent := string(data[line:list.Close]) + "  "
+		if count := len(list.Elements); count > 0 {
+			first := list.Elements[count-1].Start
+			if start := lineStart(data, first); strings.TrimSpace(string(data[start:first])) == "" {
+				indent = string(data[start:first])
+			}
+		}
+		at, addition = line, indent+text
+		if trailingComma {
+			addition += ","
+		}
+		addition += "\n"
+	} else if len(list.Elements) > 0 && !strings.ContainsRune(" \t", rune(data[list.Close-1])) {
+		addition = " " + text
+	}
+	out := append([]byte{}, data[:comma]...)
+	if needsComma {
+		out = append(out, ',')
+	}
+	out = append(out, data[comma:at]...)
+	out = append(out, addition...)
+	return append(out, data[at:]...)
+}
+
+func lineStart(data []byte, pos int) int {
+	for pos > 0 && data[pos-1] != '\n' {
+		pos--
+	}
+	return pos
 }
 
 // RemoveArrayElement returns data without element index of array, its
 // separating comma and the comments on its own lines. Comments that belong to
 // other entries, trailing the previous entry's line or on lines above the next
 // entry, stay byte for byte.
-func RemoveArrayElement(data []byte, array Array, index int) []byte {
+func RemoveArrayElement(data []byte, array List, index int) []byte {
 	elements := array.Elements
 	element := elements[index]
 	comma := -1
@@ -324,10 +431,10 @@ func (s *scanner) value() (Span, error) {
 	return Span{start, s.pos}, nil
 }
 
-// pluginArray reads the plugin array and records each element's span and
+// pluginList reads a plugin list and records each element's span and
 // spec.
-func (s *scanner) pluginArray() (*Array, error) {
-	array := &Array{Open: s.pos}
+func (s *scanner) pluginList() (*List, error) {
+	array := &List{Open: s.pos}
 	s.pos++
 	for {
 		if err := s.skip(); err != nil {
@@ -350,8 +457,13 @@ func (s *scanner) pluginArray() (*Array, error) {
 				return nil, err
 			}
 		}
-		if inner.at('"') {
+		switch {
+		case inner.at('"'):
 			if element.Spec, _, err = inner.str(); err != nil {
+				return nil, err
+			}
+		case inner.at('{'):
+			if element.Spec, err = inner.packageProperty(); err != nil {
 				return nil, err
 			}
 		}
@@ -363,6 +475,44 @@ func (s *scanner) pluginArray() (*Array, error) {
 			s.pos++
 		} else if !s.at(']') {
 			return nil, s.fail("expected ',' or ']'")
+		}
+	}
+}
+
+// packageProperty returns the string value of an object's package key, or ""
+// when it has none. The object has already been read as a valid value.
+func (s *scanner) packageProperty() (string, error) {
+	s.pos++
+	spec := ""
+	for {
+		if err := s.skip(); err != nil {
+			return "", err
+		}
+		if s.at('}') {
+			return spec, nil
+		}
+		if s.at(',') {
+			s.pos++
+			continue
+		}
+		key, _, err := s.str()
+		if err != nil {
+			return "", err
+		}
+		if err := s.skip(); err != nil {
+			return "", err
+		}
+		s.pos++ // the colon
+		if err := s.skip(); err != nil {
+			return "", err
+		}
+		if key == "package" && s.at('"') {
+			spec, _, err = s.str()
+		} else {
+			_, err = s.value()
+		}
+		if err != nil {
+			return "", err
 		}
 	}
 }

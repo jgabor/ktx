@@ -1,11 +1,13 @@
 // Package opencodeplugin reads and edits the ktx entries in OpenCode's plugin
 // config, for `ktx init opencode` and the mage install targets.
 //
-// OpenCode lists plugins in the plugin array of its server config
-// (opencode.json or opencode.jsonc) and its TUI config (tui.json or
-// tui.jsonc), globally and per project. `opencode plugin` adds entries but
-// cannot remove them, so this package removes ktx's own entries, and only
-// those, keeping every other entry and every other byte of each file. It also
+// OpenCode 2 lists plugins in the plugins list of opencode.json or
+// opencode.jsonc, globally and per project, and one entry loads both the
+// server plugin and the sidebar. `opencode plugin add` installs npm packages
+// globally; OpenCode's documentation has users add project plugins and local
+// folders to the list themselves, so this package adds those. It removes only
+// ktx's own entries, including those an OpenCode 1 setup left behind, and
+// keeps every other entry and every other byte of each file. It also
 // recognizes the plugin file that earlier ktx versions generated.
 package opencodeplugin
 
@@ -20,6 +22,8 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
+
+	telemetryopencode "github.com/jgabor/ktx/internal/telemetry/opencode"
 )
 
 // PackageName is the npm name of the ktx OpenCode package.
@@ -35,28 +39,51 @@ var GeneratedMarkers = []string{"KTX_SESSION_ID", "tool.execute.after"}
 type Scope struct {
 	Name   string
 	Global bool
-	// Dir is the folder `opencode plugin` writes this scope's config to.
+	// Dir is the global config folder, or the project folder.
 	Dir string
-	// Server and TUI are the config files whose plugin arrays OpenCode loads
-	// server and TUI plugins from. `opencode plugin` writes to whichever
-	// exists, or creates one.
-	Server, TUI []string
+	// Server lists the config files OpenCode 2 loads plugins from, in the
+	// order it picks one to write to.
+	Server []string
+	// Leftover lists config files where a ktx entry can only come from an
+	// OpenCode 1 setup. OpenCode 2 copies the plugins of tui.json into
+	// cli.json, and would load an old sidebar from there.
+	Leftover []string
 	// Legacy is where earlier ktx versions wrote a generated plugin file.
 	Legacy string
 }
 
-// ConfigFiles returns the server and then the TUI config files.
+// ConfigFiles returns the server and then the leftover config files.
 func (s Scope) ConfigFiles() []string {
-	return append(append([]string{}, s.Server...), s.TUI...)
+	return append(append([]string{}, s.Server...), s.Leftover...)
 }
 
-// InstallArgs returns the `opencode` arguments that add spec to this scope.
-// A project scope's command runs in the project folder.
+// InstallArgs returns the `opencode` arguments that add spec to this scope, or
+// nil when OpenCode has no command for it and ktx edits the config.
 func (s Scope) InstallArgs(spec string) []string {
-	if s.Global {
-		return []string{"plugin", "-g", spec}
+	if !s.Global || specPath(spec, "") != "" {
+		return nil
 	}
-	return []string{"plugin", spec}
+	return []string{"plugin", "add", spec}
+}
+
+// InstallStep is the step that adds spec to this scope by hand: a command, or
+// the edit OpenCode has no command for.
+func (s Scope) InstallStep(spec string) string {
+	if args := s.InstallArgs(spec); args != nil {
+		return "opencode " + strings.Join(args, " ")
+	}
+	return fmt.Sprintf("add %q to the \"plugins\" list in %s", spec, s.target())
+}
+
+// target is the config file OpenCode would write a new entry to: the first
+// that exists, or else the first.
+func (s Scope) target() string {
+	for _, file := range s.Server {
+		if info, err := os.Stat(file); err == nil && info.Mode().IsRegular() {
+			return file
+		}
+	}
+	return s.Server[0]
 }
 
 // GlobalDir returns OpenCode's global config folder: $XDG_CONFIG_HOME/opencode,
@@ -73,8 +100,7 @@ func GlobalDir() (string, error) {
 	return filepath.Join(configHome, "opencode"), nil
 }
 
-// Scopes returns the global scope and the project scope of the current
-// folder, the two places `opencode plugin` writes to.
+// Scopes returns the global scope and the project scope of the current folder.
 func Scopes() ([]Scope, error) {
 	dir, err := GlobalDir()
 	if err != nil {
@@ -91,26 +117,28 @@ func Scopes() ([]Scope, error) {
 func GlobalScope(dir string) Scope {
 	return Scope{
 		Name: "global", Global: true, Dir: dir,
-		Server: []string{filepath.Join(dir, "config.json"), filepath.Join(dir, "opencode.json"), filepath.Join(dir, "opencode.jsonc")},
-		TUI:    []string{filepath.Join(dir, "tui.json"), filepath.Join(dir, "tui.jsonc")},
+		Server: []string{filepath.Join(dir, "opencode.json"), filepath.Join(dir, "opencode.jsonc")},
+		Leftover: []string{
+			filepath.Join(dir, "config.json"), filepath.Join(dir, "tui.json"), filepath.Join(dir, "tui.jsonc"),
+			filepath.Join(dir, "cli.json"),
+		},
 		Legacy: filepath.Join(dir, "plugins", "ktx.ts"),
 	}
 }
 
-// ProjectScope covers the project's .opencode folder, where `opencode plugin`
-// writes, and the config files at the project root, so a ktx entry there is
-// not left loading beside the new one.
+// ProjectScope covers the config files at the project root and in its
+// .opencode folder.
 func ProjectScope(project string) Scope {
-	dir := filepath.Join(project, ".opencode")
-	scope := Scope{Name: "project", Dir: dir, Legacy: filepath.Join(dir, "plugins", "ktx.ts")}
-	for _, folder := range []string{dir, project} {
+	hidden := filepath.Join(project, ".opencode")
+	scope := Scope{Name: "project", Dir: project, Legacy: filepath.Join(hidden, "plugins", "ktx.ts")}
+	for _, folder := range []string{project, hidden} {
 		scope.Server = append(scope.Server, filepath.Join(folder, "opencode.json"), filepath.Join(folder, "opencode.jsonc"))
-		scope.TUI = append(scope.TUI, filepath.Join(folder, "tui.json"), filepath.Join(folder, "tui.jsonc"))
+		scope.Leftover = append(scope.Leftover, filepath.Join(folder, "tui.json"), filepath.Join(folder, "tui.jsonc"))
 	}
 	return scope
 }
 
-// Entry is one ktx entry in an OpenCode plugin array.
+// Entry is one ktx entry in an OpenCode plugin list.
 type Entry struct {
 	File string `json:"file"`
 	Spec string `json:"spec"`
@@ -118,39 +146,38 @@ type Entry struct {
 
 // State is what one scope has of ktx.
 type State struct {
-	Scope       Scope
-	Server, TUI []Entry
+	Scope            Scope
+	Server, Leftover []Entry
 	// Legacy reports whether Scope.Legacy is a plugin file an earlier ktx
 	// generated.
 	Legacy bool
 }
 
 // HasEntries reports whether the scope has any ktx entry.
-func (s State) HasEntries() bool { return len(s.Server)+len(s.TUI) > 0 }
+func (s State) HasEntries() bool { return len(s.Server)+len(s.Leftover) > 0 }
 
-// Entries returns the server and then the TUI entries.
+// Entries returns the server and then the leftover entries.
 func (s State) Entries() []Entry {
-	return append(append([]Entry{}, s.Server...), s.TUI...)
+	return append(append([]Entry{}, s.Server...), s.Leftover...)
 }
 
-// PointsAt reports whether the scope has exactly one ktx server entry and one
-// ktx TUI entry, both spec.
+// PointsAt reports whether the scope has exactly one ktx entry, a server entry
+// for spec.
 func (s State) PointsAt(spec string) bool {
-	return len(s.Server) == 1 && len(s.TUI) == 1 && SameSpec(s.Server[0], spec) && SameSpec(s.TUI[0], spec)
+	return len(s.Server) == 1 && len(s.Leftover) == 0 && SameSpec(s.Server[0], spec)
 }
 
-// Current returns the one spec the scope's ktx entries point at, a folder
-// for a path entry, when it has exactly one server entry and one TUI entry
-// and both agree.
+// Current returns the spec of the scope's ktx entry, a folder for a path
+// entry, when a server entry is its only one.
 func (s State) Current() (string, bool) {
-	if len(s.Server) != 1 || len(s.TUI) != 1 {
+	if len(s.Server) != 1 || len(s.Leftover) != 0 {
 		return "", false
 	}
 	spec := s.Server[0].Spec
 	if folder := specPath(spec, filepath.Dir(s.Server[0].File)); folder != "" {
 		spec = folder
 	}
-	return spec, s.PointsAt(spec)
+	return spec, true
 }
 
 // Inspect reads the scope's config files and generated plugin file. A path
@@ -161,18 +188,15 @@ func Inspect(scope Scope, checkoutPackage string) (State, error) {
 	for _, kind := range []struct {
 		files   []string
 		entries *[]Entry
-	}{{scope.Server, &state.Server}, {scope.TUI, &state.TUI}} {
+	}{{scope.Server, &state.Server}, {scope.Leftover, &state.Leftover}} {
 		for _, file := range kind.files {
-			_, array, err := ReadPluginArray(file)
+			config, err := ReadConfig(file)
 			if err != nil {
 				return state, err
 			}
-			if array == nil {
-				continue
-			}
-			for _, element := range array.Elements {
-				if IsKtxSpec(element.Spec, filepath.Dir(file), checkoutPackage) {
-					*kind.entries = append(*kind.entries, Entry{File: file, Spec: element.Spec})
+			for _, spec := range config.Specs() {
+				if IsKtxSpec(spec, filepath.Dir(file), checkoutPackage) {
+					*kind.entries = append(*kind.entries, Entry{File: file, Spec: spec})
 				}
 			}
 		}
@@ -295,14 +319,36 @@ type Runner func(name string, args ...string) (stdout, stderr string, err error)
 // scope was put back as it was before Point ran.
 var ErrRestored = errors.New("every OpenCode config file is back as it was")
 
-// Point makes spec the one ktx entry in the scope's server and TUI config. A
-// scope that already points at spec is left as it is and Point reports no
-// change. Otherwise it removes every ktx entry in the scope and runs
-// `opencode plugin` to add spec, then checks that exactly one server entry
-// and one TUI entry for spec remain. On failure it puts every config file
-// back as it was, removing files that did not exist before, and wraps
-// ErrRestored. When that also fails, the error names the files, and the scope
-// can be left without a ktx entry; the caller says how to recover.
+// LastOpenCode1Spec is the last release of the package that OpenCode 1 loads.
+const LastOpenCode1Spec = PackageName + "@0.2.0"
+
+// CheckVersion returns an error when opencode reports a release the package
+// does not load in. Any other answer passes.
+func CheckVersion(opencode string, run Runner) error {
+	out, _, err := run(opencode, "--version")
+	if err != nil {
+		return nil
+	}
+	version := telemetryopencode.VersionFromCLI(out)
+	switch {
+	case strings.Contains(version, "-") || telemetryopencode.IsVersion2(version):
+		return nil
+	case strings.HasPrefix(version, "1."):
+		return fmt.Errorf("OpenCode %s is not supported: this ktx needs OpenCode %s or a later 2.x. Upgrade OpenCode, or keep the last ktx plugin for OpenCode 1 with `opencode plugin -g -f %s`", version, telemetryopencode.MinimumVersion2, LastOpenCode1Spec)
+	case strings.HasPrefix(version, "2."):
+		return fmt.Errorf("OpenCode %s is not supported: this ktx needs OpenCode %s or a later 2.x. Run `opencode upgrade`", version, telemetryopencode.MinimumVersion2)
+	}
+	return nil
+}
+
+// Point makes spec the one ktx entry of the scope. A scope that already points
+// at spec is left as it is and Point reports no change. Otherwise it removes
+// every ktx entry in the scope, adds spec, through `opencode plugin add` where
+// OpenCode has a command for it, and checks that exactly one entry for spec
+// remains. On failure it puts every config file back as it was, removing files
+// that did not exist before, and wraps ErrRestored. When that also fails, the
+// error names the files, and the scope can be left without a ktx entry; the
+// caller says how to recover.
 func Point(state State, opencode, spec, checkoutPackage string, run Runner) (bool, error) {
 	if state.PointsAt(spec) {
 		return false, nil
@@ -326,20 +372,50 @@ func point(scope Scope, opencode, spec, checkoutPackage string, run Runner) erro
 			return err
 		}
 	}
-	args := scope.InstallArgs(spec)
-	if stdout, stderr, err := run(opencode, args...); err != nil {
-		detail := commandOutput(stderr)
-		if detail == "" {
-			detail = commandOutput(stdout)
+	how := "adding it"
+	if args := scope.InstallArgs(spec); args == nil {
+		if err := AddEntry(scope.target(), spec); err != nil {
+			return err
 		}
-		return fmt.Errorf("opencode %s: %w: %s", strings.Join(args, " "), err, detail)
+	} else {
+		how = "`opencode " + strings.Join(args, " ") + "`"
+		if stdout, stderr, err := run(opencode, args...); err != nil {
+			detail := commandOutput(stderr)
+			if detail == "" {
+				detail = commandOutput(stdout)
+			}
+			return fmt.Errorf("opencode %s: %w: %s", strings.Join(args, " "), err, detail)
+		}
 	}
 	after, err := Inspect(scope, checkoutPackage)
 	if err != nil {
 		return err
 	}
 	if !after.PointsAt(spec) {
-		return fmt.Errorf("after `opencode %s` the config holds %d ktx server entries and %d ktx TUI entries, want exactly one of each for %s", strings.Join(args, " "), len(after.Server), len(after.TUI), spec)
+		return fmt.Errorf("after %s the config holds %d ktx entries, want exactly one, for %s", how, len(after.Entries()), spec)
+	}
+	return nil
+}
+
+// AddEntry adds spec to the end of a config file's plugins list, and leaves
+// every other byte of the file as it was. It creates an absent file.
+func AddEntry(file, spec string) error {
+	config, err := ReadConfig(file)
+	if err != nil {
+		return err
+	}
+	data, err := config.WithPlugin(spec)
+	if err != nil {
+		return err
+	}
+	mode := os.FileMode(0o600)
+	if info, err := os.Stat(file); err == nil {
+		mode = info.Mode().Perm()
+	} else if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		return err
+	}
+	if err := writeFileAtomically(file, data, mode); err != nil {
+		return fmt.Errorf("update OpenCode config %s: %w", file, err)
 	}
 	return nil
 }
@@ -418,36 +494,42 @@ func (saved savedFiles) restore() error {
 	return errors.Join(problems...)
 }
 
-// RemoveKtxEntries removes every ktx entry from the plugin array of one
-// config file, leaves every other byte of the file as it was, and returns the
-// specs it removed. An absent file or a file without a plugin array is left
-// alone.
+// RemoveKtxEntries removes every ktx entry from the plugin lists of one config
+// file, leaves every other byte of the file as it was, and returns the specs it
+// removed. An absent file or a file without a plugin list is left alone.
 func RemoveKtxEntries(file, checkoutPackage string) ([]string, error) {
 	var removed []string
 	for {
-		data, array, err := ReadPluginArray(file)
-		if err != nil || array == nil {
+		config, err := ReadConfig(file)
+		if err != nil {
 			return removed, err
 		}
-		index := -1
-		for i, element := range array.Elements {
-			if IsKtxSpec(element.Spec, filepath.Dir(file), checkoutPackage) {
-				index = i
-				break
-			}
-		}
-		if index < 0 {
+		data, spec := withoutKtxEntry(config, filepath.Dir(file), checkoutPackage)
+		if data == nil {
 			return removed, nil
 		}
 		info, err := os.Stat(file)
 		if err != nil {
 			return removed, err
 		}
-		if err := writeFileAtomically(file, RemoveArrayElement(data, *array, index), info.Mode().Perm()); err != nil {
+		if err := writeFileAtomically(file, data, info.Mode().Perm()); err != nil {
 			return removed, fmt.Errorf("update OpenCode config %s: %w", file, err)
 		}
-		removed = append(removed, array.Elements[index].Spec)
+		removed = append(removed, spec)
 	}
+}
+
+// withoutKtxEntry returns the config's content without its first ktx entry,
+// and that entry's spec, or nil when it has none.
+func withoutKtxEntry(config *Config, base, checkoutPackage string) ([]byte, string) {
+	for _, list := range config.Lists() {
+		for index, element := range list.Elements {
+			if IsKtxSpec(element.Spec, base, checkoutPackage) {
+				return RemoveArrayElement(config.Data, *list, index), element.Spec
+			}
+		}
+	}
+	return nil, ""
 }
 
 // writeFileAtomically replaces path's content through a renamed temporary

@@ -1,9 +1,8 @@
-// Package fakeopencode answers `opencode plugin` the way OpenCode 1.19 does,
-// on real config files, for tests that must not run OpenCode.
+// Package fakeopencode answers `opencode` the way OpenCode 2.6 does, on real
+// config files, for tests that must not run OpenCode.
 package fakeopencode
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -12,78 +11,58 @@ import (
 	"github.com/jgabor/ktx/internal/opencodeplugin"
 )
 
-// Plugin edits the config of one global config folder and one project.
-type Plugin struct {
-	// Global is the global config folder and Project the project's .opencode
-	// folder.
-	Global, Project string
+// CLI edits the config of one global config folder.
+type CLI struct {
+	// Global is the global config folder.
+	Global string
+	// Version is what --version reports, OpenCode 2.6.7 when empty.
+	Version string
 	// Duplicate adds every new spec twice, as a broken install would.
 	Duplicate bool
 }
 
-// Run answers `opencode plugin [-g] <spec>`: the same spec already configured
-// is left alone, an npm spec whose package name is already listed is left
-// alone, and any other spec, such as a second folder of the same package, is
-// appended to the server and TUI config. A global install creates
-// opencode.jsonc and a project install opencode.json when neither exists.
-func (p Plugin) Run(args []string) error {
-	if len(args) < 2 || args[0] != "plugin" {
-		return fmt.Errorf("unexpected call: %s", strings.Join(args, " "))
+// Run answers `opencode --version` and `opencode plugin add <spec>`. It refuses
+// a folder. An npm spec replaces an entry for the same package in the plugins
+// list, and is appended to it otherwise; an entry in the plugin list of
+// OpenCode 1 is not seen. It writes to opencode.json, or to opencode.jsonc when
+// only that exists.
+func (c CLI) Run(args []string) (string, error) {
+	if len(args) == 1 && args[0] == "--version" {
+		if c.Version == "" {
+			return "opencode v2.6.7\n", nil
+		}
+		return c.Version + "\n", nil
 	}
-	dir, created := p.Project, "opencode.json"
-	rest := args[1:]
-	if rest[0] == "-g" {
-		dir, created = p.Global, "opencode.jsonc"
-		rest = rest[1:]
+	if len(args) != 3 || args[0] != "plugin" || args[1] != "add" || strings.HasPrefix(args[2], "-") {
+		return "", fmt.Errorf("unexpected call: %s", strings.Join(args, " "))
 	}
-	if len(rest) != 1 || strings.HasPrefix(rest[0], "-") {
-		return fmt.Errorf("unexpected call: %s", strings.Join(args, " "))
+	spec := args[2]
+	if strings.HasPrefix(spec, "/") || strings.HasPrefix(spec, ".") || strings.HasPrefix(spec, "file:") {
+		return "", fmt.Errorf("Plugin target must be an npm registry package or Git package specifier") //nolint:staticcheck // OpenCode's own text
 	}
-	spec := rest[0]
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
+	file := filepath.Join(c.Global, "opencode.json")
+	if _, err := os.Stat(file); err != nil {
+		if _, err := os.Stat(file + "c"); err == nil {
+			file += "c"
+		}
 	}
-	for _, names := range [][]string{{"opencode.json", "opencode.jsonc", created}, {"tui.json", "tui.jsonc", "tui.json"}} {
-		file := filepath.Join(dir, names[2])
-		for _, existing := range names[:2] {
-			if _, err := os.Stat(filepath.Join(dir, existing)); err == nil {
-				file = filepath.Join(dir, existing)
-				break
+	config, err := opencodeplugin.ReadConfig(file)
+	if err != nil {
+		return "", err
+	}
+	if config.Plugins != nil {
+		name := opencodeplugin.PackageName
+		for _, element := range config.Plugins.Elements {
+			if element.Spec == name || strings.HasPrefix(element.Spec, name+"@") {
+				data := string(config.Data[:element.Start]) + `"` + spec + `"` + string(config.Data[element.End:])
+				return "", os.WriteFile(file, []byte(data), 0o600)
 			}
 		}
-		if err := p.add(file, spec); err != nil {
-			return err
+	}
+	if c.Duplicate {
+		if err := opencodeplugin.AddEntry(file, spec); err != nil {
+			return "", err
 		}
 	}
-	return nil
-}
-
-func (p Plugin) add(file, spec string) error {
-	data, array, err := opencodeplugin.ReadPluginArray(file)
-	if err != nil {
-		return err
-	}
-	if data == nil {
-		return os.WriteFile(file, []byte("{\n  \"plugin\": [\n    \""+spec+"\"\n  ]\n}\n"), 0o644)
-	}
-	if array == nil {
-		return errors.New("fake opencode expects a plugin array")
-	}
-	name := opencodeplugin.PackageName
-	for _, element := range array.Elements {
-		sameName := !strings.HasPrefix(spec, "/") && (element.Spec == name || strings.HasPrefix(element.Spec, name+"@"))
-		if opencodeplugin.SameSpec(opencodeplugin.Entry{File: file, Spec: element.Spec}, spec) || sameName {
-			return nil
-		}
-	}
-	insert := `"` + spec + `"`
-	if p.Duplicate {
-		insert += `, "` + spec + `"`
-	}
-	at := array.Open + 1
-	if len(array.Elements) > 0 {
-		at = array.Elements[len(array.Elements)-1].End
-		insert = ", " + insert
-	}
-	return os.WriteFile(file, []byte(string(data[:at])+insert+string(data[at:])), 0o644)
+	return "", opencodeplugin.AddEntry(file, spec)
 }

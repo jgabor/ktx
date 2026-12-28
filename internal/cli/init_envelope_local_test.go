@@ -40,7 +40,7 @@ func TestOpencodeEnvelopeLocalCLI(t *testing.T) {
 				t.Fatal(err)
 			}
 			plugin := filepath.Join(root, "ktx.ts")
-			if err := os.WriteFile(plugin, []byte(testjs.OpenCodeServer(t)), 0o600); err != nil {
+			if err := os.WriteFile(plugin, []byte(testjs.OpenCode1Server(t)), 0o600); err != nil {
 				t.Fatal(err)
 			}
 			want := input

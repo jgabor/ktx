@@ -2,7 +2,7 @@
 
 import { TextAttributes } from "@opentui/core";
 import { createMemo, createSignal, onCleanup } from "solid-js";
-import type { TuiPlugin, TuiPluginModule } from "@opencode-ai/plugin/tui";
+import type { Plugin } from "@opencode/plugin/tui";
 import { createPressInteraction } from "./mouse.ts";
 import {
   createKtxStatsStore,
@@ -18,10 +18,36 @@ import {
   type ThroughputTone,
 } from "./ktx-stats.ts";
 
-type TuiApi = Parameters<NonNullable<TuiPluginModule["tui"]>>[0];
-type Theme = Pick<TuiApi["theme"]["current"],
-  "text" | "textMuted" | "primary" | "warning" | "error" |
-  "selectedListItemText" | "backgroundElement" | "borderSubtle">;
+type Context = Plugin.Context;
+type Color = Context["theme"]["text"]["base"];
+interface Theme {
+  readonly text: Color;
+  readonly textMuted: Color;
+  readonly primary: Color;
+  readonly onPrimary: Color;
+  readonly info: Color;
+  readonly warning: Color;
+  readonly error: Color;
+  readonly track: Color;
+  readonly border: Color;
+}
+
+/** The colors the sidebar uses, read on each access so a theme change shows. */
+function themeColors(context: Pick<Context, "theme">): Theme {
+  return {
+    get text() { return context.theme.text.base; },
+    get textMuted() { return context.theme.text.muted; },
+    // The accent and the text color made for it. An action's base background
+    // is transparent.
+    get primary() { return context.theme.background.action.primary.focused; },
+    get onPrimary() { return context.theme.text.action.primary.focused; },
+    get info() { return context.theme.text.feedback.info.base; },
+    get warning() { return context.theme.text.feedback.warning.base; },
+    get error() { return context.theme.text.feedback.error.base; },
+    get track() { return context.theme.background.raised.high; },
+    get border() { return context.theme.border.base; },
+  };
+}
 
 function createRuntime() {
   const store = createKtxStatsStore();
@@ -47,36 +73,37 @@ function createRuntime() {
   };
 }
 
-const tui: TuiPlugin = async (api) => {
+function setup(context: Context) {
   const runtime = createRuntime();
   try {
-    api.lifecycle?.onDispose?.(runtime.dispose);
-    // OpenCode owns slot removal; register returns a registration ID, not cleanup.
-    api.slots?.register({
-      order: 600,
-      slots: {
-        sidebar_content: () => (
-          <Sidebar
-            theme={api.theme.current}
-            clearSelection={() => api.renderer.clearSelection()}
-            state={runtime.state}
-            onToggleWindow={runtime.toggleWindow}
-          />
-        ),
-        session_prompt_right: () => (
-          <SessionPromptThroughput
-            theme={api.theme.current}
-            summary={runtime.state().data}
-          />
-        ),
-      },
+    const theme = themeColors(context);
+    context.ui.slot({
+      append: "sidebar.content",
+      render: () => (
+        <Sidebar
+          theme={theme}
+          clearSelection={() => context.renderer.clearSelection()}
+          state={runtime.state}
+          onToggleWindow={runtime.toggleWindow}
+        />
+      ),
+    });
+    context.ui.slot({
+      append: "prompt.footer.status",
+      render: () => (
+        <SessionPromptThroughput
+          theme={theme}
+          summary={runtime.state().data}
+        />
+      ),
     });
     runtime.start();
+    return runtime.dispose;
   } catch (error) {
     runtime.dispose();
     throw error;
   }
-};
+}
 
 export function SessionPromptThroughput(props: {
   theme: Theme;
@@ -97,7 +124,7 @@ export function SessionPromptThroughput(props: {
 
 function throughputColor(theme: Theme, tone: ThroughputTone) {
   if (tone === "text") return theme.text;
-  if (tone === "primary") return theme.primary;
+  if (tone === "primary") return theme.info;
   if (tone === "warning") return theme.warning;
   if (tone === "error") return theme.error;
   return theme.textMuted;
@@ -207,7 +234,7 @@ function Sidebar(props: {
           paddingRight={1}
         >
           <text
-            fg={theme.selectedListItemText}
+            fg={theme.onPrimary}
             attributes={TextAttributes.BOLD}
           >
             ktx
@@ -294,7 +321,7 @@ function PercentageBar(props: {
       width="100%"
       height={1}
       flexDirection="row"
-      backgroundColor={props.theme.backgroundElement}
+      backgroundColor={props.theme.track}
     >
       {props.percentage > 0 ? (
         <box
@@ -315,7 +342,7 @@ function Divider(props: { theme: Theme }) {
   return (
     <box
       border={["bottom"]}
-      borderColor={props.theme.borderSubtle}
+      borderColor={props.theme.border}
       height={1}
     />
   );
@@ -327,5 +354,4 @@ function shortError(error: string, maxLength: number): string {
     : error;
 }
 
-const plugin: TuiPluginModule = { id: "ktx", tui };
-export default plugin;
+export default { id: "ktx", setup } satisfies Plugin.Definition;

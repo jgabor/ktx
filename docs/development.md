@@ -26,8 +26,8 @@ points OpenCode at this checkout's `plugins/opencode` folder.
 `mage installRelease` installs the latest release instead and points OpenCode
 at `@jgabor/ktx` pinned to that release. It stops before installing anything
 when the release has no OpenCode package or npm doesn't have it yet. Both
-targets remove only ktx's own plugin entries and leave exactly one in
-OpenCode's server and TUI config.
+targets remove only ktx's own plugin entries and leave exactly one, and both
+skip an OpenCode older than 2.5.1.
 
 Without Mage, use `go build -o build/ktx ./cmd/ktx`. Avoid a bare
 `go build ./cmd/ktx`, which drops the binary in the repository root.
@@ -40,7 +40,9 @@ The checks also need Node and Bun. Tests run the OpenCode package's server
 target, `plugins/opencode/server.ts`, read from the checkout, on Node 22.18 or
 newer (23.6 or newer on the 23 line), and the generated-adapter gate runs it on
 Bun, which OpenCode uses to load plugins. The ktx binary carries no copy of the
-plugin; a test fails if it links a package from `plugins/`. Mage resolves both
+plugin; a test fails if it links a package from `plugins/`. The benchmarks load
+`tools/bench/opencode-plugin`, a frozen copy written for OpenCode 1.18.5. Its
+content hash is part of the benchmark identity, and a test fails when it changes. Mage resolves both
 executables before it isolates the run and passes them on as `KTX_TEST_NODE`
 and `KTX_TEST_BUN`, so version-manager shims keep working. Set either variable
 to an absolute path to pick a specific executable. Without Node or Bun,

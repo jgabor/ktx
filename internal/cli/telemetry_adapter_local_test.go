@@ -262,7 +262,7 @@ func TestTelemetryDurableSharedConformance(t *testing.T) {
 			t.Run(fmt.Sprintf("%s/required=%t", test.Name, required), func(t *testing.T) {
 				d, owner := telemetryOwner(t, filepath.Join(t.TempDir(), "fixture.db"), required)
 				var stdout, stderr bytes.Buffer
-				c := opencode.NewCollector()
+				c := opencode.NewCollector(opencode.RuntimeVersion)
 				err := c.Collect(test.Event, func(o *telemetry.Observation, at string) error {
 					if o.Cost.State != test.State {
 						t.Fatalf("cost state = %s", o.Cost.State)
@@ -322,7 +322,7 @@ func localTelemetryAdapter(t *testing.T, required bool) (root, binary, node, plu
 		t.Fatal(err)
 	}
 	plugin = filepath.Join(root, "ktx.ts")
-	if err := os.WriteFile(plugin, []byte(testjs.OpenCodeServer(t)), 0o600); err != nil {
+	if err := os.WriteFile(plugin, []byte(testjs.OpenCode1Server(t)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	return

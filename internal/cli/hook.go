@@ -16,6 +16,7 @@ import (
 	"github.com/jgabor/ktx/internal/evidence"
 	"github.com/jgabor/ktx/internal/pipeline"
 	"github.com/jgabor/ktx/internal/router"
+	telemetryopencode "github.com/jgabor/ktx/internal/telemetry/opencode"
 )
 
 // hookEnvelope is the JSON response written by `ktx hook` to stdout.
@@ -752,6 +753,12 @@ func runHook(stdin io.Reader, db *dbpkg.DB, stdout, stderr io.Writer, runtime st
 			return nil, usageError("ktx hook: parse JSON: %v", err)
 		}
 		tool, input, output, sessionID, callID := extractOpenCodeFields(inputRaw, outputRaw)
+		// Only the OpenCode 2 plugin names its runtime version.
+		var opencodeVersion string
+		_ = json.Unmarshal(raw["opencode_version"], &opencodeVersion)
+		if opencodeVersion != "" {
+			tool = telemetryopencode.ToolName(tool)
+		}
 		runtimeSessionID, runtimeCallID = sessionID, callID
 		tc.Tool = tool
 		tc.Input = input
@@ -1218,7 +1225,7 @@ func printHookHelp(w io.Writer) {
 	fmt.Fprintln(w, "  require explicit failure, and any/empty routes include all three states.")
 	fmt.Fprintln(w, "  Explicit failure returns original output unchanged before the pipeline.")
 	fmt.Fprintln(w, "  Unknown may use any/default behavior but is not success.")
-	fmt.Fprintln(w, "  OpenCode 1.18.5 wrapper precedence is terminal error, supported shell")
+	fmt.Fprintln(w, "  OpenCode 1.18.5 and 2.x wrapper precedence is terminal error, supported shell")
 	fmt.Fprintln(w, "  exit, completed result, then unknown; error text is retained. Its hook has")
 	fmt.Fprintln(w, "  only supported shell exit evidence; absent, malformed, or unsupported")
 	fmt.Fprintln(w, "  evidence is unknown.")

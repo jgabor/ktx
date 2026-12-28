@@ -74,10 +74,10 @@ timeout = "2s"
 #      the original is returned unchanged, no footer, no compressed
 #      row is persisted.
 #
-# The stored compressed row stays content-only — the footer lives in
+# The stored compressed row stays content-only: the footer lives in
 # the agent-visible envelope.Output, NOT in the persisted Compressed.
-# Output. This keeps `ktx decompress <compressed_id>` byte-identical
-# to the bare compressed bytes.
+# Output. `ktx decompress <compressed_id>` returns the original output,
+# not the compressed bytes.
 # recover_footer controls only that agent-visible cue and its
 # footer-aware gate. It does not decide routing, stage execution,
 # compression, or artifact persistence.

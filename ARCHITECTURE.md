@@ -215,7 +215,7 @@ Accepts observations from wrapper, sidecar, or hook paths. Normalizes them into 
 
 ### Router
 
-Inspects incoming bytes (or metadata about them) and selects a pipeline profile. This is the intentional center of gravity: ktx optimizes for **correct dispatch**, not for owning the best compression algorithm in every category.
+Evaluates ordered route rules over tool-call metadata and selects a pipeline profile; output content does not affect the choice. This is the intentional center of gravity: ktx optimizes for **correct dispatch**, not for owning the best compression algorithm in every category.
 
 ### Pipeline
 

@@ -1306,6 +1306,36 @@ profile = "default"
 	}
 }
 
+// TestLoad_ErrorLine covers the location in config errors: the line when it is
+// known to be right, otherwise only the path.
+func TestLoad_ErrorLine(t *testing.T) {
+	const profile = "[pipeline.default]\nstages = []\n"
+	for _, tt := range []struct{ name, data, want string }{
+		{"syntax", profile + "[[route]]\nprofile = =\n", ":4: expected value"},
+		{"unknown key", profile + "[[route]]\nprofil = 'default'\n", `: unknown setting "route.profil"`},
+		{"missing profile", profile + "[[route]]\ntool = 'bash'\n", ": [[route]] block at index 0 missing required field 'profile'"},
+		{"unknown profile", profile + "[[route]]\nprofile = 'nope'\n", `: [[route]] block at index 0 references unknown profile "nope"`},
+		{"exit status", profile + "[[route]]\nprofile = 'default'\nexit_status = 'ok'\n", `: [[route]] block at index 0 has invalid exit_status "ok"`},
+		{"command regex", profile + "[[route]]\nprofile = 'default'\ncommand_regex = '('\n", `: [[route]] block at index 0 has invalid command_regex "("`},
+		{"timeout", "[pipeline.default]\ntimeout = 'soon'\n", ": [pipeline.default] timeout: invalid duration"},
+		{"wrong type", "[pipeline.default]\nstages = 3\n", `:2: setting "pipeline.default.stages": incompatible types`},
+		{"wrong type in the only route", profile + "[[route]]\nprofile = 'default'\ntool = 1\n", `:5: setting "route.tool": incompatible types`},
+		{"wrong type in one of several routes", profile + "[[route]]\ntool = 1\n[[route]]\ntool = 'bash'\n", `: setting "route.tool": incompatible types`},
+		{"wrong type in one of several plugins", "[[plugin]]\nname = 1\n[[plugin]]\nname = 'x'\n", `: setting "plugin.name": incompatible types`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "ktx.toml")
+			if err := os.WriteFile(path, []byte(tt.data), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			_, err := LoadFile(path)
+			if want := "ktx.toml " + path + tt.want; err == nil || !strings.HasPrefix(err.Error(), want) {
+				t.Fatalf("error = %v, want prefix %q", err, want)
+			}
+		})
+	}
+}
+
 // TestLoad_NoRouteRules covers the no-rules case: a ktx.toml without
 // [[route]] blocks yields nil Routes and the existing fields
 // (PipelineDefault, Profiles, Plugins) are unchanged.

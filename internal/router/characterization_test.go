@@ -86,7 +86,7 @@ const (
 	historicalContractPath   = "ktx.example.toml"
 	historicalContractClass  = "documented_contract"
 	historicalContractSHA256 = "6dbdb9ddf16e72f40837fa6a97056fe3d60026256a5841d295f05584a04b215c"
-	currentContractSHA256    = "fc9d314aee6c92e7b73d7d12656968d20346f309449d505924bc781bd4caab2b"
+	currentContractSHA256    = "a56aeab4a007d6c853d0a2ce219c754c698aad94da9251828d1438d0a0545943"
 )
 
 type fixtureCharacterization struct {

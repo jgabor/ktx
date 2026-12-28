@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- `ktx stats refetch` estimates how much cut output agents fetched again, with any command, and what the savings are after that. For each compressed call it looks for the cut lines in the next 15 recorded outputs of the same session and reports gross savings, re-fetched text, and estimated net savings in total, by profile, and by command, as text or JSON (schema 1). Calls it cannot check are reported apart, never as zero. It works on past data. The figures are estimates and real net savings are probably lower: on Claude Code, text read again with the Read tool is not seen, and extra model turns are not counted. The [pipeline guide](docs/guides/pipelines.md#re-fetched-output-and-net-savings) describes the method and its limits.
+- `[[route]]` rules accept `command_regex`, a Go regular expression matched anywhere in the command, so a route can cover commands like `cd x && cat AGENTS.md`. It combines with the other route fields, and an invalid pattern rejects the configuration. Use it for passthrough routes first, for example to keep instruction files whole. ktx v0.3.0 and older reject a configuration that contains this key, so upgrade ktx on every machine before you add it. The [pipelines guide](docs/guides/pipelines.md#matching-anywhere-in-a-command) has an example.
+
 ### Changed
 
 - **Breaking:** `ktx read <tool-call-id>` prints the stored original output verbatim instead of the record as JSON, so an agent that follows the recovery hint needs no parser. `ktx read <session-id>` is now a usage error (exit 1) that names `ktx get <id>`. Scripts that parse the JSON should call `ktx get <id>`, which still prints the same record. `ktx decompress` and the hint are unchanged. The OpenCode recovery-attempt check now compares the printed text with the stored original.
@@ -11,6 +16,7 @@
 
 ### Fixed
 
+- `ktx config show` now prints each route's `subcommand`. Text output, which left routes out, lists them in match order with every match field.
 - `ktx hook` no longer compresses recovery output. On OpenCode, Claude Code, Codex, and flat input, a shell call whose whole command is `ktx read <id>`, `ktx get <id>`, or `ktx decompress <id>`, optionally followed by `2>&1`, skips the pipeline and is recorded as intentional passthrough. Pipes, command lists, other redirections, and substitutions compress as before.
 - `ktx optimize`, `ktx bench run --replay`, and `ktx bench screen` treat direct recovery calls as passthrough too, so they no longer count savings `ktx hook` does not make. `compression.pipeline_runs` leaves these calls out because they select no profile. Portable fixtures (`ktx bench run --replay-file`) and retained archives are unchanged.
 - `--help` prints help anywhere in a command and does nothing else. `ktx prices update --help` fetched and rewrote the price file, `ktx prices path --help` and `ktx config show --help` ran the command, and `ktx telemetry list --help` and `ktx get <id> --help` failed.

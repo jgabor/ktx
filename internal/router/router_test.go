@@ -1,10 +1,11 @@
 // Tests for the route-rule matcher. Each match dimension (tool name,
-// command prefix, exit status) gets one pass and one fail case; the
+// command prefix, command regex, exit status) gets one pass and one fail case; the
 // remaining cases cover fallback, malformed input, nil safety, and
 // first-match-wins ordering.
 package router
 
 import (
+	"regexp"
 	"testing"
 
 	"github.com/jgabor/ktx/internal/config"
@@ -409,6 +410,76 @@ func TestMatch_Subcommand(t *testing.T) {
 					t.Errorf("Match = %q, want %q", got, defaultProfile)
 				}
 			})
+		}
+	})
+}
+
+// TestMatch_CommandRegex covers the CommandRegex dimension: an unanchored
+// search over the whole decoded command that combines with the other
+// conditions and never matches a call without a usable command.
+func TestMatch_CommandRegex(t *testing.T) {
+	instructions := regexp.MustCompile(`(AGENTS|CLAUDE|SKILL)\.md`)
+	full := config.RouteRule{CommandRegex: instructions, Profile: "full"}
+
+	for _, tt := range []struct {
+		name  string
+		rule  config.RouteRule
+		tool  string
+		input string
+		want  string
+	}{
+		{"start of command", full, "bash", `{"command":"AGENTS.md"}`, "full"},
+		{"mid-command", full, "bash", `{"command":"cd x && cat AGENTS.md | head"}`, "full"},
+		{"later line", full, "bash", `{"command":"cd x\ncat <<'EOF'\ntext\nEOF\ncat docs/CLAUDE.md\n"}`, "full"},
+		{"no match", full, "bash", `{"command":"cd x && cat AGENTS_md README.md"}`, defaultProfile},
+		{"case-sensitive by default", full, "bash", `{"command":"cat agents.md"}`, defaultProfile},
+		{"other field is not searched", full, "bash", `{"command":"ls","description":"read AGENTS.md"}`, defaultProfile},
+		{"no command field", full, "read", `{"filePath":"AGENTS.md"}`, defaultProfile},
+		{"empty command", full, "bash", `{"command":""}`, defaultProfile},
+		{"non-string command", full, "bash", `{"command":["cat","AGENTS.md"]}`, defaultProfile},
+		{"empty input", full, "bash", "", defaultProfile},
+		{"malformed input", full, "bash", `{"command":"cat AGENTS.md"`, defaultProfile},
+		{"pattern matching empty text still needs a command", config.RouteRule{CommandRegex: regexp.MustCompile(`.*`), Profile: "full"}, "read", `{"filePath":"x"}`, defaultProfile},
+		{"explicit anchor means whole command", config.RouteRule{CommandRegex: regexp.MustCompile(`^cat`), Profile: "full"}, "bash", `{"command":"cd x\ncat AGENTS.md"}`, defaultProfile},
+		{"multi-line flag anchors to lines", config.RouteRule{CommandRegex: regexp.MustCompile(`(?m)^cat`), Profile: "full"}, "bash", `{"command":"cd x\ncat AGENTS.md"}`, "full"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			tc := &db.ToolCall{Tool: tt.tool, Input: tt.input}
+			if got := Match(tc, []config.RouteRule{tt.rule}, defaultProfile); got != tt.want {
+				t.Errorf("Match = %q, want %q", got, tt.want)
+			}
+		})
+	}
+
+	t.Run("combines with every other condition", func(t *testing.T) {
+		rule := config.RouteRule{Tool: "bash", CommandPrefix: "git", CommandRegex: instructions, Subcommand: "show", ExitStatus: "success", Profile: "full"}
+		match := db.ToolCall{Tool: "bash", Input: `{"command":"git show HEAD:AGENTS.md"}`, IsError: boolPtr(false)}
+		for name, change := range map[string]func(*db.ToolCall){
+			"tool":        func(tc *db.ToolCall) { tc.Tool = "read" },
+			"prefix":      func(tc *db.ToolCall) { tc.Input = `{"command":"/bin/git show HEAD:AGENTS.md"}` },
+			"regex":       func(tc *db.ToolCall) { tc.Input = `{"command":"git show HEAD:README.md"}` },
+			"subcommand":  func(tc *db.ToolCall) { tc.Input = `{"command":"git log AGENTS.md"}` },
+			"exit status": func(tc *db.ToolCall) { tc.IsError = boolPtr(true) },
+		} {
+			tc := match
+			change(&tc)
+			if got := Match(&tc, []config.RouteRule{rule}, defaultProfile); got != defaultProfile {
+				t.Errorf("%s mismatch: Match = %q, want %q", name, got, defaultProfile)
+			}
+		}
+		if got := Match(&match, []config.RouteRule{rule}, defaultProfile); got != "full" {
+			t.Errorf("all conditions hold: Match = %q, want full", got)
+		}
+	})
+
+	t.Run("first match wins in either order", func(t *testing.T) {
+		prefix := config.RouteRule{CommandPrefix: "cat", Profile: "cat"}
+		tc := &db.ToolCall{Tool: "bash", Input: `{"command":"cat AGENTS.md"}`}
+		if got := Match(tc, []config.RouteRule{full, prefix}, defaultProfile); got != "full" {
+			t.Errorf("regex first: Match = %q, want full", got)
+		}
+		if got := Match(tc, []config.RouteRule{prefix, full}, defaultProfile); got != "cat" {
+			t.Errorf("prefix first: Match = %q, want cat", got)
 		}
 	})
 }

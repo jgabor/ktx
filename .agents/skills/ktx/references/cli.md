@@ -414,6 +414,7 @@ ktx read <source-id>
 ktx stats --limit 20 --format json
 ktx stats summary --window 30m --format json
 ktx stats breakdown --window 30m --format json
+ktx stats refetch --window 24h --format json
 ktx stats live-validation --from <UTC> --to <UTC> --collection <id> --ingress run --candidate keep-ends:73:1 --format json
 ktx telemetry list --session <id> --limit 1000 --format json
 ```
@@ -423,6 +424,8 @@ delivered estimated tokens. `stats summary` accepts positive Go durations such
 as `30m`, `24h`, or `72h`. `stats breakdown` uses the same window syntax and
 reports bounded delivery groups by safe command dimensions, profile, route,
 disposition, and raw-output-size band; it does not include cache telemetry.
+`stats refetch` uses the same window syntax and estimates, by profile and by
+command, how much cut output was fetched again and the net savings after that.
 Summary schema 11 is a compact closed object with window, call totals, estimated
 token totals, `prompt_cache_token_hit_rate_pct`, attribution coverage, and
 latency evidence. Breakdown JSON schema 5 retains aggregate outcomes and

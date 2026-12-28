@@ -96,6 +96,7 @@ var commandSurface = map[string]surfaceCommand{
 	"stats breakdown":       {format: formatBoth, offline: true},
 	"stats live-validation": {args: []string{"--from", "2026-01-01T00:00:00Z", "--to", "2026-01-02T00:00:00Z", "--collection", surfaceSessionID, "--ingress", "run", "--candidate", "keep-ends:73:1"}, format: formatBoth},
 	"stats summary":         {format: formatBoth, offline: true},
+	"stats refetch":         {format: formatBoth, offline: true},
 
 	"telemetry collector-open": {format: formatJSON},
 	"telemetry cue-delivered":  {format: formatJSON},

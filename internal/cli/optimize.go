@@ -601,7 +601,7 @@ func optimizeControlledCalls() ([]*dbpkg.ToolCall, error) {
 // optimizeRouteExercised reports whether controlled cases exercise a route
 // directly: a tool-only rule over bash, read, or view_image.
 func optimizeRouteExercised(route config.RouteRule) bool {
-	return route.CommandPrefix == "" && route.Subcommand == "" && (route.Tool == "" || route.Tool == "bash" || route.Tool == "read" || route.Tool == "view_image")
+	return route.CommandPrefix == "" && route.CommandRegex == nil && route.Subcommand == "" && (route.Tool == "" || route.Tool == "bash" || route.Tool == "read" || route.Tool == "view_image")
 }
 
 // optimizeMatchedRoute returns the index of the first route that selects tc,
@@ -616,8 +616,8 @@ func optimizeMatchedRoute(tc *dbpkg.ToolCall, routes []config.RouteRule) int {
 	return -1
 }
 
-// optimizeUnqualifiedReach reports whether any call selects a command,
-// subcommand, or other-tool route. Such routes are admitted only while no
+// optimizeUnqualifiedReach reports whether any call selects a command-prefix,
+// command-regex, subcommand, or other-tool route. Such routes are admitted only while no
 // controlled call reaches them; their profiles stay byte-identical.
 func optimizeUnqualifiedReach(calls []*dbpkg.ToolCall, routes []config.RouteRule) bool {
 	for _, tc := range calls {

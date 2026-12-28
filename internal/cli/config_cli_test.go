@@ -251,6 +251,7 @@ profile = "logs"
 
 [[route]]
 tool = "bash"
+command_regex = 'AGENTS\.md'
 exit_status = "failure"
 profile = "default"
 `)
@@ -300,6 +301,9 @@ profile = "default"
 	if r0["command_prefix"] != "git" {
 		t.Errorf("routes[0].command_prefix = %v, want git", r0["command_prefix"])
 	}
+	if r0["command_regex"] != "" {
+		t.Errorf("routes[0].command_regex = %v, want empty", r0["command_regex"])
+	}
 	if r0["exit_status"] != "success" {
 		t.Errorf("routes[0].exit_status = %v, want success", r0["exit_status"])
 	}
@@ -310,6 +314,9 @@ profile = "default"
 	r1, ok := routes[1].(map[string]any)
 	if !ok {
 		t.Fatalf("routes[1] not an object: %v", routes[1])
+	}
+	if r1["command_regex"] != `AGENTS\.md` {
+		t.Errorf("routes[1].command_regex = %v, want the configured pattern", r1["command_regex"])
 	}
 	if r1["exit_status"] != "failure" {
 		t.Errorf("routes[1].exit_status = %v, want failure", r1["exit_status"])

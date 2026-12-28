@@ -487,7 +487,7 @@ func TestOptimizeLivePairGate(t *testing.T) {
 }
 
 func TestOptimizeLiveRoutedConfigReachability(t *testing.T) {
-	for _, extra := range []string{"", "rg release-key tools/bench/corpus"} {
+	for _, extra := range []string{"", "rg release-key tools/bench/corpus", "cd docs && cat AGENTS.md"} {
 		t.Run(fmt.Sprintf("extra=%q", extra), func(t *testing.T) {
 			_, args, runner, fake := optimizeLiveFixture(t)
 			fake.extraCommand = extra

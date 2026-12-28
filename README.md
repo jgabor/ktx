@@ -211,7 +211,7 @@ Run `ktx <command> --help` for details.
 Pipelines live in `$XDG_CONFIG_HOME/ktx/ktx.toml`. A pipeline is an ordered
 list of stages such as `unwrap-result`, `strip-ansi`, `normalize`, `keep-ends`,
 `token-budget`, and `replace`. `[[route]]` rules pick a profile by tool name,
-command, subcommand, or exit status. Start from
+command text, subcommand, or exit status. Start from
 [`ktx.example.toml`](ktx.example.toml) and see the
 [pipelines guide](docs/guides/pipelines.md) for recipes.
 

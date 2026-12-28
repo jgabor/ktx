@@ -85,14 +85,20 @@ func configShowJSON(stdout io.Writer, profiles map[string]config.Profile, routes
 	type routeEntry struct {
 		Tool          string `json:"tool"`
 		CommandPrefix string `json:"command_prefix"`
+		CommandRegex  string `json:"command_regex"`
 		ExitStatus    string `json:"exit_status"`
 		Profile       string `json:"profile"`
 	}
 	routeOut := make([]routeEntry, 0, len(routes))
 	for _, r := range routes {
+		commandRegex := ""
+		if r.CommandRegex != nil {
+			commandRegex = r.CommandRegex.String()
+		}
 		routeOut = append(routeOut, routeEntry{
 			Tool:          r.Tool,
 			CommandPrefix: r.CommandPrefix,
+			CommandRegex:  commandRegex,
 			ExitStatus:    r.ExitStatus,
 			Profile:       r.Profile,
 		})

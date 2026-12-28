@@ -1171,6 +1171,9 @@ profile = "default"
 		if cfg.Routes[0].CommandPrefix != "" {
 			t.Errorf("CommandPrefix = %q, want empty", cfg.Routes[0].CommandPrefix)
 		}
+		if cfg.Routes[0].CommandRegex != nil {
+			t.Errorf("CommandRegex = %q, want nil", cfg.Routes[0].CommandRegex)
+		}
 		if cfg.Routes[0].Subcommand != "" {
 			t.Errorf("Subcommand = %q, want empty", cfg.Routes[0].Subcommand)
 		}
@@ -1229,6 +1232,69 @@ profile = "default"
 				t.Fatalf("Load returned %T, want *ParseError", err)
 			}
 			for _, want := range []string{value, "success", "failure", "any"} {
+				if !strings.Contains(parseErr.Msg, want) {
+					t.Errorf("ParseError.Msg = %q, want %q", parseErr.Msg, want)
+				}
+			}
+			if !strings.Contains(parseErr.Path, "ktx.toml") {
+				t.Errorf("ParseError.Path = %q, want ktx.toml", parseErr.Path)
+			}
+		})
+	}
+}
+
+// TestLoad_RouteCommandRegex covers command_regex parsing: a valid pattern
+// is compiled as written, an empty one is a wildcard, and an invalid one
+// rejects the configuration and names the rule and the pattern.
+func TestLoad_RouteCommandRegex(t *testing.T) {
+	load := func(t *testing.T, value string) (*Config, error) {
+		t.Helper()
+		chdirTemp(t)
+		t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+		writeUserConfig(t, fmt.Sprintf(`[pipeline.default]
+stages = []
+
+[[route]]
+profile = "default"
+
+[[route]]
+command_regex = %s
+profile = "default"
+`, value))
+		return Load()
+	}
+
+	t.Run("valid", func(t *testing.T) {
+		cfg, err := load(t, `'(AGENTS|CLAUDE)\.md'`)
+		if err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		if got := cfg.Routes[1].CommandRegex; got == nil || got.String() != `(AGENTS|CLAUDE)\.md` {
+			t.Fatalf("CommandRegex = %v, want the configured pattern", got)
+		}
+		if cfg.Routes[0].CommandRegex != nil {
+			t.Fatal("absent command_regex must stay a wildcard")
+		}
+	})
+
+	t.Run("empty", func(t *testing.T) {
+		cfg, err := load(t, `""`)
+		if err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		if cfg.Routes[1].CommandRegex != nil {
+			t.Fatal("empty command_regex must be a wildcard")
+		}
+	})
+
+	for _, pattern := range []string{`(AGENTS`, `(?=AGENTS)`} {
+		t.Run("rejects "+pattern, func(t *testing.T) {
+			_, err := load(t, "'"+pattern+"'")
+			var parseErr *ParseError
+			if !errors.As(err, &parseErr) {
+				t.Fatalf("Load returned %T (%v), want *ParseError", err, err)
+			}
+			for _, want := range []string{"index 1", "command_regex", pattern} {
 				if !strings.Contains(parseErr.Msg, want) {
 					t.Errorf("ParseError.Msg = %q, want %q", parseErr.Msg, want)
 				}

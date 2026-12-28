@@ -126,12 +126,12 @@ func readStatsPage(database *sql.DB, state statsState, window *statsRange, met m
 		SELECT tc.rowid, COALESCE(tc.timestamp_unix_nano, 0), tc.id, COALESCE(tc.session_id, ''),
 		       COALESCE(tc.tool, ''), COALESCE(tc.input, ''), COALESCE(tc.timestamp, ''),
 		       CASE WHEN typeof(tc.is_error) = 'integer' AND tc.is_error IN (0, 1) THEN tc.is_error END,
-		       tc.latency_ms, tc.latency_state, tc.latency_authority, LENGTH(tc.output),
+		       tc.latency_ms, tc.latency_state, tc.latency_authority, ktx_text_length(tc.output),
 		       COALESCE(cd.profile, ''), COALESCE(cd.route, ''),
 		       COALESCE(cd.disposition, '`+CompressionDispositionUnobserved+`'),
 		       COALESCE(cd.passthrough_reason, '') = 'runtime_replaced',
 		       COALESCE(cd.artifact_id, '') <> COALESCE(c.id, ''), COALESCE(cd.observed_at, ''),
-		       c.id IS NOT NULL, LENGTH(c.output)
+		       c.id IS NOT NULL, ktx_text_length(c.output)
 		FROM tool_calls tc
 		LEFT JOIN compression_dispositions cd ON cd.source_id = tc.id AND cd.rowid <= ?
 		LEFT JOIN compressed c ON c.id = (

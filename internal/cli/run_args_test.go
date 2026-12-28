@@ -66,7 +66,7 @@ func TestRunArgumentOwnership(t *testing.T) {
 				{name: "help before", args: []string{"run", "--help"}, help: true},
 				{name: "help after", args: []string{"run", "CHILD", "--help"}, help: true},
 				{name: "help last false", args: []string{"run", "--help", "CHILD", "--help=false"}},
-				{name: "global format", args: []string{"--format", "text", "run", "CHILD"}},
+				{name: "global format", args: []string{"--format", "text", "run", "CHILD"}, usage: true},
 				{name: "consumed global format", args: []string{"--format", "--help", "run", "CHILD"}, usage: true},
 				{name: "consumed collection value", args: []string{"run", "CHILD", "--collection=--help"}, usage: true},
 				{name: "missing executable", args: []string{"run"}, usage: true},

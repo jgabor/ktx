@@ -368,7 +368,7 @@ func runBenchCompare(args []string, opts Options, stdout, stderr io.Writer) int 
 			return code
 		}
 		if !report.Eligible {
-			return 1
+			return reportNegativeResult(stderr, "bench compare", "preflight not eligible: "+strings.Join(report.Reasons, ", "), "fix the listed reasons and run --preflight again")
 		}
 		return ExitOK
 	}
@@ -407,11 +407,18 @@ func runBenchCompare(args []string, opts Options, stdout, stderr io.Writer) int 
 	if renderCode := renderExperimentValue(stdout, summary, format, experiment.RenderSummary); renderCode != ExitOK {
 		return renderCode
 	}
-	return code
+	if code != 0 {
+		return reportNegativeResult(stderr, "bench compare", "target not met; too few valid measured attempts", "ktx bench validate "+filepath.Base(dir))
+	}
+	return ExitOK
 }
 
 func runBenchCorpus(args []string, opts Options, stdout, stderr io.Writer) int {
-	if len(args) == 0 || args[0] != "generate" {
+	if len(args) == 0 {
+		printBenchSubcommandHelp(stderr, "corpus")
+		return ExitUsage
+	}
+	if args[0] != "generate" {
 		printError(stderr, usageError("ktx bench corpus: usage: ktx bench corpus generate [--output DIR]"), opts.Format)
 		return ExitUsage
 	}
@@ -468,7 +475,7 @@ func runBenchValidate(args []string, opts Options, stdout, stderr io.Writer) int
 		return code
 	}
 	if valid, _ := report["valid"].(bool); !valid {
-		return 1
+		return reportNegativeResult(stderr, "bench validate", strings.Join(experiment.ValidationFailures(report), "; "), "")
 	}
 	return ExitOK
 }
@@ -597,7 +604,7 @@ func runBenchRank(args []string, opts Options, stdout, stderr io.Writer) int {
 	}
 	runner := experiment.NewRunner()
 	pairs := make([]experiment.PairResult, 0, len(candidates))
-	exitCode := ExitOK
+	var missed []string
 	for _, candidateID := range candidates {
 		experimentID := campaignID + "-" + candidateID
 		_, summary, code, err := runner.Compare(ctx, experiment.CompareOptions{
@@ -617,7 +624,7 @@ func runBenchRank(args []string, opts Options, stdout, stderr io.Writer) int {
 			return exitCodeOf(runErr)
 		}
 		if code != 0 {
-			exitCode = 1
+			missed = append(missed, candidateID)
 		}
 		pair := experiment.PairResult{CandidatePipeline: candidateID, ExperimentID: experimentID, ExperimentDir: filepath.Join(dataDir, experimentID), ExitCode: code, Summary: summary}
 		pairs = append(pairs, pair)
@@ -644,7 +651,10 @@ func runBenchRank(args []string, opts Options, stdout, stderr io.Writer) int {
 	} else if code := encodeExperimentJSON(stdout, ranking); code != ExitOK {
 		return code
 	}
-	return exitCode
+	if len(missed) > 0 {
+		return reportNegativeResult(stderr, "bench rank", "target not met for "+strings.Join(missed, ", "), "ktx bench validate "+campaignID+"-"+missed[0])
+	}
+	return ExitOK
 }
 
 // benchRunnerError classifies a comparison that could not run: an option the

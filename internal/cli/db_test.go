@@ -40,7 +40,7 @@ import (
 //   - --path override prints the override verbatim (per-invocation, not
 //     persisted; the second call without --path still prints the
 //     default).
-//   - `ktx db` (no subcommand) defaults to `ktx db path`.
+//   - `ktx db` (no subcommand) prints its help on stderr and exits 1.
 //   - unknown subcommand returns usage exit 1.
 //   - --help exits 0 with help on stdout.
 func TestRunDBWith_PathResolution(t *testing.T) {
@@ -96,18 +96,15 @@ func TestRunDBWith_PathResolution(t *testing.T) {
 		}
 	})
 
-	t.Run("no subcommand defaults to path", func(t *testing.T) {
-		tmp := testutil.WithTempXDG(t)
-		want := filepath.Join(tmp, "share", "ktx", "ktx.db")
-		t.Setenv("KTX_DB", "")
-
+	t.Run("no subcommand prints help on stderr", func(t *testing.T) {
+		testutil.WithTempXDG(t)
 		var stdout, stderr bytes.Buffer
 		code := runDBWith(nil, Options{Format: FormatJSON}, &stdout, &stderr)
-		if code != ExitOK {
-			t.Fatalf("exit code = %d, want %d (stderr=%q)", code, ExitOK, stderr.String())
+		if code != ExitUsage {
+			t.Fatalf("exit code = %d, want %d (stderr=%q)", code, ExitUsage, stderr.String())
 		}
-		if got := strings.TrimSpace(stdout.String()); got != want {
-			t.Errorf("stdout = %q, want %q", got, want)
+		if stdout.Len() != 0 || !strings.Contains(stderr.String(), "ktx db") {
+			t.Errorf("stdout = %q, stderr = %q, want help on stderr only", stdout.String(), stderr.String())
 		}
 	})
 

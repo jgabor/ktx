@@ -28,20 +28,14 @@ import (
 // Each subtest is a t.Run block with a small table of name/args/expected
 // fields so the surface is enumerable without a giant switch.
 func TestRunWith_Dispatch(t *testing.T) {
-	t.Run("no args prints help and exits 0", func(t *testing.T) {
+	t.Run("no args prints help on stderr and exits 1", func(t *testing.T) {
 		var stdout, stderr bytes.Buffer
 		code := runWith(nil, &stdout, &stderr)
-		if code != ExitOK {
-			t.Fatalf("exit code = %d, want %d (stderr=%q)", code, ExitOK, stderr.String())
+		if code != ExitUsage {
+			t.Fatalf("exit code = %d, want %d (stderr=%q)", code, ExitUsage, stderr.String())
 		}
-		if !strings.Contains(stdout.String(), "ktx") {
-			t.Errorf("stdout missing 'ktx' header: %q", stdout.String())
-		}
-		if !strings.Contains(stdout.String(), "Commands:") {
-			t.Errorf("stdout missing 'Commands:' section: %q", stdout.String())
-		}
-		if stderr.Len() != 0 {
-			t.Errorf("stderr should be empty, got %q", stderr.String())
+		if stdout.Len() != 0 || !strings.Contains(stderr.String(), "Commands:") {
+			t.Errorf("stdout = %q, stderr = %q, want help on stderr only", stdout.String(), stderr.String())
 		}
 	})
 

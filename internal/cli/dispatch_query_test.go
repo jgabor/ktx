@@ -529,7 +529,7 @@ func TestRunWith_BenchReportDispatched(t *testing.T) {
 			"run --replay <session-id>",
 			"usage/cost/cache DRIFT exit 0",
 			"run --replay-file <path>",
-			"failure_class=replay-fixture-verification-failed",
+			"drift emits evidence and exits 6",
 			"export [--output <path|->] <session-id>",
 			"review raw stream",
 		} {
@@ -539,7 +539,7 @@ func TestRunWith_BenchReportDispatched(t *testing.T) {
 		}
 	})
 
-	t.Run("ktx bench with no subcommand prints help via dispatch registry", func(t *testing.T) {
+	t.Run("ktx bench with no subcommand prints help on stderr via dispatch registry", func(t *testing.T) {
 		path := t.TempDir() + "/ktx.db"
 		t.Setenv("KTX_DB", path)
 		d, err := dbpkg.Open(path)
@@ -550,11 +550,11 @@ func TestRunWith_BenchReportDispatched(t *testing.T) {
 
 		var stdout, stderr bytes.Buffer
 		code := runWith([]string{"bench"}, &stdout, &stderr)
-		if code != ExitOK {
-			t.Fatalf("exit code = %d, want %d (stderr=%q)", code, ExitOK, stderr.String())
+		if code != ExitUsage {
+			t.Fatalf("exit code = %d, want %d (stderr=%q)", code, ExitUsage, stderr.String())
 		}
-		if !strings.Contains(stdout.String(), "ktx bench") {
-			t.Errorf("stdout missing ktx bench header: %q", stdout.String())
+		if stdout.Len() != 0 || !strings.Contains(stderr.String(), "ktx bench") {
+			t.Errorf("stdout = %q, stderr = %q, want help on stderr only", stdout.String(), stderr.String())
 		}
 	})
 

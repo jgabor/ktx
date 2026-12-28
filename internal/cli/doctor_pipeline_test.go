@@ -88,7 +88,7 @@ func TestDoctorPipelineConfigStates(t *testing.T) {
 			}
 			before := doctorSnapshot(t, root)
 			var out, stderr bytes.Buffer
-			if code := runDoctorWith(nil, Options{Format: FormatJSON}, &out, &stderr); code != ExitInternal || stderr.Len() != 0 {
+			if code := runDoctorWith(nil, Options{Format: FormatJSON}, &out, &stderr); code != ExitNegativeResult || !strings.Contains(stderr.String(), "result negative (exit 6)") {
 				t.Fatalf("missing DB: code=%d stderr=%s", code, &stderr)
 			}
 			report := decodeDoctorReport(t, out.Bytes())
@@ -235,7 +235,7 @@ func TestDoctorInvalidConfigStatusAndReadinessPrecedence(t *testing.T) {
 	seedDoctorDatabase(t, dbPath, nil)
 	writeDoctorConfig(t, path, "unknown=true")
 	var out, stderr bytes.Buffer
-	if code := runDoctorWith(nil, Options{Format: FormatJSON}, &out, &stderr); code != ExitInternal || stderr.Len() != 0 {
+	if code := runDoctorWith(nil, Options{Format: FormatJSON}, &out, &stderr); code != ExitNegativeResult || !strings.Contains(stderr.String(), "result negative (exit 6)") {
 		t.Fatalf("code=%d stderr=%s", code, &stderr)
 	}
 	report := decodeDoctorReport(t, out.Bytes())

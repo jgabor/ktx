@@ -47,11 +47,44 @@ when it looks like `--help` or `--format`; use `--name=value` for clarity.
 The first standalone `--` ends option handling, and the command still validates
 its remaining operands. Boolean flags such as `--help` accept `=false`.
 Local `--format` overrides the global format, with the last local value winning;
-an empty final format is invalid. Raw I/O commands take no `--format`. Commands
-that print only a JSON document (`db report`, `bench show` without
-`--current-cost`, `bench export`, `bench screen`, and `telemetry` input commands)
-reject `--format text`. Every command rejects arguments it does not use. Unknown
-IDs exit `2`, and an ID that is already stored exits `3`.
+an empty final format is invalid. Every command rejects arguments it does not use.
+A command group without a subcommand, such as `ktx db` or `ktx prices`, does
+nothing: it prints its help on stderr and exits `1`. `ktx stats` and
+`ktx optimize` do work on their own.
+
+## Output Formats
+
+Commands that print records or reports default to JSON; `--format text` is the
+only switch, and there is no `--json`. When you only need to read the result, use
+`--format text` for `stats`, `stats breakdown`, `stats refetch`, `doctor`,
+`config show`, and `plugin list`: it is usually shorter. Keep JSON for
+`stats summary` and for anything a program parses.
+
+Commands that print a raw value, stored bytes, or an ID (`read`, `decompress`,
+`compress`, `write`, `hook`, `run`, `db path`, `prices path`) reject `--format`
+before and after the command name; after `ktx run`, it belongs to the wrapped
+command. Commands that print only a JSON document (`db report`, `bench show`
+without `--current-cost`, `bench export`, `bench screen`, and `telemetry` input
+commands) reject `--format text`.
+
+## Exit Codes
+
+| Code | Meaning                                                             |
+| ---- | ------------------------------------------------------------------- |
+| `0`  | Completed                                                           |
+| `1`  | Usage error, including an ID of the wrong kind                      |
+| `2`  | Not found                                                           |
+| `3`  | Conflict with something already stored or in use                    |
+| `4`  | Internal error, or a dependency such as Docker is missing or failed |
+| `5`  | The database schema is newer than this binary                       |
+| `6`  | A check completed and its result is negative                        |
+
+Exit `6` is an answer, not an error: the command worked, so read the reason
+instead of retrying it unchanged. One line on stderr says so and gives the reason;
+the report on stdout is complete. It comes from `bench validate`, `bench compare`
+(also with `--preflight`), `bench rank`, `bench run --replay` and `--replay-file`,
+`stats live-validation`, `optimize` when `blocked` or `incomplete`, and `doctor`
+when a check fails.
 
 ```bash
 ktx init --project=false opencode --show --help=false
@@ -110,9 +143,9 @@ embedded, so no checkout is needed. The default 24 benchmark launch allowance
 includes setup/retries, not provider requests or USD. Five complete qualified
 pairs and runtime-token improvement establish only the controlled cohort. Cost
 availability is independent; `--pricing-snapshot` is optional. Commands never
-prompt; reports include next commands. Exit 0 means report produced, even for
-blocked/incomplete; inspect outcome/eligibility. Errors use exits 1 usage, 2 missing
-result, 3 conflict, 4 integrity/I/O.
+prompt; reports include next commands. Exit 0 means `screened`, `ready`, or
+`no_change`; inspect eligibility. `blocked` and `incomplete` exit 6 with the reason
+on stderr. Errors use exits 1 usage, 2 missing result, 3 conflict, 4 integrity/I/O.
 
 Apply/rollback retries are no-ops. Rollback restores original bytes/mode/group or
 absence only when later edits are absent. Rolled-back IDs are retired. Another
@@ -346,9 +379,10 @@ ktx read <tool-call-id>
 ```
 
 `get` prints the record of a tool call or, failing that, a session. `read`
-prints only a tool call's original output, verbatim; a session ID is a usage
-error (exit `1`) that names `ktx get <id>`. Neither addresses compressed rows.
-Not found is normally exit `2`.
+prints only a tool call's original output, verbatim. Tool-call, session, and
+compressed IDs look alike; giving `read`, `get`, `compress`, or `decompress` the
+wrong kind is a usage error (exit `1`) that says what the ID is and which command
+takes it. An ID that names nothing exits `2`.
 
 ## Sidecar Input
 
@@ -449,7 +483,7 @@ schema 6 summaries remain unchanged historical evidence.
 `ktx run --collection=<id> opencode ...`. It reads one half-open `[from,to)`
 window, validates the pinned `keep-ends:73:1` controlled artifacts, and reports
 delivery, disposition, outcome, distinct-cue recovery, wrapper-run, latency, and
-continuity gates. It emits a structured blocked report and exits 3 when any
+continuity gates. It emits a structured blocked report and exits 6 when any
 required population or authority is insufficient. The command is read-only.
 
 Ordinary `telemetry record` is an adapter-facing best-effort write command. It

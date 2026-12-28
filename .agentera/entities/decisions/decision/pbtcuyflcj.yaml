@@ -1,0 +1,19 @@
+id: pbtcuyflcj
+artifact: decisions
+record:
+  date: 2026-12-28
+  question: Which rules does every ktx command follow for command groups without a subcommand, IDs of the wrong kind, output formats, and a completed check whose answer is no?
+  context: "The maintainer asked for a command surface with no exception that requires knowing how ktx works inside. `ktx prices` on its own fetched and rewrote a file, `ktx db` printed a path, `ktx bench` printed help with exit 0, and other groups failed. Tool-call, session and compressed IDs look alike, and the wrong kind reported only not found. Two commands took `--json`, and commands that print a raw value ignored or half rejected `--format`. A completed check with a negative result exited 0, 1, 3 or 4 depending on the command, often with nothing on stderr. On generated data, text output used 9% to 64% fewer tokens than JSON (OpenAI tokenizer) for stats, breakdown, refetch, doctor, config show and plugin list, and 12% more for stats summary."
+  alternatives:
+    - name: One rule each - help on stderr and exit 1, an error that names the ID kind and its command, JSON by default with --format as the only switch, and exit code 6 with a sentence for a negative result
+      status: chosen
+    - name: A group without a subcommand prints help and exits 0
+      status: rejected
+    - name: Text as the default output format
+      status: rejected
+    - name: Exit 1 for a negative result, as grep and diff do
+      status: rejected
+  choice: "A command group that does no work of its own, and `ktx` alone, prints the text of `--help` on stderr and exits 1; `ktx stats` and `ktx optimize` do real work and keep it. `read`, `get`, `compress` and `decompress` exit 1 for an ID of the wrong kind, say what it is and name a command that takes it; an ID that does not exist exits 2. Commands that print records or reports default to JSON, `--format` is the only switch and `--json` is gone; help and the bundled skill recommend `--format text` when an agent only needs to read the result, except for stats summary. Commands that print a raw value, stored bytes or an ID reject `--format` in every position. A command that did its job and answers no exits 6 and prints one line on stderr that says the check completed, the result is negative, and why; commands that could not do their job keep codes 1 to 5. `ktx optimize` exits 6 for blocked and incomplete outcomes, `optimize show` only inspects and exits 0, and informational replay drift stays 0. The benchmark runner's own codes, which retained records store, are unchanged."
+  reasoning: "Exit 0 for a bare group would let a script that runs `ktx prices` and expects an update believe it happened. Text by default would break every script that parses output for a small absolute saving, and JSON as the default is already a firm decision that this one keeps; a recommendation gets agents most of the saving. Exit 1 is already the usage code of every command, so a negative result needs its own number to stay distinct from a mistyped flag. A number alone does not tell an agent anything, so the sentence carries the meaning and the number serves scripts. All of it breaks callers, so it ships together in 0.4.0."
+  confidence: firm
+  feeds_into: "Every command's help and exit codes, the all-commands test, the bundled ktx skill, the pipeline and development guides, and the changelog. Narrows the open command surface discussion (TODO gzwgisdpzn) to the read and write, and compress and decompress redesign. Keeps the recovery path decision (hsgbnahzew), its footer and its direct recovery rule unchanged."

@@ -80,6 +80,10 @@ type RegisterOptions struct {
 	// impose any envelope on stdout.
 	PassthroughStdout bool
 
+	// ForwardsArgs marks a verb whose arguments belong to a wrapped command,
+	// so a --format or --help after the verb is not ktx's.
+	ForwardsArgs bool
+
 	// FormatDefault is the seed for --format extraction. FormatJSON
 	// for the query commands (ktx get / ktx list / ktx bench report);
 	// "" for PassthroughStdout verbs and verbs that ignore format
@@ -98,6 +102,10 @@ type RegisterOptions struct {
 	// subcommand that is not listed here cannot run. Nil means the command
 	// has none.
 	Subcommands []string
+
+	// RunsBare marks a command group that does work without a subcommand.
+	// Any other group prints its help on stderr and exits 1.
+	RunsBare bool
 
 	// ParseArgs lets a verb consume command-specific flags before the shared
 	// flag set runs. Parsed values are carried to the command in
@@ -133,6 +141,10 @@ type DispatchContext struct {
 	// --format if given, else FormatDefault, else "". Verbs that
 	// ignore format (PassthroughStdout=true) leave it untouched.
 	Format string
+
+	// FormatSet reports that --format was given, before or after the command
+	// name. Commands that print a raw value use it to reject the flag.
+	FormatSet bool
 
 	// Stdin is os.Stdin when NeedsStdin is true; nil otherwise. A
 	// verb that reads stdin without setting NeedsStdin would block
@@ -279,7 +291,17 @@ func runRegisteredVerb(verb string, reg registeredVerb, args []string, global Op
 	// query-render flag and extractFormat continues to handle it in
 	// either position (per get_test.go:9, list_test.go:5).
 	formatStr := reg.opts.FormatDefault
-	if !reg.opts.PassthroughStdout {
+	formatSet := global.FormatSet
+	if reg.opts.PassthroughStdout {
+		if !reg.opts.ForwardsArgs {
+			local, _ := extractFormat(rest)
+			formatSet = formatSet || local != ""
+		}
+		if formatSet {
+			printError(stderr, rawOutputError("ktx "+verb), FormatJSON)
+			return ExitUsage
+		}
+	} else {
 		if global.Format != "" {
 			formatStr = global.Format
 		}
@@ -290,6 +312,7 @@ func runRegisteredVerb(verb string, reg registeredVerb, args []string, global Op
 		}
 		rest = afterFormat
 		if extracted != "" {
+			formatSet = true
 			formatStr = extracted
 		}
 	}
@@ -311,7 +334,7 @@ func runRegisteredVerb(verb string, reg registeredVerb, args []string, global Op
 	fs.BoolVar(&subQuiet, "quiet", false, "suppress non-essential output")
 	fs.BoolVar(&subQuiet, "q", false, "suppress non-essential output (shorthand)")
 	flagArgs := rest
-	if verb != "run" {
+	if !reg.opts.ForwardsArgs {
 		// Common booleans are interspersed, but never taken from bound values
 		// or from the escaped tail. Keep explicit false and occurrence order.
 		var common, command []string
@@ -354,6 +377,10 @@ func runRegisteredVerb(verb string, reg registeredVerb, args []string, global Op
 			return ExitOK
 		}
 		return renderHelp(reg.opts.Help, stdout)
+	}
+	if reg.opts.Subcommands != nil && !reg.opts.RunsBare && fs.NArg() == 0 {
+		_ = renderHelp(reg.opts.Help, stderr)
+		return ExitUsage
 	}
 	if tail := fs.Args(); reg.opts.Subcommands != nil && len(tail) > 0 && !slices.Contains(reg.opts.Subcommands, tail[0]) {
 		printError(stderr, usageError("ktx %s: unknown subcommand %q; run 'ktx %s --help'", verb, tail[0], verb), formatStr)
@@ -416,6 +443,7 @@ func runRegisteredVerb(verb string, reg registeredVerb, args []string, global Op
 		Args:        fs.Args(),
 		ParsedArgs:  parsedArgs,
 		Format:      formatStr,
+		FormatSet:   formatSet,
 		Stdin:       stdin,
 		Stdout:      stdout,
 		Stderr:      stderr,
@@ -455,6 +483,12 @@ func runRegisteredVerb(verb string, reg registeredVerb, args []string, global Op
 // document with no text form. Printing JSON anyway would ignore the request.
 func jsonOnlyError(command string) error {
 	return usageError("%s prints JSON only; --format text is not supported", command)
+}
+
+// rawOutputError rejects --format for a command that prints a raw value, stored
+// bytes or an ID, which look the same in every format.
+func rawOutputError(command string) error {
+	return usageError("%s prints its output as is; --format is not supported", command)
 }
 
 // renderHelp invokes the registered renderer or reports that help is

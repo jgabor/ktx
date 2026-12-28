@@ -70,9 +70,10 @@ func TestBenchComparePreflightIsDBFreeAndKeepsMachineOutputSeparated(t *testing.
 		t.Setenv("KTX_DB", databasePath)
 		var stdout, stderr bytes.Buffer
 		code := runBenchCompare([]string{"--preflight", "--repo-root", root, "--spec", "exact-match", "--task", "crossfile-nav", "--format", "json"}, Options{Format: FormatJSON}, &stdout, &stderr)
-		if code != 1 {
-			t.Fatalf("code = %d, want 1; stderr = %s", code, stderr.String())
+		if code != ExitNegativeResult {
+			t.Fatalf("code = %d, want %d; stderr = %s", code, ExitNegativeResult, stderr.String())
 		}
+		assertNegativeResultLine(t, stderr.String(), "bench compare", "preflight not eligible")
 		var report map[string]any
 		if err := json.Unmarshal(stdout.Bytes(), &report); err != nil {
 			t.Fatalf("stdout is not clean JSON: %v\n%s", err, stdout.String())
@@ -99,7 +100,7 @@ func TestBenchComparePreflightIsDBFreeAndKeepsMachineOutputSeparated(t *testing.
 		for _, tc := range []struct {
 			model, reason string
 			code          int
-		}{{"openai/test", "", ExitOK}, {"openai/other", "runtime_config_invalid", 1}} {
+		}{{"openai/test", "", ExitOK}, {"openai/other", "runtime_config_invalid", ExitNegativeResult}} {
 			var stdout, stderr bytes.Buffer
 			code := runBenchCompare([]string{"--preflight", "--repo-root", root, "--spec", "exact-match", "--task", "crossfile-nav", "--model", tc.model, "--variant", "high", "--runtime-config", path, "--format", "json"}, Options{Format: FormatJSON}, &stdout, &stderr)
 			var report struct {

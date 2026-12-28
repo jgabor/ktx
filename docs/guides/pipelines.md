@@ -171,9 +171,12 @@ establish real provider performance or physical power-loss behavior.
 | `blocked`    | Unsupported changes, absent prerequisites/authority, or invalid evidence; fix the reason before a new cycle.               |
 | `incomplete` | Interrupted, exhausted, or unavailable qualification; inspect retained partial evidence, never apply it.                   |
 
-Exit 0 means a report was produced, even a blocked or incomplete one. It does
-not mean optimization succeeded. Inspect `outcome` and `apply_eligible`. Error envelopes
-go to stderr: 1 usage, 2 missing result, 3 mutation conflict, 4 I/O/integrity.
+Exit 0 means the outcome is `screened`, `ready`, or `no_change`. It does not mean
+a result can be applied, so inspect `outcome` and `apply_eligible`. A `blocked` or
+`incomplete` outcome exits 6: the command worked and the answer is no, and one line
+on stderr says why. `ktx optimize show` exits 0 for any stored outcome. Error
+envelopes go to stderr: 1 usage, 2 missing result, 3 mutation conflict, 4
+I/O/integrity.
 Mutation success reports use `preview`, `applied`, `rolled_back`, or `noop`.
 JSON and text output carry the same facts. Commands never prompt, and help and
 reports show inputs and next commands without needing this document.
@@ -284,8 +287,9 @@ will compress safely. The report's `path` remains the database path; the config
 path is in `pipeline_config.detail`.
 
 Warnings yield `degraded` and exit 0 unless an error finding also exists.
-Invalid or inaccessible configuration yields an error finding and exit 4,
-not a usage error. Independent configuration findings remain visible with
+Invalid or inaccessible configuration yields an error finding and exit 6,
+not a usage error: the diagnosis worked and its result is negative. One line on
+stderr names the failed checks. Independent configuration findings remain visible with
 ordinary database findings, including a missing database. Classified
 security/readiness failures retain the existing single CLI error envelope and
 take precedence over the health report. Doctor does not create a missing
@@ -649,8 +653,8 @@ explicit-collection windows. Its closed `ktx.stats.live-validation/v1` JSON
 contract reports each hard gate as `qualified` or `blocked`, uses only linked
 future evidence, and validates the checked-in controlled matrix and receipt.
 Installed operation may override those artifact paths with `--matrix` and
-`--receipt`. A blocked report exits with the conflict status after emitting the
-report. Readiness can prepare a supported older schema; the report itself is
+`--receipt`. A blocked report exits 6 after emitting the report, and one line on
+stderr names what blocks it. Readiness can prepare a supported older schema; the report itself is
 read-only afterward.
 Summary schema 11 omits outcomes, delivery rates, cost views, and cache detail.
 Callers that need delivery groups should invoke the breakdown schema 5 command.
@@ -1099,8 +1103,9 @@ this product-routing projection.
 
 `PASS` exits 0. A usage, cost, or cache mismatch is informational `DRIFT` and
 also exits 0 so existing consumers remain compatible. Hash or parser mismatch
-is `FAIL` and exits 4. A missing recorded stream exits 2; selector and format
-errors exit 1; database and output failures exit 4.
+is `FAIL` and exits 6: the replay completed with a negative result, and one line
+on stderr says which check failed. A missing recorded stream exits 2; selector and
+format errors exit 1; database and output failures exit 4.
 
 ### Version 1 fixture contract
 
@@ -1135,9 +1140,9 @@ fixtures keep their expected figures.
 Malformed or unsupported fixtures fail before evaluation with exit 1,
 `failure_class=invalid-replay-fixture`, and a correction. A well-formed fixture
 always emits inspectable replay evidence; any hash, parser, usage, cost, cache,
-pipeline, or compression expectation mismatch produces `consistency=FAIL`,
-`failure_class=replay-fixture-verification-failed`, and exit 4. Output write
-failures also exit 4. Only a complete match exits 0; unlike database replay,
+pipeline, or compression expectation mismatch produces `consistency=FAIL` and
+exit 6, and one line on stderr names the checks that failed. Output write
+failures exit 4. Only a complete match exits 0; unlike database replay,
 fixture drift is never informational.
 
 ### Authoritative export and refresh
@@ -2048,8 +2053,8 @@ treatment, not cache-aware scheduling or `bench rank`. No-option comparisons and
 old archives keep their existing contracts. The limit is retained in the
 manifest's `estimated_cost_limit`. Stops retain `execution-stop.json` with a
 reason and the triggering attempt; all attempt evidence and partial usage stay
-in place. Budget/coverage stops return exit 1 with a partial summary, while
-existing evidence errors return exit 2 and can leave summary regeneration for
+in place. Budget/coverage stops exit 6 with a partial summary, while evidence
+errors exit 4 and can leave summary regeneration for
 inspection. A missing counterpart cannot count as a complete pair. A complete
 pair may return success if its last attempt crosses the limit with complete
 coverage. Validation/regeneration also reject an attempt launched after a

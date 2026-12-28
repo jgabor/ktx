@@ -2,6 +2,7 @@ package experiment
 
 import (
 	"fmt"
+	"strings"
 )
 
 func ValidateExperiment(experimentDir string) (map[string]any, error) {
@@ -313,4 +314,32 @@ func RequireValidExperiment(experimentDir string) (map[string]any, error) {
 		return report, fmt.Errorf("experiment validation failed")
 	}
 	return report, nil
+}
+
+// ValidationFailures says in words why a ValidateExperiment report is not valid.
+func ValidationFailures(report map[string]any) []string {
+	var failures []string
+	if met, _ := report["target_met"].(bool); !met {
+		failures = append(failures, "target not met; too few valid measured attempts")
+	}
+	if match, _ := report["summary_byte_match"].(bool); !match {
+		failures = append(failures, "summary.json does not match the retained evidence")
+	}
+	checks, _ := report["attempt_checks"].([]map[string]any)
+	invalid := 0
+	for _, check := range checks {
+		if valid, _ := check["valid"].(bool); !valid {
+			invalid++
+		}
+	}
+	if invalid > 0 {
+		failures = append(failures, fmt.Sprintf("%d of %d attempts failed their checks", invalid, len(checks)))
+	}
+	if reasons, _ := report["methodology_reasons"].([]string); len(reasons) > 0 {
+		failures = append(failures, "methodology: "+strings.Join(reasons, ", "))
+	}
+	if len(failures) == 0 {
+		failures = append(failures, "the report on stdout lists the reasons")
+	}
+	return failures
 }

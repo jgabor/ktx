@@ -87,9 +87,14 @@ func readLogic(args []string, db **dbpkg.DB, stdout io.Writer) (any, error) {
 	record, err := (*db).GetRecord(id)
 	if err != nil {
 		if errors.Is(err, dbpkg.ErrNotFound) {
-			return nil, notFoundError("ktx read: record %q not found", id)
+			return nil, missingIDError("ktx read", *db, id, "tool call")
 		}
 		return nil, internalError("ktx read: get record: %v", err)
+	}
+
+	call, ok := record.(*dbpkg.ToolCall)
+	if !ok {
+		return nil, missingIDError("ktx read", *db, id, "tool call")
 	}
 
 	// GetRecord has copied the row into Go-owned values. Release the
@@ -98,10 +103,6 @@ func readLogic(args []string, db **dbpkg.DB, stdout io.Writer) (any, error) {
 	*db = nil
 	_ = database.Close()
 
-	call, ok := record.(*dbpkg.ToolCall)
-	if !ok {
-		return nil, usageError("ktx read: %q is a session, which has no output; run `ktx get %s` for its record", id, id)
-	}
 	if _, err := io.WriteString(stdout, call.Output); err != nil {
 		return nil, internalError("ktx read: write output: %v", err)
 	}
@@ -144,7 +145,8 @@ func printReadHelp(w io.Writer) {
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Exit codes:")
 	fmt.Fprintln(w, "  0  output printed (an empty output prints nothing)")
-	fmt.Fprintln(w, "  1  usage error (missing/invalid argument, unknown flag, session ID)")
+	fmt.Fprintln(w, "  1  usage error (missing/invalid argument, unknown flag, an ID that names")
+	fmt.Fprintln(w, "     something else; the error says what it is and which command takes it)")
 	fmt.Fprintln(w, "  2  record not found")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Output: the original bytes, verbatim. No JSON wrapping, no added newline, and")

@@ -118,6 +118,7 @@ type optimizeResult struct {
 func init() {
 	Register("optimize", RegisterOptions{
 		Subcommands:    []string{"apply", "rollback", "show"},
+		RunsBare:       true,
 		Description:    "Screen and qualify configs; inspect, preview, apply, or roll back results",
 		DatabaseAccess: DatabaseNone, FormatDefault: FormatJSON,
 		Help: printOptimizeHelp, ParseArgs: parseOptimizeArgs,
@@ -235,6 +236,10 @@ func optimizeCommand(ctx *DispatchContext) (any, error) {
 	} else {
 		err = json.NewEncoder(ctx.Stdout).Encode(result)
 	}
+	// show inspects a stored result, so it completes whatever the outcome was.
+	if err == nil && len(ctx.Args) == 0 && (result.Outcome == "blocked" || result.Outcome == "incomplete") {
+		return result, exitWith(reportNegativeResult(ctx.Stderr, "optimize", result.Outcome+": "+strings.Join(result.Reasons, ", "), "ktx optimize show "+result.ID+" --format text"))
+	}
 	return result, err
 }
 
@@ -272,8 +277,14 @@ func printOptimizeHelp(w io.Writer) {
 	fmt.Fprintln(w, "Live prerequisites: docker on PATH, an existing ktx-bench image with pinned OpenCode 1.18.5/collector support,")
 	fmt.Fprintln(w, "and OpenCode auth at $HOME/.local/share/opencode/auth.json. Missing/mismatched inputs block before model calls.")
 	fmt.Fprintln(w, "Qualification task, corpus and scoring spec are embedded; no source checkout is required and optimize never builds an image.")
-	fmt.Fprintln(w, "Exit 0: report produced, including blocked/incomplete/no_change; inspect outcome and apply_eligible, not exit alone.")
-	fmt.Fprintln(w, "Errors: 1 usage, 2 missing result, 3 apply/rollback conflict, 4 I/O/integrity. Commands never prompt.")
+	fmt.Fprintln(w, "Exit codes:")
+	fmt.Fprintln(w, "  0  screened, no_change or ready; inspect apply_eligible, not exit alone. show exits 0 for any stored outcome")
+	fmt.Fprintln(w, "  1  usage error")
+	fmt.Fprintln(w, "  2  result not found")
+	fmt.Fprintln(w, "  3  apply or rollback conflict")
+	fmt.Fprintln(w, "  4  I/O or integrity failure")
+	fmt.Fprintln(w, "  6  check completed, result negative: the outcome is blocked or incomplete; stderr says why")
+	fmt.Fprintln(w, "Commands never prompt.")
 	fmt.Fprintln(w, "Start: ktx optimize --format text; inspect: ktx optimize show <result-id> --format text.")
 	fmt.Fprintln(w, "Only with explicit paid consent: ktx optimize --live --model provider/name. Then apply <result-id> --dry-run before apply.")
 }

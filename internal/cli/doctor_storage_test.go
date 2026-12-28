@@ -67,7 +67,7 @@ func TestDoctorStorageFormatsAndReadOnly(t *testing.T) {
 			t.Run(fmt.Sprintf("%s/present=%t", format, present), func(t *testing.T) {
 				root, _ := doctorConfigRoot(t)
 				path := filepath.Join(root, "data", "ktx", "ktx.db")
-				wantCode := ExitInternal
+				wantCode := ExitNegativeResult
 				state := "absent:"
 				if present {
 					seedDoctorDatabase(t, path, nil)
@@ -75,7 +75,7 @@ func TestDoctorStorageFormatsAndReadOnly(t *testing.T) {
 				}
 				before := doctorSnapshot(t, root)
 				var out, stderr bytes.Buffer
-				if code := runDoctorWith(nil, Options{Format: format}, &out, &stderr); code != wantCode || stderr.Len() != 0 {
+				if code := runDoctorWith(nil, Options{Format: format}, &out, &stderr); code != wantCode || (stderr.Len() != 0) != (wantCode == ExitNegativeResult) {
 					t.Fatalf("code=%d want=%d stderr=%s", code, wantCode, &stderr)
 				}
 				if format == FormatJSON {

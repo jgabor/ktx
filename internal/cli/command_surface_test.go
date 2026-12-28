@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -28,7 +30,7 @@ const (
 	formatBoth   = "both"   // JSON and text
 	formatJSON   = "json"   // a JSON document; text is rejected
 	formatStored = "stored" // stored bytes or a protocol; no --format at all
-	formatPlain  = "plain"  // one line of plain text either way
+	formatPlain  = "plain"  // a raw value on one line; no --format at all
 	formatChild  = "child"  // arguments belong to the wrapped command
 )
 
@@ -166,11 +168,9 @@ func eachSurfaceCommand(t *testing.T, check func(t *testing.T, name []string, co
 }
 
 func TestCommandSurfaceCoversEveryCommand(t *testing.T) {
-	// These also run without a subcommand, on top of their listed ones.
-	bare := []string{"optimize", "stats"}
 	var registered []string
 	for verb, command := range dispatchRegistry {
-		if command.opts.Subcommands == nil || slices.Contains(bare, verb) {
+		if command.opts.Subcommands == nil || command.opts.RunsBare {
 			registered = append(registered, verb)
 		}
 		for _, sub := range command.opts.Subcommands {
@@ -251,9 +251,6 @@ func TestCommandSurfaceRejectsExtraArguments(t *testing.T) {
 
 func TestCommandSurfaceHonorsFormat(t *testing.T) {
 	eachSurfaceCommand(t, func(t *testing.T, name []string, command surfaceCommand) {
-		if command.format == formatChild {
-			t.Skip("--format belongs to the wrapped command")
-		}
 		run := func(global string, extra ...string) (int, string, string) {
 			surfaceRoot(t, true)
 			var args []string
@@ -261,6 +258,13 @@ func TestCommandSurfaceHonorsFormat(t *testing.T) {
 				args = []string{"--format", global}
 			}
 			return runSurface(append(append(append(args, name...), command.args...), extra...)...)
+		}
+		if command.format == formatChild {
+			// After the command name it belongs to the wrapped command.
+			if code, stdout, stderr := run("json", "true"); code != ExitUsage || stdout != "" {
+				t.Errorf("global --format: exit=%d stdout=%q stderr=%q, want a usage error", code, stdout, stderr)
+			}
+			return
 		}
 		if code, stdout, stderr := run("", "--format", "surface"); code != ExitUsage || stdout != "" {
 			t.Errorf("--format surface: exit=%d stdout=%q stderr=%q, want a usage error", code, stdout, stderr)
@@ -275,7 +279,25 @@ func TestCommandSurfaceHonorsFormat(t *testing.T) {
 					t.Errorf("text %+v: exit=%d stdout=%q stderr=%q, want a usage error", form, code, stdout, stderr)
 				}
 			}
-		case formatBoth, formatPlain:
+		case formatStored, formatPlain:
+			for _, value := range []string{"json", "text"} {
+				for _, form := range []struct {
+					global string
+					local  []string
+				}{{value, nil}, {"", []string{"--format", value}}, {"", []string{"--format=" + value}}} {
+					code, stdout, stderr := run(form.global, form.local...)
+					if code != ExitUsage || stdout != "" || command.offline && !strings.Contains(stderr, "--format is not supported") {
+						t.Errorf("%+v: exit=%d stdout=%q stderr=%q, want a usage error naming --format", form, code, stdout, stderr)
+					}
+				}
+			}
+			if code, stdout, stderr := run(""); command.offline && (code != ExitOK || stdout == "") {
+				t.Errorf("without --format: exit=%d stdout=%q stderr=%q", code, stdout, stderr)
+			}
+		case formatBoth:
+			if code, stdout, stderr := run("", "--json"); code != ExitUsage || stdout != "" {
+				t.Errorf("--json: exit=%d stdout=%q stderr=%q, want a usage error", code, stdout, stderr)
+			}
 			if !command.offline {
 				return
 			}
@@ -285,13 +307,13 @@ func TestCommandSurfaceHonorsFormat(t *testing.T) {
 				local          []string
 			}{{"json", FormatJSON, nil}, {"", FormatJSON, []string{"--format", "json"}}, {"text", FormatText, nil}, {"", FormatText, []string{"--format=text"}}} {
 				code, stdout, stderr := run(form.global, form.local...)
-				wantJSON := command.format == formatBoth && form.format == FormatJSON
+				wantJSON := form.format == FormatJSON
 				if code != ExitOK || stdout == "" || json.Valid([]byte(stdout)) != wantJSON {
 					t.Errorf("%+v: exit=%d stdout=%.160q stderr=%q", form, code, stdout, stderr)
 				}
 			}
-			if json.Valid([]byte(defaultOut)) != (command.format == formatBoth) {
-				t.Errorf("default output = %.160q", defaultOut)
+			if !json.Valid([]byte(defaultOut)) {
+				t.Errorf("default output = %.160q, want JSON", defaultOut)
 			}
 		}
 	})
@@ -512,4 +534,134 @@ func TestEarlierIDsStayReadable(t *testing.T) {
 			t.Errorf("ktx %s: exit=%d stderr=%q", args[0], code, stderr)
 		}
 	}
+}
+
+// assertNegativeResultLine checks the sentence that explains exit code 6 to a
+// reader who does not know the number.
+func assertNegativeResultLine(t *testing.T, stderr, command, reason string) {
+	t.Helper()
+	var line string
+	for candidate := range strings.Lines(stderr) {
+		if strings.Contains(candidate, "check completed, result negative") {
+			line = strings.TrimSpace(candidate)
+		}
+	}
+	if !strings.HasPrefix(line, "ktx "+command+": check completed, result negative (exit 6): ") || !strings.Contains(line, reason) || !strings.Contains(line, "This is not a command error.") {
+		t.Errorf("stderr = %q, want one line saying why ktx %s answered no (%s)", stderr, command, reason)
+	}
+}
+
+// A group without a subcommand prints the text of --help on stderr and fails,
+// so that a script which expected work does not take it for success.
+func TestCommandSurfaceBareGroupsPrintHelpAndFail(t *testing.T) {
+	groups := [][]string{{}, {"bench", "corpus"}}
+	for verb, command := range dispatchRegistry {
+		if command.opts.Subcommands != nil && !command.opts.RunsBare {
+			groups = append(groups, []string{verb})
+		}
+	}
+	for _, group := range groups {
+		t.Run("ktx "+strings.Join(group, " "), func(t *testing.T) {
+			root, transport := surfaceRoot(t, false)
+			_, help, _ := runSurface(append(slices.Clone(group), "--help")...)
+			code, stdout, stderr := runSurface(group...)
+			if code != ExitUsage || stdout != "" || help == "" || stderr != help {
+				t.Errorf("exit=%d stdout=%q stderr=%.200q, want the --help text on stderr and exit 1", code, stdout, stderr)
+			}
+			if entries, err := os.ReadDir(root); err != nil || len(entries) != 0 || transport.requests != 0 {
+				t.Errorf("entries=%v err=%v requests=%d, want no effect", entries, err, transport.requests)
+			}
+		})
+	}
+}
+
+// An ID of the wrong kind is a usage error that says what the ID is and names a
+// command that works with it.
+func TestCommandSurfaceExplainsWrongKindsOfID(t *testing.T) {
+	ids := map[string]string{"tool call": surfaceCallID, "session": surfaceSessionID, "compressed output": surfaceCompressedID}
+	accepts := map[string][]string{
+		"read": {"tool call"}, "get": {"tool call", "session"}, "compress": {"tool call"}, "decompress": {"compressed output"},
+	}
+	for verb, accepted := range accepts {
+		for kind, id := range ids {
+			t.Run(verb+"/"+kind, func(t *testing.T) {
+				surfaceRoot(t, true)
+				code, stdout, stderr := runSurface(verb, id)
+				if slices.Contains(accepted, kind) {
+					if code != ExitOK || stdout == "" {
+						t.Errorf("exit=%d stdout=%q stderr=%q, want success", code, stdout, stderr)
+					}
+					return
+				}
+				if code != ExitUsage || stdout != "" || !strings.Contains(stderr, "is a "+kind+" ID") {
+					t.Fatalf("exit=%d stdout=%q stderr=%q, want a usage error naming a %s ID", code, stdout, stderr, kind)
+				}
+				_, rest, _ := strings.Cut(stderr, "`ktx ")
+				suggested, _, found := strings.Cut(rest, "`")
+				if !found {
+					t.Fatalf("stderr = %q names no command", stderr)
+				}
+				if code, stdout, stderr := runSurface(strings.Fields(suggested)...); code != ExitOK || stdout == "" {
+					t.Errorf("suggested ktx %s: exit=%d stdout=%q stderr=%q", suggested, code, stdout, stderr)
+				}
+			})
+		}
+	}
+}
+
+// Every command that can answer no is declared, says so in its help, and goes
+// through the one function that explains exit code 6.
+func TestCommandSurfaceExplainsNegativeResults(t *testing.T) {
+	sources, err := filepath.Glob(filepath.Join(repositoryRoot(t), "internal", "cli", "*.go"))
+	if err != nil || len(sources) == 0 {
+		t.Fatalf("sources = %d, err = %v", len(sources), err)
+	}
+	for name := range negativeResults {
+		if _, ok := commandSurface[name]; !ok {
+			t.Errorf("negativeResults lists ktx %s, which is not a command", name)
+		}
+		surfaceRoot(t, false)
+		_, help, _ := runSurface(append(strings.Fields(name), "--help")...)
+		if !strings.Contains(help, "Exit codes:") || !strings.Contains(help, "\n  6  check completed, result negative") {
+			t.Errorf("ktx %s --help does not explain exit code 6", name)
+		}
+	}
+	surfaceRoot(t, false)
+	_, help, _ := runSurface("--help")
+	for code := range ExitNegativeResult + 1 {
+		if !strings.Contains(help, fmt.Sprintf("\n  %d  ", code)) {
+			t.Errorf("ktx --help does not list exit code %d", code)
+		}
+	}
+	calls := regexp.MustCompile(`reportNegativeResult\([^,]+, "([^"]+)"`)
+	reported := map[string]bool{}
+	for _, source := range sources {
+		if strings.HasSuffix(source, "_test.go") || filepath.Base(source) == "negative_result.go" {
+			continue
+		}
+		text := readDocumentationFile(t, source)
+		if filepath.Base(source) != "errors.go" && strings.Contains(text, "ExitNegativeResult") {
+			t.Errorf("%s uses ExitNegativeResult directly; reportNegativeResult prints the reason too", filepath.Base(source))
+		}
+		for _, call := range calls.FindAllStringSubmatch(text, -1) {
+			reported[call[1]] = true
+			if _, ok := negativeResults[call[1]]; !ok {
+				t.Errorf("ktx %s reports a negative result but is not in negativeResults", call[1])
+			}
+		}
+	}
+	for name := range negativeResults {
+		if !reported[name] {
+			t.Errorf("negativeResults lists ktx %s, which never reports one", name)
+		}
+	}
+}
+
+func TestDoctorNegativeResultNamesFailedChecks(t *testing.T) {
+	surfaceRoot(t, false)
+	code, stdout, stderr := runSurface("doctor")
+	if code != ExitNegativeResult || !json.Valid([]byte(stdout)) {
+		t.Errorf("exit=%d stdout=%q", code, stdout)
+	}
+	assertNegativeResultLine(t, stderr, "doctor", "failed checks: database_exists")
 }

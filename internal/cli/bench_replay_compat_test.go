@@ -25,7 +25,7 @@ func TestDatabaseReplayLegacyEnvelopesAndExits(t *testing.T) {
 	}{
 		{name: "pass", consistency: "PASS", exitCode: ExitOK},
 		{name: "drift", mutate: `UPDATE bench_runs SET tokens_in = tokens_in + 1`, consistency: "DRIFT", exitCode: ExitOK},
-		{name: "fail", mutate: `UPDATE recorded_streams SET content_hash = 'changed'`, consistency: "FAIL", exitCode: ExitInternal},
+		{name: "fail", mutate: `UPDATE recorded_streams SET content_hash = 'changed'`, consistency: "FAIL", exitCode: ExitNegativeResult},
 	}
 
 	for _, tt := range tests {

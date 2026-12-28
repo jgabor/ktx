@@ -29,12 +29,12 @@ func TestOpenCode2HookAndStreamRecordTheSameCall(t *testing.T) {
 		t.Fatalf("hook call = %+v", call)
 	}
 
-	stream := `{"type":"tool_use","timestamp":1,"sessionID":"ses_2","part":{"partID":"prt_9","sessionID":"ses_2","messageID":"msg_2","type":"tool","id":"call_2","tool":"shell","state":{"status":"completed","input":{"command":"false"},"output":"failed\n","title":"shell","metadata":{"exit":1},"time":{"start":1,"end":2}}}}`
+	stream := `{"type":"tool_use","timestamp":1,"sessionID":"ses_2","part":{"partID":"prt_9","sessionID":"ses_2","messageID":"msg_2","type":"tool","id":"call_2","tool":"shell","state":{"status":"completed","input":{"command":"false"},"output":"failed\n","title":"shell","metadata":{"metadata":{"status":"completed","truncated":false,"exit":1},"content":[{"type":"text","text":"failed\n"},{"type":"text","text":"Exit code: 1"}],"providerCall":{"executed":false},"providerResult":{"executed":false}},"time":{"start":1,"end":2}}}}`
 	parsed, native, ok := parser.ParseEventWithCorrelation([]byte(stream))
 	if !ok || !native.Trusted || native.SessionID != "ses_2" || native.CallID != "call_2" {
 		t.Fatalf("stream correlation = %+v, %t", native, ok)
 	}
-	if parsed.Tool != call.Tool || parsed.Input != call.Input || parsed.Output != call.Output || parsed.ExitCode == nil || *parsed.ExitCode != 1 {
+	if parsed.Tool != call.Tool || parsed.Input != call.Input || parsed.Output != call.Output || parsed.ExitCode == nil || *parsed.ExitCode != 1 || parsed.IsError == nil || !*parsed.IsError {
 		t.Fatalf("stream call = %+v, want the hook's %+v", parsed, call)
 	}
 }
@@ -90,5 +90,20 @@ func TestTelemetryRecordOpenCodeVersion(t *testing.T) {
 				t.Fatalf("ack = %s, %v", stdout.String(), err)
 			}
 		})
+	}
+}
+
+// A command still running in the background, and a call that failed, have no
+// exit code.
+func TestOpenCode2StreamOutcomesWithoutExit(t *testing.T) {
+	for state, wantError := range map[string]bool{
+		`{"status":"completed","input":{},"output":"","metadata":{"metadata":{"status":"running"},"content":[]}}`: false,
+		`{"status":"error","input":{},"error":"denied","metadata":{"providerCall":{"executed":false}}}`:           true,
+	} {
+		line := `{"type":"tool_use","sessionID":"ses","part":{"partID":"prt","type":"tool","id":"call","tool":"shell","state":` + state + `}}`
+		call, _, ok := parser.ParseEventWithCorrelation([]byte(line))
+		if !ok || call.ExitCode != nil || call.IsError == nil || *call.IsError != wantError {
+			t.Errorf("state %s = %+v", state, call)
+		}
 	}
 }

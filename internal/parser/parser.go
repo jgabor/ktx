@@ -243,7 +243,8 @@ func parseToolEvent(line []byte) (*parsedEvent, bool) {
 		_ = json.Unmarshal(part["tool"], &ev.Tool)
 		_ = json.Unmarshal(part["callID"], &ev.ID)
 		// OpenCode 2 names the call ID "id" and the part's own ID "partID".
-		if ev.ID == "" && len(part["partID"]) > 0 {
+		version2 := ev.ID == "" && len(part["partID"]) > 0
+		if version2 {
 			_ = json.Unmarshal(part["id"], &ev.ID)
 			ev.Tool = opencode.ToolName(ev.Tool)
 		}
@@ -284,7 +285,16 @@ func parseToolEvent(line []byte) (*parsedEvent, bool) {
 			// step_finish events. The reads below would surface them
 			// when a runtime or custom adapter supplies them.
 			var md map[string]json.RawMessage
-			if err := json.Unmarshal(state["metadata"], &md); err == nil {
+			metadata := state["metadata"]
+			if version2 {
+				// OpenCode 2 wraps the tool's metadata with its result content.
+				var wrapper struct {
+					Metadata json.RawMessage `json:"metadata"`
+				}
+				_ = json.Unmarshal(metadata, &wrapper)
+				metadata = wrapper.Metadata
+			}
+			if err := json.Unmarshal(metadata, &md); err == nil {
 				ev.TokensIn = int64PtrFromRaw(md["tokens_in"], md["tokensIn"], md["input_tokens"])
 				ev.TokensOut = int64PtrFromRaw(md["tokens_out"], md["tokensOut"], md["output_tokens"])
 				ev.Cost = float64PtrFromRaw(md["cost"], md["cost_usd"])

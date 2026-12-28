@@ -49,7 +49,7 @@ func TestWrapperTelemetryDurableRedelivery(t *testing.T) {
 		reader: strings.NewReader(strings.Replace(durableStep, `"cost":0.25`, `"cost":9`, 1) + "\n" + durableStep + "\n" + durableStep + "\n"),
 	})
 	var stdout, stderr bytes.Buffer
-	if _, err := teeAndParseRuntimeCollection(r, &stdout, d, "owner", &stderr, "opencode", ""); err != nil {
+	if _, err := teeAndParseRuntimeCollection(r, &stdout, d, "owner", &stderr, "1.18.5", ""); err != nil {
 		t.Fatal(err)
 	}
 	rows, err := d.ListSessionTelemetry("owner", 100)

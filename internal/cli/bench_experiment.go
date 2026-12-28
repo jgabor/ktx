@@ -358,8 +358,9 @@ func runBenchCompare(args []string, opts Options, stdout, stderr io.Writer) int 
 			RegisteredInputs: true,
 		})
 		if err != nil {
-			printError(stderr, usageError("ktx bench compare preflight: %v", err), opts.Format)
-			return ExitUsage
+			runErr := benchRunnerError("ktx bench compare preflight", err)
+			printError(stderr, runErr, opts.Format)
+			return exitCodeOf(runErr)
 		}
 		if format == FormatText {
 			fmt.Fprintf(stdout, "eligible=%t direct=%t controlled=%t secondary=%t model_attempts=%d artifact_creation=%t reasons=%s\n", report.Eligible, report.DirectEvidence, report.ControlledComparison, report.SecondaryEvidence, report.ModelAttempts, report.ArtifactCreation, strings.Join(report.Reasons, ","))
@@ -393,8 +394,9 @@ func runBenchCompare(args []string, opts Options, stdout, stderr io.Writer) int 
 		RegisteredInputs: true,
 	})
 	if err != nil {
-		printError(stderr, usageError("ktx bench compare: %v", err), opts.Format)
-		return code
+		runErr := benchRunnerError("ktx bench compare", err)
+		printError(stderr, runErr, opts.Format)
+		return exitCodeOf(runErr)
 	}
 	view, err := experiment.LoadCurrentCostView(dir)
 	if err != nil {
@@ -550,14 +552,16 @@ func runBenchRank(args []string, opts Options, stdout, stderr io.Writer) int {
 		id   string
 	}{{benchregistry.Spec, specID}, {benchregistry.Task, taskID}} {
 		if _, err := registry.Lookup(selector.kind, selector.id); err != nil {
-			printError(stderr, usageError("ktx bench rank: %v", err), opts.Format)
-			return ExitUsage
+			lookupErr := benchRunnerError("ktx bench rank", err)
+			printError(stderr, lookupErr, opts.Format)
+			return exitCodeOf(lookupErr)
 		}
 	}
 	for _, id := range append([]string{baselineID}, candidates...) {
 		if _, err := registry.Lookup(benchregistry.Pipeline, id); err != nil {
-			printError(stderr, usageError("ktx bench rank: %v", err), opts.Format)
-			return ExitUsage
+			lookupErr := benchRunnerError("ktx bench rank", err)
+			printError(stderr, lookupErr, opts.Format)
+			return exitCodeOf(lookupErr)
 		}
 	}
 	if campaignID == "" {
@@ -584,6 +588,10 @@ func runBenchRank(args []string, opts Options, stdout, stderr io.Writer) int {
 		return ExitInternal
 	}
 	if err := os.Mkdir(campaignDir, 0o755); err != nil {
+		if errors.Is(err, os.ErrExist) {
+			printError(stderr, conflictError("ktx bench rank: campaign id already exists: %s", campaignID), opts.Format)
+			return ExitConflict
+		}
 		printError(stderr, internalError("ktx bench rank: %v", err), opts.Format)
 		return ExitInternal
 	}
@@ -601,8 +609,12 @@ func runBenchRank(args []string, opts Options, stdout, stderr io.Writer) int {
 			RegisteredInputs: true,
 		})
 		if err != nil {
-			printError(stderr, internalError("ktx bench rank: %s: %v", candidateID, err), opts.Format)
-			return ExitInternal
+			// Setup can fail before anything is retained. Remove the campaign
+			// folder if it is still empty, so its ID can be used again.
+			_ = os.Remove(campaignDir)
+			runErr := benchRunnerError("ktx bench rank: "+candidateID, err)
+			printError(stderr, runErr, opts.Format)
+			return exitCodeOf(runErr)
 		}
 		if code != 0 {
 			exitCode = 1
@@ -633,6 +645,25 @@ func runBenchRank(args []string, opts Options, stdout, stderr io.Writer) int {
 		return code
 	}
 	return exitCode
+}
+
+// benchRunnerError classifies a comparison that could not run: an option the
+// caller has to change, an ID nobody registered, an experiment ID already in
+// use, or a dependency such as Docker, the image or the auth file.
+func benchRunnerError(command string, err error) *Error {
+	var unknown *benchregistry.UnknownIDError
+	var invalid *benchregistry.InvalidIDError
+	var input *experiment.InputError
+	switch {
+	case errors.As(err, &unknown):
+		return notFoundError("%s: %v", command, err)
+	case errors.Is(err, experiment.ErrExperimentExists):
+		return conflictError("%s: %v", command, err)
+	case errors.As(err, &invalid), errors.As(err, &input):
+		return usageError("%s: %v", command, err)
+	default:
+		return internalError("%s: %v", command, err)
+	}
 }
 
 func renderExperimentValue[T any](stdout io.Writer, value T, format string, textRenderer func(T) string) int {

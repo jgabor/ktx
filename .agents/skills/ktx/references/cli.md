@@ -358,7 +358,8 @@ ktx write < tool-call.json
 
 For a `tool_call`, the current implementation requires `id`, `tool`, and
 `timestamp`. `id` must be 16 lowercase letters (a-z); an ID that is already stored
-exits `3` and leaves the first record unchanged. `session_id` can be resolved from the parent process; a missing
+exits `3` and leaves the first record unchanged. Flat `ktx hook` input follows the
+same rule for `id`, which it generates when absent. `session_id` can be resolved from the parent process; a missing
 `content_hash` is derived when output is non-empty; `input` and `output` may be
 empty. Optional evidence includes `tokens_in`, `tokens_out`, `cost`,
 `latency_ms`, `model`, `provider`, `exit_code`, `is_error`, and `runtime`.

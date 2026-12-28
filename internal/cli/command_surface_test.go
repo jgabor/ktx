@@ -42,32 +42,32 @@ type surfaceCommand struct {
 	// offline reports that the command can succeed here, so its output is
 	// checked too. Others need an archive, an image or an agent.
 	offline bool
-	// unknown replaces args with an ID that does not exist.
-	unknown []string
+	// unknown replaces args with IDs that do not exist, one form per entry.
+	unknown [][]string
 }
 
 // commandSurface covers every registered command and subcommand. A command that
 // is missing here fails TestCommandSurfaceCoversEveryCommand.
 var commandSurface = map[string]surfaceCommand{
 	"bench agent":     {args: []string{"--capabilities"}, format: formatBoth},
-	"bench compare":   {args: []string{"--spec", "exact-match", "--model", "a/b", "--task", "crossfile-nav"}, format: formatBoth},
+	"bench compare":   {args: []string{"--spec", "exact-match", "--model", "a/b", "--task", "crossfile-nav"}, format: formatBoth, unknown: [][]string{{"--spec", "unknown", "--model", "a/b", "--task", "crossfile-nav"}, {"--spec", "exact-match", "--model", "a/b", "--task", "unknown"}, {"--spec", "exact-match", "--model", "a/b", "--task", "crossfile-nav", "--candidate", "unknown"}, {"--preflight", "--spec", "unknown"}}},
 	"bench corpus":    {args: []string{"generate", "--output", "corpus"}, format: formatBoth, offline: true},
-	"bench export":    {args: []string{surfaceSessionID}, format: formatJSON, unknown: []string{surfaceUnknownID}},
+	"bench export":    {args: []string{surfaceSessionID}, format: formatJSON, unknown: [][]string{{surfaceUnknownID}}},
 	"bench list":      {format: formatBoth, offline: true},
-	"bench rank":      {args: []string{"--current-cost", "campaign"}, format: formatBoth, unknown: []string{"--current-cost", surfaceUnknownID}},
-	"bench report":    {format: formatBoth, offline: true, operand: []string{surfaceUnknownID}, unknown: []string{surfaceUnknownID}},
-	"bench run":       {args: []string{"--replay", surfaceSessionID}, format: formatBoth, unknown: []string{"--replay", surfaceUnknownID}},
+	"bench rank":      {args: []string{"--current-cost", "campaign"}, format: formatBoth, unknown: [][]string{{"--current-cost", surfaceUnknownID}, {"--spec", "unknown", "--model", "a/b", "--task", "crossfile-nav"}, {"--spec", "exact-match", "--model", "a/b", "--task", "unknown"}, {"--spec", "exact-match", "--model", "a/b", "--task", "crossfile-nav", "--baseline", "unknown"}}},
+	"bench report":    {format: formatBoth, offline: true, operand: []string{surfaceUnknownID}, unknown: [][]string{{surfaceUnknownID}, {"--spec", "unknown"}}},
+	"bench run":       {args: []string{"--replay", surfaceSessionID}, format: formatBoth, unknown: [][]string{{"--replay", surfaceUnknownID}, {"opencode", "m", "t", "--spec", "unknown"}}},
 	"bench screen":    {args: []string{"--population", "p", "--config", "c", "--anchor-config", "c"}, format: formatJSON},
-	"bench show":      {args: []string{"experiment"}, format: formatJSON, unknown: []string{surfaceUnknownID}},
-	"bench summarize": {args: []string{"experiment"}, format: formatBoth, unknown: []string{surfaceUnknownID}},
-	"bench validate":  {args: []string{"experiment"}, format: formatBoth, unknown: []string{surfaceUnknownID}},
+	"bench show":      {args: []string{"experiment"}, format: formatJSON, unknown: [][]string{{surfaceUnknownID}}},
+	"bench summarize": {args: []string{"experiment"}, format: formatBoth, unknown: [][]string{{surfaceUnknownID}}},
+	"bench validate":  {args: []string{"experiment"}, format: formatBoth, unknown: [][]string{{surfaceUnknownID}}},
 
-	"compress":   {args: []string{surfaceCallID}, format: formatStored, unknown: []string{surfaceUnknownID}},
-	"decompress": {args: []string{surfaceCompressedID}, format: formatStored, unknown: []string{surfaceUnknownID}},
-	"get":        {args: []string{surfaceCallID}, format: formatBoth, offline: true, unknown: []string{surfaceUnknownID}},
+	"compress":   {args: []string{surfaceCallID}, format: formatStored, unknown: [][]string{{surfaceUnknownID}}},
+	"decompress": {args: []string{surfaceCompressedID}, format: formatStored, unknown: [][]string{{surfaceUnknownID}}},
+	"get":        {args: []string{surfaceCallID}, format: formatBoth, offline: true, unknown: [][]string{{surfaceUnknownID}}},
 	"hook":       {format: formatStored},
 	"list":       {format: formatBoth, offline: true},
-	"read":       {args: []string{surfaceCallID}, format: formatStored, unknown: []string{surfaceUnknownID}},
+	"read":       {args: []string{surfaceCallID}, format: formatStored, unknown: [][]string{{surfaceUnknownID}}},
 	"write":      {format: formatStored},
 
 	"config show": {format: formatBoth, offline: true},
@@ -81,13 +81,13 @@ var commandSurface = map[string]surfaceCommand{
 	"db report":  {format: formatJSON},
 
 	"optimize":          {format: formatBoth, offline: true},
-	"optimize apply":    {args: []string{strings.Repeat("0", 32)}, format: formatBoth, unknown: []string{strings.Repeat("0", 32)}},
-	"optimize rollback": {args: []string{strings.Repeat("0", 32)}, format: formatBoth, unknown: []string{strings.Repeat("0", 32)}},
-	"optimize show":     {args: []string{strings.Repeat("0", 32)}, format: formatBoth, unknown: []string{strings.Repeat("0", 32)}},
+	"optimize apply":    {args: []string{strings.Repeat("0", 32)}, format: formatBoth, unknown: [][]string{{strings.Repeat("0", 32)}}},
+	"optimize rollback": {args: []string{strings.Repeat("0", 32)}, format: formatBoth, unknown: [][]string{{strings.Repeat("0", 32)}}},
+	"optimize show":     {args: []string{strings.Repeat("0", 32)}, format: formatBoth, unknown: [][]string{{strings.Repeat("0", 32)}}},
 
 	"plugin add":    {args: []string{"surface", "/bin/cat"}, format: formatBoth, offline: true},
 	"plugin list":   {format: formatBoth, offline: true},
-	"plugin remove": {args: []string{"surface"}, format: formatBoth, unknown: []string{"surface"}},
+	"plugin remove": {args: []string{"surface"}, format: formatBoth, unknown: [][]string{{"surface"}}},
 
 	"prices path":   {format: formatPlain, offline: true},
 	"prices update": {format: formatBoth, offline: true},
@@ -101,7 +101,7 @@ var commandSurface = map[string]surfaceCommand{
 	"telemetry collector-open": {format: formatJSON},
 	"telemetry cue-delivered":  {format: formatJSON},
 	"telemetry event-record":   {format: formatJSON},
-	"telemetry list":           {args: []string{"--session", surfaceSessionID}, format: formatBoth, offline: true, unknown: []string{"--session", surfaceUnknownID}},
+	"telemetry list":           {args: []string{"--session", surfaceSessionID}, format: formatBoth, offline: true, unknown: [][]string{{"--session", surfaceUnknownID}}},
 	"telemetry record":         {format: formatJSON},
 }
 
@@ -303,10 +303,12 @@ func TestCommandSurfaceReportsUnknownIDsAsNotFound(t *testing.T) {
 			t.Skip("takes no ID")
 		}
 		surfaceRoot(t, true)
-		args := append(slices.Clone(name), command.unknown...)
-		code, stdout, stderr := runSurface(args...)
-		if code != ExitNotFound || stdout != "" || !strings.Contains(stderr, `"code":"not-found"`) {
-			t.Errorf("ktx %s: exit=%d stdout=%q stderr=%q, want not found", strings.Join(args, " "), code, stdout, stderr)
+		for _, unknown := range command.unknown {
+			args := append(slices.Clone(name), unknown...)
+			code, stdout, stderr := runSurface(args...)
+			if code != ExitNotFound || stdout != "" || !strings.Contains(stderr, `"code":"not-found"`) {
+				t.Errorf("ktx %s: exit=%d stdout=%q stderr=%q, want not found", strings.Join(args, " "), code, stdout, stderr)
+			}
 		}
 	})
 }
@@ -395,6 +397,119 @@ stages = ["strip-ansi"]
 	for _, row := range []string{"default    5s         true            head:10", "quiet      750ms      false           (none)"} {
 		if !strings.Contains(text, row) {
 			t.Errorf("text = %q, want row %q", text, row)
+		}
+	}
+}
+
+// A comparison that cannot start says why with one code and matching exit.
+func TestBenchComparisonSetupErrorsAgreeWithExitCodes(t *testing.T) {
+	source := repositoryRoot(t)
+	compare := func(extra ...string) []string {
+		return append([]string{"bench", "compare", "--spec", "exact-match", "--task", "crossfile-nav", "--model", "a/b"}, extra...)
+	}
+	rank := []string{"bench", "rank", "--spec", "exact-match", "--task", "crossfile-nav", "--model", "a/b", "--candidate", "sanitize", "--campaign-id", "campaign"}
+	for _, test := range []struct {
+		name string
+		args []string
+		code ErrorCode
+	}{
+		{"conflicting option", compare("--warmup", "2"), CodeUsage},
+		{"path instead of an ID", compare("--candidate", "../outside"), CodeUsage},
+		{"missing task", []string{"bench", "compare", "--preflight", "--spec", "exact-match"}, CodeUsage},
+		{"Docker missing", compare(), CodeInternal},
+		{"Docker missing in preflight", compare("--preflight"), CodeInternal},
+		{"Docker missing in rank", rank, CodeInternal},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Setenv("DOCKER_BIN", "")
+			root, _ := surfaceRoot(t, false)
+			surfaceBenchmarkInputs(t, source, root)
+			// The second try shows that a failed setup leaves the ID free.
+			for range 2 {
+				code, stdout, stderr := runSurface(test.args...)
+				if code != test.code.ExitCode() || stdout != "" || !strings.Contains(stderr, `"code":"`+string(test.code)+`"`) {
+					t.Errorf("exit=%d stdout=%q stderr=%q, want %s", code, stdout, stderr, test.code)
+				}
+			}
+			if entries, err := os.ReadDir(filepath.Join(root, ".ktx", "experiments")); err == nil && len(entries) != 0 {
+				t.Errorf("failed setup left %v", entries)
+			}
+		})
+	}
+	for _, args := range [][]string{append(compare(), "--experiment-id", "taken"), append(rank[:len(rank)-1:len(rank)-1], "taken")} {
+		root, _ := surfaceRoot(t, false)
+		surfaceBenchmarkInputs(t, source, root)
+		t.Setenv("DOCKER_BIN", "/bin/false")
+		if err := os.MkdirAll(filepath.Join(root, ".ktx", "experiments", "taken"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if code, stdout, stderr := runSurface(args...); code != ExitConflict || stdout != "" || !strings.Contains(stderr, `"code":"conflict"`) {
+			t.Errorf("ktx %s: exit=%d stdout=%q stderr=%q, want a conflict", strings.Join(args, " "), code, stdout, stderr)
+		}
+	}
+}
+
+// surfaceBenchmarkInputs copies the registered specs, tasks and pipelines a
+// comparison reads from its checkout.
+func surfaceBenchmarkInputs(t *testing.T, source, root string) {
+	t.Helper()
+	for _, name := range []string{"contracts", "pipelines", "specs", "tasks"} {
+		path := filepath.Join("tools", "bench", name)
+		if err := os.CopyFS(filepath.Join(root, path), os.DirFS(filepath.Join(source, path))); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestHookFlatIDRule(t *testing.T) {
+	d := hookTestDB(t)
+	hookChdirTemp(t)
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	run := func(payload string) (string, error) {
+		var stdout, stderr bytes.Buffer
+		_, err := hookLogic(strings.NewReader(payload), d, &stdout, &stderr)
+		return stdout.String(), err
+	}
+	for _, id := range []string{"short", "ABCDEFGHIJKLMNOP", "call_01HXYZ", "abcdefghijklmno1"} {
+		stdout, err := run(`{"id":"` + id + `","tool":"bash","output":"x"}`)
+		var typed *Error
+		if !errors.As(err, &typed) || typed.Code != CodeUsage || !strings.Contains(typed.Message, "16 lowercase letters") || !strings.Contains(typed.Message, "omit id") || stdout != "" {
+			t.Errorf("id %q: stdout=%q err=%v, want a usage error that says how to fix it", id, stdout, err)
+		}
+	}
+	assertNoEvidenceWritten(t, d)
+	for _, payload := range []string{`{"id":"abcdefghijklmnop","tool":"bash","output":"x"}`, `{"tool":"bash","output":"x"}`, `{"id":"","tool":"bash","output":"x"}`} {
+		stdout, err := run(payload)
+		var envelope hookEnvelope
+		if err != nil || json.Unmarshal([]byte(stdout), &envelope) != nil || !dbpkg.IDPattern.MatchString(envelope.SourceID) {
+			t.Errorf("%s: stdout=%q err=%v, want a valid source ID", payload, stdout, err)
+		}
+	}
+	// Adapters derive the ID themselves and ignore one in the payload.
+	if _, err := run(`{"runtime":"opencode","id":"prt_1","input":{"tool":"bash","sessionID":"ses","callID":"call","args":{"command":"true"}},"output":{"output":"x"}}`); err != nil {
+		t.Errorf("adapter payload: %v", err)
+	}
+}
+
+// Records stored under other IDs by earlier versions stay readable.
+func TestEarlierIDsStayReadable(t *testing.T) {
+	surfaceRoot(t, true)
+	d, err := dbpkg.Open(filepath.Join(os.Getenv("XDG_DATA_HOME"), "ktx", "ktx.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.PersistToolCall(&dbpkg.ToolCall{ID: "call_01HXYZ", SessionID: surfaceSessionID, Tool: "bash", Output: "old\n", Timestamp: "2026-06-18T12:00:00Z"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if code, stdout, stderr := runSurface("read", "call_01HXYZ"); code != ExitOK || stdout != "old\n" {
+		t.Errorf("read: exit=%d stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	for _, args := range [][]string{{"get", "call_01HXYZ"}, {"compress", "call_01HXYZ"}} {
+		if code, _, stderr := runSurface(args...); code != ExitOK {
+			t.Errorf("ktx %s: exit=%d stderr=%q", args[0], code, stderr)
 		}
 	}
 }

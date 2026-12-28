@@ -51,7 +51,7 @@ func TestRemainingOwnedArguments(t *testing.T) {
 				{"stats empty escaped tail", []string{"stats", "summary", "--"}, 0, "schema_version", ""},
 				{"stats escaped", []string{"stats", "--", "--format=text"}, 1, "", "unknown subcommand"},
 				{"stats numeric consumed help", []string{"stats", "--limit", "--help"}, 1, "", "invalid --limit"},
-				{"bench around subcommand", []string{"bench", "--spec", "not-a-spec", "report"}, 1, "", "spec"},
+				{"bench around subcommand", []string{"bench", "--spec", "not-a-spec", "report"}, 2, "", "spec"},
 				{"bench normal spec around subcommand", []string{"bench", "--spec", "exact-match", "report"}, 0, "", ""},
 				{"bench consumed help", []string{"bench", "report", "--spec", "--help"}, 1, "", "spec"},
 				{"bench consumed format", []string{"bench", "report", "--spec", "--format"}, 1, "", "spec"},

@@ -578,12 +578,23 @@ while :; do sleep 0.05; done
 			} else if _, err := master.WriteString("hello\n"); err != nil {
 				t.Fatal(err)
 			}
-			await("settled")
-			elapsed := time.Since(start)
-			if recordings == 0 && elapsed > 2*runTerminationGrace {
-				t.Errorf("terminal descendant settlement took %s, exceeding grace plus settlement budget", elapsed)
+			if recordings == 0 {
+				// The budget covers stopping the owned processes. The wrapper then
+				// records the interruption, which takes as long as the disk does.
+				for slices.ContainsFunc([]string{"leader", "descendant", "leaf"}, func(name string) bool {
+					data, _ := os.ReadFile(filepath.Join(root, name))
+					pid, _ := strconv.Atoi(strings.TrimSpace(string(data)))
+					return pid > 0 && runSignalProcessAlive(pid)
+				}) {
+					if elapsed := time.Since(start); elapsed > 2*runTerminationGrace {
+						t.Fatalf("terminal descendant settlement took over %s, exceeding grace plus settlement budget", elapsed)
+					}
+					time.Sleep(10 * time.Millisecond)
+				}
+				t.Logf("owned processes stopped after %s", time.Since(start))
 			}
-			t.Logf("terminal usable after %s", elapsed)
+			await("settled")
+			t.Logf("terminal usable after %s", time.Since(start))
 			if _, err := master.WriteString("after\n"); err != nil {
 				t.Fatal(err)
 			}

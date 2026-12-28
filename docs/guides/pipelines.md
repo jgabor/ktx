@@ -952,7 +952,8 @@ For each compressed call in the window, the report compares the stored original
 with the first artifact and finds the lines that were cut. It then looks for
 those lines in the next 15 recorded outputs of the same session, as the agent
 received them. If a later output was itself cut, only its delivered lines count.
-Output printed by `ktx read` as a JSON record is searched like plain text.
+A record printed as JSON, by `ktx get` or by `ktx read` before 0.4.0, is searched
+like plain text.
 
 - Lines are compared whole, without ANSI codes, surrounding whitespace, or one
   leading line number such as `12:`. Lines shorter than 20 characters are

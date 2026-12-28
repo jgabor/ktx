@@ -22,6 +22,7 @@
 - ktx compiles for Windows, which failed in every earlier release. This fixes the build only: ktx still supports Linux only, and the Windows build has not been tested on Windows. `ktx bench compare` and `ktx bench rank` return an error there, because they need Unix process groups to stop a timed-out command.
 - `--help` prints help anywhere in a command and does nothing else. `ktx prices update --help` fetched and rewrote the price file, `ktx prices path --help` and `ktx config show --help` ran the command, and `ktx telemetry list --help` and `ktx get <id> --help` failed.
 - Help points to `ktx db path`. It named `ktx db --path`, which fails without a value.
+- `ktx stats`, `ktx stats summary` and `ktx stats breakdown` no longer keep hooks waiting until the whole report is done. On a large database a hook could wait more than a second during a 7-day breakdown, and close to its 10-second limit during `ktx stats`. The reports now let waiting hooks in between short reads. Their figures and formats are unchanged, and each report still describes one state of the database.
 
 ## [0.3.0] - 2026-12-28
 

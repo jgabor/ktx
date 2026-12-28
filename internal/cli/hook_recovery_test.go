@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jgabor/ktx/internal/config"
 	dbpkg "github.com/jgabor/ktx/internal/db"
 )
 
@@ -240,5 +241,47 @@ func TestRecoveryFooterCommandReturnsTheOriginalThroughTheHook(t *testing.T) {
 				t.Fatalf("recovered %d bytes, want the %d original bytes", len(recovered), len(original))
 			}
 		})
+	}
+}
+
+// Offline estimates of the hook's savings leave out what the hook does not
+// compress, and still count a compound command.
+func TestOfflineEstimatesPassDirectRecoveryThrough(t *testing.T) {
+	const direct, compound = "ktx read " + recoverySourceID, "ktx read " + recoverySourceID + " | cat"
+	output := strings.Repeat("recovered line with some padding\n", 100)
+	cfg := &config.Config{PipelineDefault: []string{"head:1"}}
+	input := func(command string) string { return `{"command":"` + command + `"}` }
+
+	replay := func(commands ...string) map[string]any {
+		var calls []*dbpkg.ToolCall
+		for _, command := range commands {
+			calls = append(calls, &dbpkg.ToolCall{Tool: "bash", Input: input(command), Output: output})
+		}
+		return measureReplayCompression(calls, cfg)
+	}
+	section := replay(direct)
+	if section["baseline_bytes"] != int64(len(output)) || section["compressed_bytes"] != int64(len(output)) || section["bytes_saved"] != int64(0) {
+		t.Errorf("direct replay = %v, want no savings", section)
+	}
+	if runs := section["pipeline_runs"].([]replayPipelineRun); len(runs) != 0 {
+		t.Errorf("direct replay runs = %+v, want none", runs)
+	}
+	section = replay(direct, compound)
+	if runs := section["pipeline_runs"].([]replayPipelineRun); section["bytes_saved"].(int64) <= 0 || len(runs) != 1 || runs[0].Calls != 1 || runs[0].Profile != "default" {
+		t.Errorf("mixed replay = %v, want savings and one run from the compound call only", section)
+	}
+
+	for name, evaluate := range map[string]func(string, []screenCase, [][]byte, *config.Config) screenResult{
+		"screen": evaluateScreenConfiguration, "optimize": evaluateOptimizeConfiguration,
+	} {
+		run := func(command string) screenResult {
+			return evaluate("config", []screenCase{{Tool: "bash", Input: json.RawMessage(input(command))}}, [][]byte{[]byte(output)}, cfg)
+		}
+		if got := run(direct); got.NetBytesSaved != 0 || got.Dispositions["intentional_passthrough"] != 1 {
+			t.Errorf("%s of a direct call = %+v, want intentional passthrough", name, got)
+		}
+		if got := run(compound); got.NetBytesSaved <= 0 || got.Dispositions["transformed"] != 1 {
+			t.Errorf("%s of a compound call = %+v, want compression", name, got)
+		}
 	}
 }

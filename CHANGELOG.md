@@ -9,6 +9,7 @@
 ### Fixed
 
 - `ktx hook` no longer compresses recovery output. On OpenCode, Claude Code, Codex, and flat input, a shell call whose whole command is `ktx read <id>`, `ktx get <id>`, or `ktx decompress <id>`, optionally followed by `2>&1`, skips the pipeline and is recorded as intentional passthrough. Pipes, command lists, other redirections, and substitutions compress as before.
+- `ktx optimize`, `ktx bench run --replay`, and `ktx bench screen` treat direct recovery calls as passthrough too, so they no longer count savings `ktx hook` does not make. `compression.pipeline_runs` leaves these calls out because they select no profile. Portable fixtures (`ktx bench run --replay-file`) and retained archives are unchanged.
 
 ## [0.3.0] - 2026-12-28
 

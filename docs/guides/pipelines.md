@@ -940,7 +940,9 @@ bounded execution report: up to 100 distinct selected-profile,
 `matched`/`default_fallback` route, and retained-stage tuples appear with their
 call counts. `pipeline_runs_truncated` and `pipeline_runs_unreported_calls`
 report omitted calls after that limit. Failure gates and anti-worsening
-rejections report an empty retained stage list. A malformed configuration exits
+rejections report an empty retained stage list. Direct recovery calls such as
+`ktx read <id>` pass through unchanged, as in `ktx hook`; they count in the byte
+totals but select no profile, so `pipeline_runs` leaves them out. A malformed configuration exits
 1 before emitting a replay result rather than masquerading as passthrough.
 Portable fixture replay remains configuration-independent and does not emit
 this product-routing projection.
@@ -977,7 +979,8 @@ and cache evidence. The version 1 compression pipeline is the controlled
 built-in sequence `strip-ansi`, `dedup-blank`, `normalize`. User configuration
 and external stages cannot alter fixture evaluation. Error tool outputs remain
 uncompressed, and the ordinary conservative and smaller-only pipeline behavior
-still applies.
+still applies. Version 1 has no exception for direct recovery calls, so retained
+fixtures keep their expected figures.
 
 Malformed or unsupported fixtures fail before evaluation with exit 1,
 `failure_class=invalid-replay-fixture`, and a correction. A well-formed fixture

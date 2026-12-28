@@ -851,13 +851,10 @@ func runHook(stdin io.Reader, db *dbpkg.DB, stdout, stderr io.Writer, runtime st
 			if claudeResponse.replacedByRuntime {
 				execution.passthroughReason = dbpkg.PassthroughReasonRuntimeReplaced
 			}
-		} else if isDirectRecovery(&tc) {
-			// The agent asked for a stored original, so no profile applies.
-			execution = pipelineExecution{output: tc.Output}
 		} else {
 			// Route selection and transformation stay outside exclusive database
 			// coordination. Source-only retries can still produce their first artifact.
-			execution, pipelineErr = compressPipelineWithConfig(&tc, cfg, nil, stderr, true)
+			execution, pipelineErr = hookPipelineWithConfig(&tc, cfg, stderr, true)
 		}
 	}
 	execution = applyRecoveryCueGate(execution, sourceID, tc.Output)
@@ -973,6 +970,17 @@ func isDirectRecovery(tc *dbpkg.ToolCall) bool {
 		command = tc.Input
 	}
 	return directRecoveryCommand.MatchString(command)
+}
+
+// hookPipelineWithConfig runs the pipeline the way `ktx hook` delivers output:
+// a direct recovery call passes through with no profile, because the agent
+// asked for a stored original. Offline estimates of the hook's savings use it
+// too, so they never count savings the hook does not make.
+func hookPipelineWithConfig(source *dbpkg.ToolCall, cfg *config.Config, stderr io.Writer, enforceTimeout bool) (pipelineExecution, error) {
+	if isDirectRecovery(source) {
+		return pipelineExecution{output: source.Output}, nil
+	}
+	return compressPipelineWithConfig(source, cfg, nil, stderr, enforceTimeout)
 }
 
 // retainRecoveryAttempt records an OpenCode call that ran the recovery footer's

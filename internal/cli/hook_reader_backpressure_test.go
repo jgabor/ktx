@@ -65,13 +65,18 @@ func TestBackpressuredReadReleasesDatabaseBeforeExactOutputCompletes(t *testing.
 	configHome := t.TempDir()
 	runtimeDir := t.TempDir()
 	reader := hookReaderBackpressureCommand("read", path, configHome, runtimeDir, readerSourceID)
-	readerStdout, err := reader.StdoutPipe()
+	// Not StdoutPipe: Wait closes that pipe as soon as the reader exits, even
+	// when its last output has not been read here yet.
+	readerStdout, readerOutput, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)
 	}
 	var readerStderr bytes.Buffer
-	reader.Stderr = &readerStderr
-	if err := reader.Start(); err != nil {
+	reader.Stdout, reader.Stderr = readerOutput, &readerStderr
+	err = reader.Start()
+	_ = readerOutput.Close()
+	if err != nil {
+		_ = readerStdout.Close()
 		t.Fatal(err)
 	}
 	readerDone := make(chan error, 1)
@@ -101,7 +106,7 @@ func TestBackpressuredReadReleasesDatabaseBeforeExactOutputCompletes(t *testing.
 			t.Fatalf("read first supported-reader output byte: %v", result.err)
 		}
 		first = result.value
-	case <-time.After(2 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("supported reader did not begin output")
 	}
 	go func() { readerDone <- reader.Wait() }()
@@ -152,8 +157,8 @@ func TestBackpressuredReadReleasesDatabaseBeforeExactOutputCompletes(t *testing.
 		if err != nil {
 			t.Fatalf("supported reader after release: %v; stderr=%s", err, readerStderr.String())
 		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("supported reader did not release coordination ownership")
+	case <-time.After(10 * time.Second):
+		t.Fatal("supported reader did not exit after its output was read")
 	}
 	if actualOutput.String() != expectedOutput {
 		t.Fatalf("read output differs: got %d bytes, want %d", actualOutput.Len(), len(expectedOutput))

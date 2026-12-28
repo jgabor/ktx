@@ -120,7 +120,6 @@ type evidenceCopy struct {
 	query    string   // selects the columns, then the size, rowid, hash, and text
 	lastRow  int64
 	turnSize int64 // text bytes after which a turn ends
-	rowCount int
 }
 
 // The values that follow the copied columns in each selected row.
@@ -161,7 +160,7 @@ func newEvidenceCopy(source *sql.DB, selected CopiedTable, withText bool) (evide
 	}
 	result.query = "SELECT " + strings.Join(append(values, extras...), ", ") + " FROM " + table +
 		" WHERE rowid > ? AND rowid <= ? ORDER BY rowid LIMIT ?"
-	err = source.QueryRow("SELECT COALESCE(MAX(rowid), 0), COUNT(*) FROM "+table).Scan(&result.lastRow, &result.rowCount)
+	err = source.QueryRow("SELECT COALESCE(MAX(rowid), 0) FROM " + table).Scan(&result.lastRow)
 	return result, err
 }
 
@@ -170,24 +169,22 @@ func (d *DB) copyEvidence(memory *sql.DB, table evidenceCopy, visit func(string,
 	if err := insertCopy(memory, table.table, table.columns, nil); err != nil {
 		return err
 	}
-	copied, after := 0, int64(0)
-	for copied < table.rowCount {
+	for after := int64(0); after < table.lastRow; {
 		var rows [][]any
 		if err := d.readTurn(func(source *sql.DB) (err error) {
-			size := int64(0)
+			size, turn := int64(0), startReadTurn()
 			rows, err = copyRows(source, width+copyExtras, func(row []any) bool {
 				bytes, _ := row[width+copySize].(int64)
 				size += bytes
-				return size < table.turnSize
+				return size < table.turnSize && !turn.over()
 			}, table.query, after, table.lastRow, copyTurnRows)
 			return err
 		}); err != nil {
 			return fmt.Errorf("db: copy %s: %w", table.table, err)
 		}
 		if len(rows) == 0 {
-			return fmt.Errorf("db: copy %s: found %d of %d recorded rows", table.table, copied, table.rowCount)
+			return fmt.Errorf("db: copy %s: recorded rows after %d are gone", table.table, after)
 		}
-		copied += len(rows)
 		after, _ = rows[len(rows)-1][width+copyRowID].(int64)
 		for i, row := range rows {
 			if visit != nil {

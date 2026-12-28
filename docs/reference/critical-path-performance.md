@@ -172,23 +172,25 @@ select retained RFC3339 evidence through indexed nanosecond epoch columns. Valid
 the existing inclusive boundary behavior, and malformed timestamps remain
 excluded. This changes query selection cost, not the public aggregate values.
 
-The stats views read in short turns and give up shared ownership after each one,
-so a waiting writer runs before the next read. Text is read in batches of at most
-128 calls or 4 MiB; one larger call forms its own batch. `stats`, `stats summary`,
-and `stats breakdown` first read everything that can still change in one turn:
-which calls qualify, their first artifacts, dispositions, and session
-attribution. Later turns only measure recorded text, which never changes, so each
-report describes one database state. That first turn grows with the number of
-calls, not with the size of their output. `stats refetch` reads its call list in
-pages of 1,000 and compares text between turns, without ownership.
+The stats views, `list`, and `db report` read in short turns. A turn ends after
+25 ms, checked after every row, or at a row or size limit, so only one very large
+output can stretch it: with a single 200 MB output, a hook waited 0.2 seconds at
+most. Between turns the command gives up shared ownership for as long as it held
+it, so that several waiting writers can enter. If it cannot start its next turn
+within 30 seconds, it fails and prints no figures.
 
-`db report` and `list` read a copy instead. The first turn copies `sessions`, the
-only one of the copied tables whose rows change, and notes where the append-only
-tables end. Later turns copy exactly those rows into memory, with the size of each
-text instead of the text, and end after 1,000 rows or a bounded amount of text.
-All queries then run on the copy without ownership and describe one database
-state. The copy grows with the number of rows, not with the size of their text:
-about 475 MB for a report over 240,000 calls and 154,000 artifacts.
+Each report describes one database state. The first turn copies the part of
+`sessions` the report needs, the only copied rows that change, and notes the last
+row of each table that only grows. Later turns read no further than that. A
+compression decision can change once, when its call is compressed late. If that
+happens to a call that a stats view has not read yet, the report starts over.
+After five attempts it fails with an error and no figures. `stats refetch`
+compares text between turns, without ownership.
+
+`db report` and `list` copy the recorded rows into memory, with the size of each
+text instead of the text, and run their queries on the copy. The copy grows with
+the number of rows, not with the size of their text: a report over 240,000 calls
+and 154,000 artifacts used about 540 MB.
 
 | Participant                  | Ownership span                                                                                                                                               | Required outcome                                                                                                                                                                                                                                                                                                                                            |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

@@ -13,6 +13,7 @@
 
 ### Fixed
 
+- Errors in `ktx.toml` no longer point at line 0. They name the line when ktx knows it, and otherwise only the file and the setting or route. A value of the wrong type in one of several `[[route]]` or `[[plugin]]` blocks could name a line in another block; it now names no line.
 - `ktx config show` now prints each route's `subcommand`. Text output, which left routes out, lists them in match order with every match field.
 - `ktx hook` no longer compresses recovery output. On OpenCode, Claude Code, Codex, and flat input, a shell call whose whole command is `ktx read <id>`, `ktx get <id>`, or `ktx decompress <id>`, optionally followed by `2>&1`, skips the pipeline and is recorded as intentional passthrough. Pipes, command lists, other redirections, and substitutions compress as before.
 - `ktx optimize`, `ktx bench run --replay`, and `ktx bench screen` treat direct recovery calls as passthrough too, so they no longer count savings `ktx hook` does not make. `compression.pipeline_runs` leaves these calls out because they select no profile. Portable fixtures (`ktx bench run --replay-file`) and retained archives are unchanged.

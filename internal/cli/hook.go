@@ -1225,7 +1225,7 @@ func printHookHelp(w io.Writer) {
 	fmt.Fprintln(w, "  require explicit failure, and any/empty routes include all three states.")
 	fmt.Fprintln(w, "  Explicit failure returns original output unchanged before the pipeline.")
 	fmt.Fprintln(w, "  Unknown may use any/default behavior but is not success.")
-	fmt.Fprintln(w, "  OpenCode 1.18.5 wrapper precedence is terminal error, supported shell")
+	fmt.Fprintln(w, "  OpenCode 1.18.5 and 2.x wrapper precedence is terminal error, supported shell")
 	fmt.Fprintln(w, "  exit, completed result, then unknown; error text is retained. Its hook has")
 	fmt.Fprintln(w, "  only supported shell exit evidence; absent, malformed, or unsupported")
 	fmt.Fprintln(w, "  evidence is unknown.")

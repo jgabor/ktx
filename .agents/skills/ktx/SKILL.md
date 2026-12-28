@@ -84,11 +84,13 @@ ktx init codex
 ktx init codex --show
 ```
 
-`ktx init opencode` installs the `@jgabor/ktx` package through `opencode
-plugin`, pinned to the ktx release (the npm install needs a release that
-includes the package; until then use `mage install` from a checkout). Use
-`--project` to install into the current project. `--uninstall` removes only
-ktx's entries. After installing the OpenCode plugin, restart OpenCode. `ktx init codex` installs the
+`ktx init opencode` installs the `@jgabor/ktx` package, pinned to the ktx
+release, through `opencode plugin add`. It needs OpenCode 2.5.1 or a later 2.x
+(the npm install needs a release that includes the package; until then use
+`mage install` from a checkout). Use `--project` to add it to the current
+project's `opencode.json`. `--uninstall` removes only ktx's entries. After
+installing the OpenCode plugin, restart OpenCode and run `opencode service
+restart`. `ktx init codex` installs the
 `ktx@ktx` Codex plugin through the `codex` CLI and removes hooks earlier ktx
 versions merged into Codex hooks files; start a new Codex session, run `/hooks`
 and trust the ktx hook. Ask Codex for ktx stats to run the `ktx:stats` skill.

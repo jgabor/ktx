@@ -128,41 +128,44 @@ ktx init opencode --show
 ktx init opencode --uninstall
 ```
 
-Install runs `opencode plugin -g @jgabor/ktx@<version>` (`--project`: `opencode
-plugin @jgabor/ktx@<version>` in the current folder), pinned to the running ktx
-release; re-run it after a ktx upgrade to replace the older pin. A re-run
-without an upgrade changes nothing. A ktx without a release number (`dev`, a
-pseudo-version) installs the unpinned `@jgabor/ktx` and says so, replacing a
-release pin; it keeps only an existing checkout folder entry from
-`mage install`. Remove the old separate `opencode-ktx` sidebar from `tui.json`,
-or OpenCode shows two ktx panels. If npm
-has no `@jgabor/ktx` for the release yet, use `mage install` from a checkout. If `opencode plugin` fails, every config file
-is put back as it was. Without `opencode` on `PATH`, install changes nothing
-and prints the commands; a scope that already has the right entry is reported
-as installed.
+Install needs OpenCode 2.5.1 or a later 2.x and runs `opencode plugin add
+@jgabor/ktx@<version>`, pinned to the running ktx release. OpenCode has no
+command for a project, so `--project` adds the entry to the `plugins` list of
+the project's `opencode.json` itself. Re-run it after a ktx upgrade to replace
+the older pin. A re-run without an upgrade changes nothing. A ktx without a
+release number (`dev`, a pseudo-version) installs the unpinned `@jgabor/ktx`
+and says so, replacing a release pin; it keeps only an existing checkout folder
+entry from `mage install`. If npm has no `@jgabor/ktx` for the release yet, use
+`mage install` from a checkout. If the install fails, every config file is put
+back as it was. Without `opencode` on `PATH`, install changes nothing and prints
+the steps; a scope that already has the right entry is reported as installed.
+OpenCode 1 users stay on `opencode plugin -g -f @jgabor/ktx@0.2.0`.
 
-ktx removes only its own entries from OpenCode's server and TUI plugin lists,
-before it adds a different one and for `--uninstall`; other entries and
-comments stay. Install also deletes the `plugins/ktx.ts` earlier ktx versions
+ktx removes only its own entries, including those an OpenCode 1 setup left in
+`tui.json` and `cli.json`, before it adds a different one and for `--uninstall`;
+other entries and comments stay. Install also deletes the `plugins/ktx.ts` earlier ktx versions
 generated, globally and in the current project. `--show` reports ktx's entries,
 whether they match this ktx and the `ktx` on `PATH`; `--show` and
 `--uninstall` cover both scopes, or the project only with `--project`, and exit
 2 when there is nothing. A malformed config stops every action unchanged.
 
-The package's server target has two hooks:
+The package's server target:
 
-- `tool.execute.after` invokes `ktx hook` for persistence/compression.
-- `event` invokes `ktx telemetry record` for accepted model steps.
+- Sends completed tool calls to `ktx hook` for persistence/compression. OpenCode
+  2's `shell` tool is recorded as `bash`.
+- Sends each finished model step to `ktx telemetry record`.
 
 Each callback invokes the pinned binary and adds no outer timeout.
 
-Restart OpenCode after installation. The plugin pins one canonical absolute
+Restart OpenCode and its background service (`opencode service restart`) after
+installation. The plugin pins one canonical absolute
 binary path for its lifetime. OpenCode telemetry
-is currently contracted against OpenCode 1.18.5; later event contracts require
-review before making equivalent claims.
+covers OpenCode 2.5.1 and later stable 2.x, and the pinned 1.18.5 benchmarks;
+other versions are rejected.
 
-When `KTX_SESSION_ID` is present, the plugin hooks no-op and the `ktx run`
-wrapper remains the single evidence path.
+When `KTX_SESSION_ID` is present, the plugin does nothing and the `ktx run`
+wrapper remains the single evidence path. For OpenCode 2, `ktx run` adds
+`--standalone` so that the run has a server of its own that sees the variable.
 
 ### Codex
 
@@ -366,7 +369,7 @@ before persistence. `exit_code` is diagnostic only. Let ktx derive
 adapters or wrappers when native identity is available; flat sidecar identity
 has weaker provenance.
 
-For OpenCode 1.18.5, wrapper outcome precedence is terminal error, supported
+For OpenCode 1.18.5 and 2.x, wrapper outcome precedence is terminal error, supported
 shell exit, completed result, then unknown. The hook has only supported shell
 exit evidence. Trusted schema-conforming Codex 0.144.4 `PostToolUse` occurrence
 is success; nested `tool_response` outcome-looking fields are unconstrained and

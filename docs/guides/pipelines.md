@@ -434,7 +434,7 @@ it is not success.
 
 Outcome authority depends on ingress:
 
-- The OpenCode 1.18.5 wrapper applies this precedence: a terminal error is
+- The OpenCode 1.18.5 and 2.x wrapper applies this precedence: a terminal error is
   failure; otherwise a supported shell exit decides success or failure;
   otherwise a completed tool result is success; otherwise the outcome is
   unknown. Error text is retained. The OpenCode plugin's hook has only the
@@ -637,7 +637,7 @@ Summary `prompt_cache_token_hit_rate_pct` is in percentage units from 0 to 100
 when `measured`; measured zero remains `0`. Unavailable states retain the state
 and use `null` for `value`. `contributing_model_steps` is a count. The percentage
 is `sum(cache_read) / sum(uncached_input + cache_read + cache_write) * 100`
-across all accepted OpenCode 1.18.5 model steps in the window. It pools all
+across all accepted OpenCode 1.18.5 and 2.x model steps in the window. It pools all
 accepted providers and models, including missing provider/model identities, by
 token volume; it does not average
 per-step, per-model, or per-provider percentages. Every contributing step must

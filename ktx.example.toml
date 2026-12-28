@@ -279,8 +279,8 @@ profile = "json-compact"
 # command_prefix = any command, empty subcommand = any subcommand,
 # empty or "any" exit_status = success, failure, or unknown.
 #
-# Outcome authority is ingress-specific. The OpenCode 1.18.5 wrapper uses
-# terminal error, then supported shell exit, then completed result, else
+# Outcome authority is ingress-specific. The OpenCode 1.18.5 and 2.x wrapper
+# uses terminal error, then supported shell exit, then completed result, else
 # unknown; its hook has only supported shell exit evidence. Trusted,
 # schema-conforming Codex 0.144.4 PostToolUse occurrence is success, while
 # nested tool_response fields are unconstrained and cannot override it.

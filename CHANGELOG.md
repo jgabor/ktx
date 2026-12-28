@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+### Added
+
+- ktx supports OpenCode 2, from 2.5.1 on. The `@jgabor/ktx` package compresses tool output, records model steps and shows the statistics sidebar there, and one entry in OpenCode's `plugins` list loads both parts. The shell tool, which OpenCode 2 renamed to `shell`, is still recorded as `bash`, so `tool = "bash"` routes keep working. OpenCode's own notices, such as `Exit code: 1`, reach the model unchanged. Failed calls and calls from inside Code Mode are left alone. The [OpenCode guide](docs/guides/opencode-telemetry.md) describes what is recorded.
+- `ktx telemetry record` accepts `opencode_version`, and ktx stores it with each model step: 1.18.5, the default, or a stable 2.x from 2.5.1. Other versions are rejected. `ktx stats summary` pools steps from all of them in the prompt cache hit rate, because OpenCode 2 counts uncached input, cache reads and cache writes the same way.
+
+### Changed
+
+- **Breaking:** the `@jgabor/ktx` package no longer loads in OpenCode 1. Stay on `@jgabor/ktx@0.2.0` there (`opencode plugin -g -f @jgabor/ktx@0.2.0`); it keeps working with a newer `ktx`. `ktx init opencode` changes nothing on OpenCode 1 and says so, and `mage install` and `mage installRelease` skip it. The sidebar needs ktx v0.3.0 or newer.
+- `ktx init opencode` installs through `opencode plugin add`. OpenCode 2 has no command for a project or a local folder, so with `--project`, and for the checkout folder `mage install` uses, ktx adds the entry to the `plugins` list itself, as OpenCode's documentation describes, and leaves every other byte alone. Install and `--uninstall` also remove the ktx entries an OpenCode 1 setup left in the old `plugin` list, in `tui.json`, and in `cli.json`, where OpenCode 2 copies them. A project entry now goes into the config file at the project root when neither the root nor `.opencode` has one.
+- `ktx run opencode` starts OpenCode 2 sessions with `--standalone`, and says so on stderr, unless you pass `--standalone` or `--server`. OpenCode 2 would otherwise use its background service, whose ktx plugin would record and compress the same calls.
+- With `ktx run --collection`, only the wrapper records OpenCode 2 model steps, so the two no longer report conflicting evidence.
+- Benchmarks still run OpenCode 1.18.5 and load their own frozen copy of the plugin from `tools/bench/opencode-plugin`. Its content hash, and so the benchmark identity, is unchanged.
+
 ## [0.2.0] - 2026-12-26
 
 ### Added

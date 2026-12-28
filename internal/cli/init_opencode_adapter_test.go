@@ -23,12 +23,12 @@ func TestInitAndTelemetryHelpDocumentOpenCodeIntegration(t *testing.T) {
 	var initHelp bytes.Buffer
 	printInitHelp(&initHelp)
 	for _, want := range []string{
-		"`opencode plugin -g @jgabor/ktx@<version>`",
+		"`opencode plugin add @jgabor/ktx@<version>`",
 		"replaces the older pin",
 		"installs the unpinned @jgabor/ktx",
 		"If npm has no @jgabor/ktx for this release yet, use `mage install` from a",
-		"event for optional model-step",
-		"tool.execute.after for tool-result compression",
+		"records finished model steps",
+		"compresses tool results",
 		"KTX_SESSION_ID",
 		"preventing duplicate evidence",
 		opencodeTelemetryEvidence,

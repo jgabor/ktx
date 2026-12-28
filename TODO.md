@@ -37,6 +37,7 @@ Open tasks follow their first appearance in the previous backlog. Pending gates 
 - [ ] [id:fcdbvqmrpt] [feature] Record Claude Code tools beyond Bash and failed calls
 - [ ] [id:jlmwvmstlx] [feature] Filter `ktx stats summary` to one session
 - [ ] [id:swjbuwcyqq] [feature] Publish the ktx OpenCode plugin as an npm package
+- [ ] [id:vhwdsjixnb] [task] Move the benchmarks to OpenCode 2 → [Recorded decision](.agentera/entities/decisions/decision/kxazmkhnlj.yaml)
 - [ ] [id:dvqkupvazl] [feature] Show recovery cost next to savings in `ktx stats`
 - [ ] [id:gzwgisdpzn] [discussion] Command surface pairs — Run a structured discussion and record whether ktx moves to text, pipe and JSON command pairs, how each pair behaves, and how existing callers migrate. → [Question](ARCHITECTURE.md#command-surface-pairs)
 - [ ] [id:qdqmzwhpqh] [feature] Record recovery attempts for every hook runtime

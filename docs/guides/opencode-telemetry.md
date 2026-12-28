@@ -4,9 +4,16 @@ This guide shows how to connect ktx to OpenCode: install the plugin, see what
 it records, and fix common problems. The plugin compresses tool output and
 can also record token usage for each model step.
 
-ktx supports the OpenCode 1.18.5 plugin event contract at commit
-[`e5cc278`](https://github.com/anomalyco/opencode/tree/e5cc278dec9294a627a7b05f47ce6a564408c1a2).
-Later OpenCode versions are not covered until their event types are reviewed.
+ktx needs OpenCode 2.5.1 or a later stable 2.x. The event types and token
+accounting were reviewed at
+[v2.6.7](https://github.com/anomalyco/opencode/tree/v2.6.7), and the plugin was
+run in 2.5.1 and 2.6.7. ktx stores the OpenCode version of every model step, so
+steps from a version that turns out to count differently can be told apart.
+
+OpenCode 1 is not supported any more. The last plugin it loads is
+`@jgabor/ktx@0.2.0` (`opencode plugin -g -f @jgabor/ktx@0.2.0`), which still
+works with a newer `ktx` binary. ktx benchmarks still run OpenCode 1.18.5, with
+their own copy of that plugin in `tools/bench/opencode-plugin`.
 
 All live telemetry comes from OpenCode events. Provider and model identity
 either comes from the runtime or is inferred from explicit runtime
@@ -20,17 +27,16 @@ compresses tool output and records model-step telemetry, and its `./tui`
 target shows ktx statistics in the sidebar. Both run the `ktx` on the `PATH`
 OpenCode starts with.
 
-`ktx init opencode` installs the package through OpenCode's own `opencode
-plugin` command, which adds it to OpenCode's server config (`opencode.json` or
-`opencode.jsonc`) and TUI config (`tui.json`):
+One entry in the `plugins` list of `opencode.json` or `opencode.jsonc` loads
+both targets. `ktx init opencode` adds it:
 
-| Scope   | Command                       | Runs                                                          | Config folder                                                         |
-| ------- | ----------------------------- | ------------------------------------------------------------- | --------------------------------------------------------------------- |
-| Global  | `ktx init opencode`           | `opencode plugin -g @jgabor/ktx@<version>`                    | `$XDG_CONFIG_HOME/opencode`, falling back to `$HOME/.config/opencode` |
-| Project | `ktx init opencode --project` | `opencode plugin @jgabor/ktx@<version>` in the current folder | `./.opencode`                                                         |
+| Scope   | Command                       | How                                                                  | Config                                                                                    |
+| ------- | ----------------------------- | -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| Global  | `ktx init opencode`           | Runs `opencode plugin add @jgabor/ktx@<version>`                     | `$XDG_CONFIG_HOME/opencode`, falling back to `$HOME/.config/opencode`                     |
+| Project | `ktx init opencode --project` | Adds the entry itself, because OpenCode has no command for a project | The project's config file, in its root or `.opencode`; `./opencode.json` when it has none |
 
-The package is pinned to the ktx release you run, so ktx v0.2.0 installs
-`@jgabor/ktx@0.2.0`. After you upgrade ktx, run `ktx init opencode` again: it
+The package is pinned to the ktx release you run, so ktx v0.3.0 installs
+`@jgabor/ktx@0.3.0`. After you upgrade ktx, run `ktx init opencode` again: it
 replaces the older pin. Running it again without an upgrade changes nothing. A
 ktx without a release number, such as a `mage build` (`dev`) or an untagged
 `go install` (a pseudo-version), installs the unpinned `@jgabor/ktx` and says
@@ -38,31 +44,31 @@ so, replacing a release pin. It keeps only one existing checkout folder entry,
 the folder `mage install` points OpenCode at. Restart OpenCode after an
 install.
 
-If npm has no `@jgabor/ktx` for your release yet, `opencode plugin` fails to
+If npm has no `@jgabor/ktx` for your release yet, `opencode plugin add` fails to
 fetch it. Run `mage install` from a ktx checkout instead, which builds the
 package and points OpenCode at the checkout's `plugins/opencode` folder (see
 [development](../development.md)).
 
-`opencode plugin` can add entries but not remove them, so ktx edits OpenCode's
-plugin lists in one narrow way: before it adds a different ktx entry, and for
-`--uninstall`, it removes ktx's own entries (`@jgabor/ktx` with or without a
-version, or a folder whose `package.json` names it). Every other entry, comment
-and byte of each file stays as it was. Install also deletes the standalone
-`plugins/ktx.ts` that earlier ktx versions generated, globally and in the
-current project, once the package is in place; a `ktx.ts` ktx did not
-generate stays.
+ktx edits OpenCode's config in one narrow way: it adds its own entry where
+OpenCode has no command for it, and removes its own entries (`@jgabor/ktx` with
+or without a version, or a folder whose `package.json` names it) before it adds
+a different one and for `--uninstall`. That includes entries an OpenCode 1 setup
+left in the old `plugin` list, in `tui.json`, and in `cli.json`, where OpenCode 2
+copies them. Every other entry, comment and byte of each file stays as it was.
+Install also deletes the standalone `plugins/ktx.ts` that earlier ktx versions
+generated, globally and in the current project, once the package is in place; a
+`ktx.ts` ktx did not generate stays.
 
-If `opencode plugin` fails, for example offline or before the release's
-package is on npm, ktx puts every config file back as it was, so an earlier
-working entry keeps loading. Only if that restore also fails does it name the
-files and the command to run by hand.
+If the install fails, for example offline or before the release's package is on
+npm, ktx puts every config file back as it was, so an earlier working entry
+keeps loading. Only if that restore also fails does it name the files and the
+step to do by hand. With an OpenCode it does not support, ktx changes nothing.
 
 Without `opencode` on `PATH`, `ktx init opencode` changes nothing and prints
-the commands to run, for example `opencode plugin -g -f @jgabor/ktx@0.2.0`
-(`-f` replaces an older pin) and `rm` for a generated `ktx.ts`. It lists any
-ktx entry `-f` would not replace, such as a checkout folder, to remove first.
-A scope that already has the right entry is reported as installed, with only
-the `rm` left to run.
+the steps, for example `opencode plugin add @jgabor/ktx@0.3.0`, after the ktx
+entries to remove first and before `rm` for a generated `ktx.ts`. A scope that
+already has the right entry is reported as installed, with only the `rm` left
+to run.
 
 `ktx init opencode --show` reads the plugin config of both scopes (only the
 project with `--project`) and reports ktx's entries, a generated `ktx.ts`,
@@ -74,21 +80,43 @@ there is nothing to remove. Neither needs `opencode` on `PATH`. A malformed
 config file stops every action before anything changes.
 
 If you used the separate `opencode-ktx` sidebar, remove its entry from
-`tui.json`; otherwise OpenCode shows two ktx panels.
+`cli.json`; otherwise OpenCode shows two ktx panels.
 
 The server target uses only Node built-in modules, so it runs under Bun, which
 OpenCode uses to load plugins, and under Node.
 
 At startup, the plugin finds one `ktx` candidate, resolves it to a canonical
 absolute path, and pins that path for every later callback. A later `PATH`
-change can't switch it to a different binary.
+change can't switch it to a different binary. OpenCode usually runs plugins in
+a background service, so the `PATH`, `KTX_DB` and other variables that count
+are the ones that service started with. Run `opencode service restart` after
+you change them.
 
-The server target declares two OpenCode hooks:
+The server target registers one hook and one event subscription:
 
-| Hook                 | Role                                                                                               |
-| -------------------- | -------------------------------------------------------------------------------------------------- |
-| `tool.execute.after` | Sends tool output to `ktx hook` for persistence and optional compression.                          |
-| `event`              | Normalizes accepted model-step events and sends optional token evidence to `ktx telemetry record`. |
+| OpenCode API                                                 | Role                                                                                |
+| ------------------------------------------------------------ | ----------------------------------------------------------------------------------- |
+| `ctx.tool.hook("execute.after")`                             | Sends a completed tool call's text to `ktx hook` for persistence and compression.   |
+| `ctx.event.subscribe()` for `session.step.started`, `.ended` | Normalizes model steps and sends optional token evidence to `ktx telemetry record`. |
+
+What the tool hook sends:
+
+- For the shell tool, the command's output. The notice OpenCode puts after it,
+  such as `Exit code: 1`, reaches the model unchanged. OpenCode has already cut
+  very long output by then, so the original ktx keeps is the output after that
+  cut. ktx records the tool as `bash`, the name OpenCode 1 used, so
+  `tool = "bash"` routes keep working.
+- For other tools, the text parts joined with newlines. Files and images stay in
+  place.
+- Nothing for a call that failed, or for a call from inside Code Mode, whose
+  result goes to a program instead of the model. The program's own result comes
+  through as the `execute` tool.
+
+An OpenCode server can have several projects open, each with its own plugin
+instance. Every instance records the model steps of its own location only.
+
+Tokens OpenCode reports outside model steps are not recorded: a failed step's
+usage, and the usage of session titles and compaction.
 
 For the OpenCode `tool_use` shape it accepts, the wrapper also reads
 `part.state.time.start` and `end` as tool-call latency:
@@ -99,24 +127,28 @@ For the OpenCode `tool_use` shape it accepts, the wrapper also reads
 - A partial, non-numeric, or reversed pair is malformed runtime evidence and
   has no numeric latency.
 
-OpenCode plugin `tool.execute.after` callbacks, Codex events, and flat wrapper
+OpenCode plugin tool callbacks, Codex events, and flat wrapper
 events don't supply this timing, so their latency stays unknown unless a
 supported runtime event supplies it. ktx does not measure elapsed time itself
 or reconstruct historical authority.
 
 When OpenCode runs under `ktx run`, the wrapper sets `KTX_SESSION_ID`. The
-plugin then turns both hooks into no-ops, so the wrapper is the only evidence
-path. The wrapper converts identifiable `step_finish` records into the same
-model-step evidence contract and still passes the original JSONL through
-unchanged. Without the wrapper, the plugin handles both hooks. If a model step
-arrives through both paths, the stored runtime tuple removes the duplicate. The
-first accepted row stays authoritative, and so does its collection provenance.
+plugin then does nothing, so the wrapper is the only evidence path. The wrapper
+converts identifiable `step_finish` records into the same model-step evidence
+contract and still passes the original JSONL through unchanged. Without the
+wrapper, the plugin records both. If a model step arrives through both paths,
+the stored runtime tuple removes the duplicate. The first accepted row stays
+authoritative, and so does its collection provenance.
+
+The plugin sees `KTX_SESSION_ID` only in a server that `ktx run` started. So for
+OpenCode 2, `ktx run` adds `--standalone` to `run`, `mini` and the full
+interface, and says so on stderr, unless you pass `--standalone` or `--server`.
 
 `ktx run --collection=<16-letter-id> opencode ...` is a separate, explicit
 same-population path. stdout stays the wrapper's unchanged JSONL pass-through,
-but the pinned OpenCode plugin stays active. The plugin and hook own the
-transformed delivery and the append-only source row. The wrapper owns the
-session lifecycle. It keeps runtime timing separately, and only after the
+but the OpenCode plugin keeps compressing tool output. The plugin and hook own
+the transformed delivery and the append-only source row. The wrapper owns the
+session lifecycle and records the model steps. It keeps runtime timing separately, and only after the
 hook-owned source resolves to the same session and native source identity. To
 keep all run intervals together, reuse the same collection ID across runs.
 
@@ -142,14 +174,18 @@ record and compares it with the retained original. Byte-exactness is never
 inferred from malformed, composed, unlinked, unknown, or failed activity.
 Repeated attempts stay separate but share one cue.
 
-On the ordinary unwrapped path, the plugin puts `event` and
-`tool.execute.after` callbacks into one queue in arrival order. It does not
-start ktx work for a callback until the earlier callback finishes. A hook
+On the ordinary unwrapped path, the plugin puts model steps and tool results
+into one queue in arrival order. It does not start ktx work for one until the
+earlier one finishes. When OpenCode unloads the plugin, it finishes the queue
+first. ktx runs in a process group of its own, because OpenCode ends its own
+group when it exits and the last model step would be lost. A hook
 changes the output the agent sees only after `ktx hook` returns its envelope.
 ktx accepts the source evidence in that envelope before it returns any
 transformed output.
 
-Benchmark collection does not reuse `KTX_SESSION_ID`. Instead, it supplies the
+Benchmark collection runs OpenCode 1.18.5 with the plugin copy in
+`tools/bench/opencode-plugin`; the package has no benchmark mode. It does not
+reuse `KTX_SESSION_ID`. Instead, it supplies the
 exact precreated `KTX_BENCH_SESSION_ID` owner, with a required event interval
 and contract. In that mode, the hooks:
 
@@ -203,40 +239,39 @@ checks.
 
 ## Accepted events
 
-A model-step observation comes from one `message.part.updated` event with this
+A model-step observation comes from one `session.step.ended` event with this
 shape:
 
 ```json
 {
-  "type": "message.part.updated",
-  "properties": {
-    "part": {
-      "id": "prt_...",
-      "sessionID": "ses_...",
-      "messageID": "msg_...",
-      "type": "step-finish",
-      "reason": "stop",
-      "cost": 0,
-      "tokens": {
-        "input": 116,
-        "output": 3,
-        "reasoning": 2,
-        "cache": { "read": 15232, "write": 0 }
-      }
+  "id": "evt_...",
+  "type": "session.step.ended",
+  "location": { "directory": "/project" },
+  "data": {
+    "sessionID": "ses_...",
+    "assistantMessageID": "msg_...",
+    "finish": "stop",
+    "cost": 0,
+    "tokens": {
+      "input": 116,
+      "output": 3,
+      "reasoning": 2,
+      "cache": { "read": 15232, "write": 0 }
     }
   }
 }
 ```
 
-The session, message, and part IDs on the part are authoritative. Token fields
-must be non-negative safe JSON integers no greater than `2^53 - 1`. `cost` must
-be a non-negative JSON number. An explicit zero is a measurement, not missing
-data. Extra fields are ignored, so new OpenCode metadata does not invalidate
-the event.
+The session, message, and event IDs are authoritative. The part ID ktx stores is
+`prt_` and the event ID without its `evt_`, the ID `opencode run --format json`
+prints for the same step. Token fields must be non-negative safe JSON integers
+no greater than `2^53 - 1`. `cost` must be a non-negative JSON number. An
+explicit zero is a measurement, not missing data. Extra fields are ignored, so
+new OpenCode metadata does not invalidate the event.
 
 ### Cost interpretation
 
-ktx keeps `step-finish.part.cost` as reported, without reinterpreting it. For
+ktx keeps the step's `cost` as reported, without reinterpreting it. For
 routine analysis, this is the authoritative runtime-reported cost: the cost
 OpenCode reported for the model step. You don't need to know how OpenCode
 derived it before you aggregate it, compare it, or describe it as OpenCode's
@@ -247,41 +282,26 @@ complete runtime-observed token fields by the matching retained `prices.json`
 rates. Neither value replaces the other. A literal runtime-reported zero stays
 zero even when the price-derived estimate is nonzero.
 
-Provider and model are not fields on `StepFinishPart`. They come from an
-earlier assistant `message.updated` event whose `properties.info.id` and
-`properties.info.sessionID` match the part:
+Provider and model come from the `session.step.started` event of the same
+message, from `data.model.providerID` and `data.model.id`. If ktx has not seen
+that event, provider and model stay absent. A later event does not backfill an
+observation that was already accepted.
 
-```json
-{
-  "type": "message.updated",
-  "properties": {
-    "info": {
-      "id": "msg_...",
-      "sessionID": "ses_...",
-      "role": "assistant",
-      "providerID": "openai",
-      "modelID": "gpt-5"
-    }
-  }
-}
-```
-
-If ktx has not already accepted that identity event, provider and model stay
-absent. A later event does not backfill an observation that was already
-accepted.
-
-The pinned shapes come from OpenCode's generated
+The benchmark plugin, and `@jgabor/ktx@0.2.0`, read the same values from OpenCode
+1's `message.part.updated` event, whose `step-finish` part has the ID, `reason`,
+`cost` and `tokens`, and take provider and model from `message.updated`. Those
+pinned shapes come from OpenCode's generated
 [`EventMessagePartUpdated`, `StepFinishPart`, and `AssistantMessage` types](https://github.com/anomalyco/opencode/blob/v1.18.5/packages/sdk/js/src/gen/types.gen.ts)
 and the plugin's typed [`event` hook](https://github.com/anomalyco/opencode/blob/v1.18.5/packages/plugin/src/index.ts).
 Those source files are byte-identical to the pinned 1.18.4 versions.
 
 ## Identity, deduplication, and ordering
 
-- OpenCode's `sessionID`, `messageID`, and `part.id` are native identifiers
+- OpenCode's session, message, and part IDs are native identifiers
   local to OpenCode. ktx does not assume they are globally unique and does not
   use them as ktx record IDs.
 - The stored deduplication key is the exact
-  `(runtime, sessionID, messageID, part.id)` tuple. The trusted telemetry
+  `(runtime, sessionID, messageID, part ID)` tuple. The trusted telemetry
   command assigns the canonical `opencode` runtime namespace. Plugin input
   can't set it. Equal native tuples from another runtime stay distinct.
 - Runtime version records which contract interpreted the event. It is
@@ -297,8 +317,7 @@ Those source files are byte-identical to the pinned 1.18.4 versions.
   collection is covered below.
 - Outside required benchmark collection, observed model steps get contiguous
   local ordinals in first-observation order, after duplicates and rejected
-  events are removed. In OpenCode 1.18.5, this plugin event has no event
-  sequence or event timestamp. The ordinal is local capture order, not a
+  events are removed. The ordinal is local capture order, not a
   provider request number or provider timestamp.
 - Observation is not durable acceptance. The plugin sends `telemetry record
 --ack` and requires a versioned `ktx.telemetry-ack.v1` response with `ok: true`,
@@ -306,6 +325,9 @@ Those source files are byte-identical to the pinned 1.18.4 versions.
   runtime-version, and collection-source provenance. Exit code zero alone is
   not enough, because optional persistence can fail without failing the agent.
   `telemetry record` without `--ack` keeps its quiet, best-effort interface.
+- OpenCode 2 delivers each step to the plugin once, so the package does not
+  retry a step that ktx did not acknowledge; it says so on stderr. The
+  collector rules in the next item apply to `ktx run` and to benchmarks.
 - If a write fails or its outcome is uncertain, the collector keeps the first
   normalized payload and local capture time. An identical redelivery retries
   that payload, even when callbacks overlap. A conflict can't replace or add to
@@ -363,12 +385,12 @@ context applies to a benchmark run, but it is not source-event evidence.
 
 | Capability                          | Benchmark recorded stream and `model_steps`                                                                                                                                                                                                                                                                                               | Ordinary unwrapped session telemetry plugin                                                                                                                                                                                                                               |
 | ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Source and version                  | Source is the OpenCode JSONL `step_finish` stream. OpenCode runtime version is attempt/manifest context (`cache_control.runtime_version` and `manifest.identities.opencode`), not a direct `model_steps` field.                                                                                                                           | The server plugin and ingestion contract are pinned to OpenCode 1.18.5. Persisted observations directly carry `runtime=opencode` and `runtime_version=1.18.5`, assigned at ingestion.                                                                                     |
+| Source and version                  | Source is the OpenCode JSONL `step_finish` stream. OpenCode runtime version is attempt/manifest context (`cache_control.runtime_version` and `manifest.identities.opencode`), not a direct `model_steps` field.                                                                                                                           | Persisted observations directly carry `runtime=opencode` and the `runtime_version` the plugin or `ktx run` read from OpenCode, a stable 2.x from 2.5.1. A producer that names no version is OpenCode 1 and is stored as `1.18.5`.                                         |
 | Ordinal                             | One-based recorded-stream order of identifiable `step_finish` events after malformed JSON and other event types are skipped. An identifiable step with missing or malformed usage still consumes an ordinal.                                                                                                                              | One-based contiguous first-observation order after structurally rejected events and duplicates are removed. The wrapper applies the same rule. Failed persistence leaves the original ordinal pending for redelivery; it is not a provider request number or timestamp.   |
 | Uncached input and cache tokens     | Direct per-step `tokens.input` and `tokens.cache.{read,write}` fields become `uncached_input`, `cache_read`, and `cache_write`. Explicit zero is `measured`; missing or JSON null is `unknown`; malformed is `malformed`. An attempt total is present only when every model step measured that field.                                     | The normalized database row uses the same per-field states. Missing or malformed one field does not erase measured siblings or the model step. Explicit zero remains measured.                                                                                            |
 | Cache-control metadata              | Not reported on a `step_finish`; each `model_steps[].control` is empty. Mode, namespace hash, phase, execution order, idle gap, and associated model/provider/variant/runtime version live on attempt `cache_control`, with experiment-wide context in manifest `cache_control`.                                                          | Unavailable: the accepted plugin events and persisted observation have no cache-control field, and there is no attempt/manifest context on this path.                                                                                                                     |
-| Provider, runtime, and model        | Optional provider/model are read directly from each stream part. Runtime and runtime version are not direct source-event fields; selected model plus provider/model/runtime-version control context live on the manifest or attempt.                                                                                                      | Runtime/version are assigned directly at ingestion. Provider/model are optional correlated context from a preceding matching assistant `message.updated`; both remain absent if it was not already accepted.                                                              |
-| Retry and provider-request identity | Unavailable. `step_finish` supplies neither retry metadata nor authoritative provider-request identity; live `model_steps` remains `model_step`. A retained `native_request` schema record is historical/offline compatibility only, not supported collection.                                                                            | Unavailable. OpenCode 1.18.5 supplies no provider request ID or retry relationship on these events.                                                                                                                                                                       |
+| Provider, runtime, and model        | Optional provider/model are read directly from each stream part. Runtime and runtime version are not direct source-event fields; selected model plus provider/model/runtime-version control context live on the manifest or attempt.                                                                                                      | Runtime/version are assigned directly at ingestion. Provider/model are optional correlated context from the preceding `session.step.started` of the same message; both remain absent without it, and on steps `ktx run` records.                                          |
+| Retry and provider-request identity | Unavailable. `step_finish` supplies neither retry metadata nor authoritative provider-request identity; live `model_steps` remains `model_step`. A retained `native_request` schema record is historical/offline compatibility only, not supported collection.                                                                            | Unavailable. OpenCode supplies no provider request ID or retry relationship on these events.                                                                                                                                                                              |
 | Retained evidence and inspection    | The raw JSONL stream is retained and hashed; to inspect it, follow `attempts.jsonl` to `artifacts.stream`. Normalized ordered observations are retained in that attempt's `model_steps`; `ktx bench validate <experiment-id>` checks retained artifacts and regeneration under `.ktx/experiments`.                                        | The normalized database observation retains runtime/version and `event_hook` or `wrapper_stream` collection provenance. Raw plugin events are not retained; wrapper bytes remain separately opt-in through `--record-stream`. Use the read-only inspection command below. |
 | Incomplete or malformed behavior    | Malformed JSON and non-step events are skipped. An identifiable step is retained while each missing/null/malformed usage leaf is independently `unknown`/`malformed`; incomplete fields suppress only their attempt totals. Malformed optional `model_steps` loaded from `attempts.jsonl` are discarded without invalidating the attempt. | The same identifiable-step and independent-field rules apply. Structurally rejected records produce no row. Recording and persistence failures fail open and may leave no row.                                                                                            |
 | Claim limit                         | Values are runtime stream model-step observations. They do not prove provider requests or request counts, provider-request/retry identity, provider-internal cache outcomes, request boundaries, isolation, or prefix composition.                                                                                                        | Values are runtime model-step observations, not raw provider responses. They carry the same claim limits.                                                                                                                                                                 |
@@ -442,19 +464,23 @@ Failure behavior depends on the command:
   `ktx init opencode` (or `ktx init opencode --project`) to replace them. If
   both scopes list the package, remove the one you don't want; for the project,
   `ktx init opencode --project --uninstall`.
-- If `ktx init opencode` fails while running `opencode plugin`, the error names
-  the config files and the command to run. Before a release that includes the
+- If `ktx init opencode` says that your OpenCode is not supported, upgrade
+  OpenCode to 2.5.1 or later.
+- If `ktx init opencode` fails while running `opencode plugin add`, every config
+  file is back as it was. Before a release that includes the
   package, the npm fetch fails; use `mage install` from a checkout.
 - Make sure a readable `ktx` is on the `PATH` that OpenCode starts with. If it
-  is missing, the plugin reports that it is disabled and registers neither
-  hook. Reinstall ktx at a stable, readable path and restart OpenCode.
-- Each plugin factory instance pins one canonical absolute path. Restart
+  is missing, the plugin reports that it is disabled and registers nothing.
+  Reinstall ktx at a stable, readable path, then restart OpenCode and its
+  background service (`opencode service restart`).
+- Each plugin instance pins one canonical absolute path. Restart
   OpenCode to pick up a new package version. You don't need to reinstall the
   package after replacing the executable or upgrading the database schema.
 - Every callback runs the pinned executable. The plugin waits for the ktx
   result and does not add a competing callback timeout.
-- Ordinary `ktx run` turns off the plugin hooks on purpose, through
-  `KTX_SESSION_ID`. The explicit `--collection=<id>` mode is the only wrapper
+- Ordinary `ktx run` turns off the plugin on purpose, through
+  `KTX_SESSION_ID`, and starts OpenCode with `--standalone` so that the plugin
+  sees it. With `--server`, the server's own plugin also handles the run. The explicit `--collection=<id>` mode is the only wrapper
   path that keeps them on. It requires the pinned server plugin and fails
   closed when ownership or correlation is missing.
 - Telemetry and tool-hook failures go to stderr and fail open. Tool output stays

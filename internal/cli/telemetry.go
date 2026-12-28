@@ -634,6 +634,8 @@ func printTelemetryHelp(w io.Writer) {
 	fmt.Fprintln(w, "--ack emits a versioned JSON acknowledgement; only ok=true and durable=true")
 	fmt.Fprintln(w, "with matching observation evidence acknowledge persistence. Exit 0 alone does not.")
 	fmt.Fprintln(w, "Optional captured_at retains the first RFC3339 observation time across retries.")
+	fmt.Fprintf(w, "Optional opencode_version names the OpenCode release: %s, the default, or a\n", opencode.RuntimeVersion)
+	fmt.Fprintf(w, "stable 2.x from %s.\n", opencode.MinimumVersion2)
 	fmt.Fprintf(w, "This is %s: %s.\n", opencodeTelemetryEvidence, opencodeTelemetryClaimBoundary)
 	fmt.Fprintln(w, "list returns at most 100 observations by default; --limit accepts 1 through 1000.")
 	fmt.Fprintln(w, "cue-delivered is an adapter-only acknowledgement used by explicit collection.")

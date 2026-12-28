@@ -2,7 +2,6 @@ package db
 
 import (
 	"database/sql"
-	"fmt"
 	"reflect"
 	"sort"
 	"strings"
@@ -251,7 +250,7 @@ func TestStatsSummaryRowsNormalizesOutcomeStorageClasses(t *testing.T) {
 		}
 	}
 
-	rows, err := statsSummaryRowsFor(database, from, from, nil)
+	rows, err := (&DB{db: database}).StatsSummaryRows(from, from)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -353,43 +352,6 @@ func TestStatsSummaryCacheRows(t *testing.T) {
 	}
 }
 
-func TestForEachStatsSummaryBatch(t *testing.T) {
-	for _, test := range []struct {
-		name        string
-		sources     int
-		wantBatches []int
-	}{
-		{name: "zero", sources: 0},
-		{name: "one", sources: 1, wantBatches: []int{1}},
-		{name: "one batch", sources: statsSummaryBatchSize, wantBatches: []int{statsSummaryBatchSize}},
-		{name: "two batches", sources: statsSummaryBatchSize + 1, wantBatches: []int{statsSummaryBatchSize, 1}},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			ids := make([]string, test.sources)
-			for i := range ids {
-				ids[i] = fmt.Sprintf("batch%011d", i)
-			}
-
-			var batchSizes []int
-			err := forEachStatsSummaryBatch(ids, func(batch []string) error {
-				batchSizes = append(batchSizes, len(batch))
-				return nil
-			})
-			if err != nil {
-				t.Fatalf("forEachStatsSummaryBatch: %v", err)
-			}
-			if !reflect.DeepEqual(batchSizes, test.wantBatches) {
-				t.Errorf("batch sizes = %v, want %v", batchSizes, test.wantBatches)
-			}
-			for _, size := range batchSizes {
-				if size > statsSummaryBatchSize {
-					t.Errorf("batch size = %d, want at most %d", size, statsSummaryBatchSize)
-				}
-			}
-		})
-	}
-}
-
 func legacyStatsSummaryRows(database *sql.DB, from, to time.Time) ([]StatsSummaryRow, error) {
 	rows, err := database.Query(`SELECT id, timestamp FROM tool_calls WHERE output IS NOT NULL AND timestamp IS NOT NULL`)
 	if err != nil {
@@ -410,18 +372,33 @@ func legacyStatsSummaryRows(database *sql.DB, from, to time.Time) ([]StatsSummar
 	if err := rows.Close(); err != nil {
 		return nil, err
 	}
-	selected := make(map[string]*statsSummarySelectedRow, len(ids))
-	for _, id := range ids {
-		selected[id] = &statsSummarySelectedRow{}
-	}
-	if err := forEachStatsSummaryBatch(ids, func(batch []string) error {
-		return statsSummaryLengths(database, batch, selected)
-	}); err != nil {
-		return nil, err
-	}
 	result := make([]StatsSummaryRow, 0, len(ids))
 	for _, id := range ids {
-		result = append(result, selected[id].row)
+		var row StatsSummaryRow
+		var isError *int64
+		var artifacts int
+		if err := database.QueryRow(`
+			SELECT COALESCE(tc.tool, ''), COALESCE(tc.input, ''), tc.timestamp, tc.is_error, tc.latency_ms, tc.latency_state, tc.latency_authority,
+			       COALESCE(s.agent_attribution_authority, 'unknown'), LENGTH(tc.output),
+			       COALESCE(cd.profile, ''), COALESCE(cd.route, ''), COALESCE(cd.disposition, 'unobserved'),
+			       COALESCE(cd.passthrough_reason, '') = 'runtime_replaced',
+			       (SELECT count(*) FROM compressed c WHERE c.source_id = tc.id),
+			       COALESCE((SELECT LENGTH(c.output) FROM compressed c WHERE c.source_id = tc.id
+			                 ORDER BY ktx_unix_nano(c.timestamp), c.id LIMIT 1), LENGTH(tc.output))
+			FROM tool_calls tc
+			LEFT JOIN sessions s ON s.id = tc.session_id
+			LEFT JOIN compression_dispositions cd ON cd.source_id = tc.id
+			WHERE tc.id = ?`, id).Scan(&row.Tool, &row.Input, &row.Timestamp, &isError, &row.LatencyMs, &row.LatencyState, &row.LatencyAuthority,
+			&row.AgentAttributionAuthority, &row.RawChars, &row.Profile, &row.Route, &row.Disposition,
+			&row.ReplacedByRuntime, &artifacts, &row.DeliveredChars); err != nil {
+			return nil, err
+		}
+		row.HasCompressedArtifact = artifacts > 0
+		if isError != nil && (*isError == 0 || *isError == 1) {
+			failed := *isError == 1
+			row.IsError = &failed
+		}
+		result = append(result, row)
 	}
 	return result, nil
 }

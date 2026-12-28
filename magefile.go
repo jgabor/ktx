@@ -1020,6 +1020,16 @@ func Vet() error {
 	return run("go", "vet", "./...")
 }
 
+// vetWindows type-checks every package and its tests for Windows. It runs
+// nothing there, so it shows only that the code compiles.
+func vetWindows() error {
+	command := exec.Command("go", "vet", "./...")
+	command.Env = append(os.Environ(), "CGO_ENABLED=0", "GOOS=windows")
+	command.Stdout = os.Stdout
+	command.Stderr = os.Stderr
+	return command.Run()
+}
+
 func Fmt() error {
 	return run("gofmt", "-w", "cmd", "internal", "tools/bench/data.go", "tools/componentbench", "tools/loadbench", "tools/readleasecompare")
 }
@@ -1053,6 +1063,7 @@ func check() error {
 		{name: "generated-adapter", run: generatedAdapterGate},
 		{name: "opencode-package", run: opencodePackageTest},
 		{name: "vet", run: Vet},
+		{name: "vet-windows", run: vetWindows},
 		{name: "lint", run: Lint},
 	}
 

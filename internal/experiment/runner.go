@@ -605,7 +605,7 @@ func (runner *Runner) preflightPrepared(ctx context.Context, options CompareOpti
 	}
 	source, err := runner.localPluginSource(ctx, options.RepoRoot)
 	if err != nil {
-		if ctx.Err() != nil {
+		if ctx.Err() != nil || errors.Is(err, errProcessGroupUnsupported) {
 			return report, benchmarkRuntime{}, err
 		}
 		report.Reasons = append(report.Reasons, "plugin_source_unavailable")

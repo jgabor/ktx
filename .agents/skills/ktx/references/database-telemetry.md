@@ -92,6 +92,7 @@ Use DB-free identity diagnostics when binary/schema provenance matters:
 ktx stats --limit 20 --format json
 ktx stats summary --window 72h --format json
 ktx stats breakdown --window 72h --format json
+ktx stats refetch --window 72h --format json
 ktx stats live-validation --from <UTC> --to <UTC> --collection <id> --ingress run --candidate keep-ends:73:1 --format json
 ```
 
@@ -125,6 +126,15 @@ omitted groups exactly, and `replaced_by_runtime` holds the replaced calls and t
 size ktx received. It does not query or emit model-step telemetry.
 `unobserved` means no retained disposition evidence exists; do not infer a cause
 from absent artifact coverage.
+
+`stats refetch` (schema 1) looks for the cut lines of each compressed call in the
+next 15 recorded outputs of the same session, as delivered. Its gross savings
+equal the breakdown's raw minus delivered total. `checked` calls report
+`refetched_estimated` and `net_estimated`; `not_checked` calls are unknown, never
+zero. All figures are estimates. On Claude Code only Bash is recorded, so reads
+through the Read tool are missed, and extra model turns are not counted. Real net
+savings are therefore probably lower. Compare `omitted_lines` with
+`baseline_lines` and check `lookahead` coverage before drawing conclusions.
 
 `stats live-validation` is a separate schema-14 fixed-window query over
 future-only explicit-collection evidence. It applies exact half-open UTC bounds

@@ -153,9 +153,9 @@ Schema 15 adds nullable nanosecond epoch forms of tool-call and session-telemetr
 timestamps plus indexes used by bounded stats queries. Migration parses valid
 RFC3339 timestamps into the sortable columns and leaves malformed timestamps
 NULL, without changing the retained text or other evidence. Bounded `stats`,
-`stats summary`, and `stats breakdown` windows select on these indexed numeric
-columns while preserving the existing inclusive time boundary and malformed
-timestamp exclusion behavior.
+`stats summary`, `stats breakdown`, and `stats refetch` windows select on these
+indexed numeric columns while preserving the existing inclusive time boundary and
+malformed timestamp exclusion behavior.
 
 Schema 16 adds a nullable nanosecond epoch form of each compressed-artifact
 timestamp. Migration derives valid values only from retained timestamp text and

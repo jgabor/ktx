@@ -9,9 +9,10 @@
 // with default-fallback provenance. The router never returns an error and
 // performs no I/O.
 //
-// Profile names and exit-status values are validated at config-load time, so
-// the router trusts that each rule carries a real [pipeline.<name>] target and
-// one of the documented exit-status values.
+// Profile names, command patterns, and exit-status values are validated at
+// config-load time, so the router trusts that each rule carries a real
+// [pipeline.<name>] target, a compiled pattern or none, and one of the
+// documented exit-status values.
 package router
 
 import (
@@ -52,14 +53,15 @@ func Resolve(tc *db.ToolCall, routes []config.RouteRule, defaultProfile string) 
 // Match returns the profile name of the first route rule whose
 // conditions all match tc. Conditions with empty fields are wildcards:
 // an empty Tool matches any tool, an empty CommandPrefix matches any
-// command, an empty Subcommand matches any subcommand, and an empty
-// or "any" ExitStatus matches any exit state. When no rule matches,
-// or tc/routes are nil, Match returns defaultProfile.
+// command, a nil CommandRegex matches any command, an empty Subcommand
+// matches any subcommand, and an empty or "any" ExitStatus matches any
+// exit state. When no rule matches, or tc/routes are nil, Match returns
+// defaultProfile.
 //
-// Malformed or empty tool-call input JSON causes command-prefix and
-// subcommand matching to fail for that rule (their conditions cannot
-// be satisfied); other conditions on the same rule still apply. Match
-// never panics on malformed input.
+// Malformed or empty tool-call input JSON causes command-prefix,
+// command-regex, and subcommand matching to fail for that rule (their
+// conditions cannot be satisfied); other conditions on the same rule
+// still apply. Match never panics on malformed input.
 func Match(tc *db.ToolCall, routes []config.RouteRule, defaultProfile string) string {
 	return Resolve(tc, routes, defaultProfile).Profile
 }
@@ -115,6 +117,13 @@ func ruleMatchesCommand(tc *db.ToolCall, r config.RouteRule, command *commandMet
 		}
 	case "failure":
 		if tc.IsError == nil || !*tc.IsError {
+			return false
+		}
+	}
+	// Scanning the whole command is the costliest condition, so it runs last.
+	if r.CommandRegex != nil {
+		cmd, ok := command.getCommand()
+		if !ok || !r.CommandRegex.MatchString(cmd) {
 			return false
 		}
 	}

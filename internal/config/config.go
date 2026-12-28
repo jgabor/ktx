@@ -29,6 +29,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"time"
 
@@ -63,12 +64,14 @@ type Plugin struct {
 // RouteRule maps tool-call metadata to a named pipeline profile. A
 // rule fires when the tool call matches all non-empty match fields
 // (Tool for the tool name, CommandPrefix for a prefix on the command
-// string, Subcommand for the first non-flag token after the binary
-// name, ExitStatus for success/failure). The matching Profile names
+// string, CommandRegex for a pattern anywhere in the command string,
+// Subcommand for the first non-flag token after the binary name,
+// ExitStatus for success/failure). The matching Profile names
 // a [pipeline.<name>] table. Empty ExitStatus normalizes to "any".
 // Matching itself is performed by the router at runtime, not at
-// config-load time; the loader validates profile references and rejects
-// ExitStatus values other than "success", "failure", or "any".
+// config-load time; the loader validates profile references, compiles
+// CommandRegex, and rejects invalid patterns and ExitStatus values
+// other than "success", "failure", or "any".
 type RouteRule struct {
 	// Tool is the tool name to match (e.g. "bash"). Empty matches
 	// any tool.
@@ -77,6 +80,10 @@ type RouteRule struct {
 	// CommandPrefix is a prefix match on the command string (e.g.
 	// "git" matches "git status"). Empty matches any command.
 	CommandPrefix string
+
+	// CommandRegex is an unanchored match against the whole command
+	// string, newlines included. Nil matches any command.
+	CommandRegex *regexp.Regexp
 
 	// Subcommand matches the first non-flag token after the binary
 	// name in the command string (e.g. "status" for "git status").
@@ -397,10 +404,11 @@ type tomlPlugin struct {
 
 // tomlRoute maps a single [[route]] block. Profile is required and
 // must name an existing [pipeline.<name>] table; Tool, CommandPrefix,
-// Subcommand, and ExitStatus are optional match filters.
+// CommandRegex, Subcommand, and ExitStatus are optional match filters.
 type tomlRoute struct {
 	Tool          string `toml:"tool"`
 	CommandPrefix string `toml:"command_prefix"`
+	CommandRegex  string `toml:"command_regex"`
 	Subcommand    string `toml:"subcommand"`
 	ExitStatus    string `toml:"exit_status"`
 	Profile       string `toml:"profile"`
@@ -531,9 +539,20 @@ func parse(data []byte) (*Config, error) {
 				),
 			}
 		}
+		var commandRegex *regexp.Regexp
+		if r.CommandRegex != "" {
+			var err error
+			if commandRegex, err = regexp.Compile(r.CommandRegex); err != nil {
+				return nil, &ParseError{
+					Line: 0,
+					Msg:  fmt.Sprintf("[[route]] block at index %d has invalid command_regex %q: %v", i, r.CommandRegex, err),
+				}
+			}
+		}
 		cfg.Routes = append(cfg.Routes, RouteRule{
 			Tool:          r.Tool,
 			CommandPrefix: r.CommandPrefix,
+			CommandRegex:  commandRegex,
 			Subcommand:    r.Subcommand,
 			ExitStatus:    exitStatus,
 			Profile:       r.Profile,

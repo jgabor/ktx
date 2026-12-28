@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -15,6 +16,8 @@ import (
 	dbpkg "github.com/jgabor/ktx/internal/db"
 	"github.com/jgabor/ktx/internal/experiment"
 	"github.com/jgabor/ktx/internal/telemetry"
+	"github.com/jgabor/ktx/internal/version"
+	benchdata "github.com/jgabor/ktx/tools/bench"
 )
 
 type optimizeFakeExecutor struct {
@@ -34,6 +37,7 @@ type optimizeFakeExecutor struct {
 	pendingDatabaseTamper string
 	extraCommand          string
 	pluginSHA256          string
+	imageVersion          string
 	imageError            string
 	tamperAtLaunch        int
 }
@@ -71,17 +75,7 @@ func (f *optimizeFakeExecutor) Run(ctx context.Context, command experiment.Comma
 	}
 	args := command.Args
 	if args[0] == "git" {
-		if args[len(args)-1] == "HEAD" && args[len(args)-2] != "--short" {
-			digest, err := writeFixturePluginSource(args[2])
-			if err != nil {
-				f.t.Fatal(err)
-			}
-			f.pluginSHA256 = digest
-			write(strings.Repeat("a", 40) + "\n")
-		} else if args[len(args)-1] == "HEAD" {
-			write(strings.Repeat("a", 40) + "\n")
-		}
-		return experiment.CommandResult{}, nil
+		return experiment.CommandResult{}, fmt.Errorf("optimize must not run git: %v", args)
 	}
 	if len(args) > 1 && args[1] == "image" {
 		if f.imageError != "" {
@@ -100,7 +94,7 @@ func (f *optimizeFakeExecutor) Run(ctx context.Context, command experiment.Comma
 		if f.wrongRuntime {
 			identity = "unsupported"
 		}
-		write(fmt.Sprintf(`{"ktx_version":"test","opencode_version":%q,%s,"event_collector_contract":%q,"explicit_session_ownership":true,"serialized_callbacks":true,"complete_interval_lifecycle":true,"epoch_tracking":true,"strict_acknowledgements":true,"exact_model_step_identity":true,"retained_duplicate_callbacks":true,"accepted_model_step_projection":true,"callback_queue_continuation":true,"fail_closed_interval_validation":true,"preflight_before_auth":true,"normalized_kinds":["collector_open","model_step","retry","compaction","interruption","other"]}`+"\n", identity, pluginCapabilities(strings.Repeat("a", 40), f.pluginSHA256), benchcontract.ContractVersion))
+		write(fmt.Sprintf(`{"ktx_version":%q,"opencode_version":%q,%s,"event_collector_contract":%q,"explicit_session_ownership":true,"serialized_callbacks":true,"complete_interval_lifecycle":true,"epoch_tracking":true,"strict_acknowledgements":true,"exact_model_step_identity":true,"retained_duplicate_callbacks":true,"accepted_model_step_projection":true,"callback_queue_continuation":true,"fail_closed_interval_validation":true,"preflight_before_auth":true,"normalized_kinds":["collector_open","model_step","retry","compaction","interruption","other"]}`+"\n", f.imageVersion, identity, pluginCapabilities(strings.Repeat("a", 40), f.pluginSHA256), benchcontract.ContractVersion))
 		return experiment.CommandResult{}, nil
 	}
 	if len(args) > 1 && args[1] == "run" {
@@ -273,6 +267,14 @@ func (f *optimizeFakeExecutor) Run(ctx context.Context, command experiment.Comma
 	return experiment.CommandResult{}, fmt.Errorf("unexpected fake command: %v", args)
 }
 
+// optimizeBuildAs makes ktx report the given build source.
+func optimizeBuildAs(t *testing.T, source version.Source) {
+	t.Helper()
+	previous := optimizeBuildSource
+	optimizeBuildSource = func() version.Source { return source }
+	t.Cleanup(func() { optimizeBuildSource = previous })
+}
+
 func optimizeLiveFixture(t *testing.T) (optimizeResult, optimizeArgs, *experiment.Runner, *optimizeFakeExecutor) {
 	t.Helper()
 	return optimizeLiveFixtureIn(t, t.TempDir())
@@ -297,7 +299,20 @@ func optimizeLiveFixtureIn(t *testing.T, root string) (optimizeResult, optimizeA
 	}
 	optimizeWrite(t, filepath.Join(auth, "auth.json"), "{}")
 	development := optimizeRun(t)
-	fake := &optimizeFakeExecutor{t: t, seenConfigs: map[string][]byte{}}
+	pluginFiles, err := benchdata.OpenCodePlugin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	digests := map[string]string{}
+	for name, data := range pluginFiles {
+		digests[name] = optimizeHash(data)
+	}
+	digest, err := benchcontract.PluginListingSHA256(digests)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake := &optimizeFakeExecutor{t: t, seenConfigs: map[string][]byte{}, pluginSHA256: digest, imageVersion: "dev"}
+	optimizeBuildAs(t, version.Source{Commit: strings.Repeat("a", 40)})
 	runner := experiment.NewRunner()
 	runner.Executor = fake
 	runner.Now = func() time.Time { return time.Date(2026, 10, 3, 12, 0, 0, 0, time.UTC) }
@@ -574,6 +589,69 @@ func TestOptimizeLiveShowsEvidenceError(t *testing.T) {
 			}
 			if !strings.Contains(diagnostics.String(), tc.want) {
 				t.Errorf("evidence error missing from diagnostics: %.600q", diagnostics.String())
+			}
+		})
+	}
+}
+
+func TestOptimizeLiveBinaryIdentity(t *testing.T) {
+	const release = "v1.2.3"
+	commit := strings.Repeat("a", 40)
+	for _, tc := range []struct {
+		name         string
+		source       version.Source
+		imageVersion string
+		against      string
+		want         []string
+	}{
+		{"release", version.Source{Release: release}, release, "ktx_release", nil},
+		{"commit", version.Source{Commit: commit}, "dev", "ktx_commit", nil},
+		{"release with a dev image", version.Source{Release: release}, "dev", "", []string{"ktx_release_mismatch", "git clone --depth 1 --branch v1.2.3 ", "-t ktx-bench "}},
+		{"other commit", version.Source{Commit: strings.Repeat("b", 40)}, "dev", "", []string{"plugin_commit_mismatch", "docker build -f Dockerfile.benchmark -t ktx-bench ."}},
+		{"modified source", version.Source{Commit: commit, Modified: true}, "dev", "", []string{"ktx_source_unavailable", "with changes", "go install"}},
+		{"no source", version.Source{}, "dev", "", []string{"ktx_source_unavailable", "go install"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			development, args, runner, fake := optimizeLiveFixture(t)
+			optimizeBuildAs(t, tc.source)
+			fake.imageVersion = tc.imageVersion
+			var diagnostics bytes.Buffer
+			r, err := qualifyOptimize(context.Background(), development, args, runner, &diagnostics)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.against == "" {
+				if r.Outcome != "blocked" || strings.Join(r.Reasons, ",") != "benchmark_preflight_or_evidence_failed" || fake.launches != 0 {
+					t.Fatalf("outcome=%s reasons=%v launches=%d", r.Outcome, r.Reasons, fake.launches)
+				}
+				if tc.want[0] == "ktx_source_unavailable" && fake.capabilities != 0 {
+					t.Error("image was started before the binary was refused")
+				}
+				for _, want := range tc.want {
+					if !strings.Contains(diagnostics.String(), want) {
+						t.Errorf("diagnostics lack %q: %s", want, diagnostics.String())
+					}
+				}
+				return
+			}
+			if r.Outcome != "ready" || !r.Live.ValidationPassed {
+				t.Fatalf("outcome=%s reasons=%v: %s", r.Outcome, r.Reasons, diagnostics.String())
+			}
+			archive := filepath.Join(".ktx", "optimizations", r.ID, r.Live.Experiment)
+			var manifest experiment.Manifest
+			data, err := os.ReadFile(filepath.Join(archive, "manifest.json"))
+			if err == nil {
+				err = json.Unmarshal(data, &manifest)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if manifest.OpenCodePlugin.CheckedAgainst != tc.against || manifest.Repository.Commit != nil || manifest.Repository.Dirty != nil || manifest.Repository.StatusSHA256 != nil {
+				t.Errorf("plugin=%+v repository=%+v", manifest.OpenCodePlugin, manifest.Repository)
+			}
+			// The agent works on the three embedded task files only.
+			if _, err := os.Stat(filepath.Join(archive, "repository", filepath.FromSlash(benchcontract.PluginSourceDir))); !os.IsNotExist(err) {
+				t.Errorf("plugin source reached the agent workspace: %v", err)
 			}
 		})
 	}

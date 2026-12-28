@@ -170,7 +170,8 @@ applied, and the next commands to run. Today `ktx optimize` changes only
 `pipeline.default.stages` and keeps the rest of your config byte for byte.
 
 To make a result ready to apply, run a paid live check. It needs a model,
-Docker, a prebuilt `ktx-bench` image, and OpenCode login:
+Docker, OpenCode login, and a `ktx-bench` image
+[built from the same ktx release](docs/guides/pipelines.md#explicit-controlled-live-qualification):
 
 ```bash
 ktx optimize --live --model provider/name --format text  # replace provider/name

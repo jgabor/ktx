@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -672,6 +673,49 @@ func TestOuterVerificationEnvironmentStripsIncomingDatabase(t *testing.T) {
 	}
 }
 
+func TestVerificationEnvironmentHidesGitRepository(t *testing.T) {
+	base := []string{"KEEP=value"}
+	for _, name := range gitRepositoryVariables {
+		base = append(base, name+"=inherited")
+	}
+	if got := verificationEnvironment(base, nil); !reflect.DeepEqual(got, []string{"KEEP=value"}) {
+		t.Fatalf("verification environment = %q", got)
+	}
+	output, err := exec.Command("git", "rev-parse", "--local-env-vars").Output()
+	if err != nil {
+		t.Skipf("git cannot list its repository variables: %v", err)
+	}
+	for _, name := range strings.Fields(string(output)) {
+		if !slices.Contains(gitRepositoryVariables, name) {
+			t.Errorf("git also picks a repository from %s; add it to gitRepositoryVariables", name)
+		}
+	}
+}
+
+// The test processes of a Mage target must not see the repository a git hook
+// is running for.
+func TestVerificationProcessHasNoGitRepositoryVariables(t *testing.T) {
+	if os.Getenv(hermeticMarkerEnv) != "1" {
+		t.Skip("runs under a Mage verification target")
+	}
+	for _, name := range gitRepositoryVariables {
+		if value, present := os.LookupEnv(name); present {
+			t.Errorf("%s=%q reached the tests", name, value)
+		}
+	}
+}
+
+func TestHermeticReentryRejectsGitRepository(t *testing.T) {
+	for _, name := range gitRepositoryVariables {
+		env := validReentryEnvironment(t)
+		env[name] = "inherited"
+		setTestEnvironment(t, env)
+		if err := validateHermeticReentry(); err == nil || !strings.Contains(err.Error(), name) {
+			t.Errorf("%s: err = %v", name, err)
+		}
+	}
+}
+
 func validReentryEnvironment(t *testing.T) map[string]string {
 	t.Helper()
 	root := t.TempDir()
@@ -704,9 +748,11 @@ func validReentryEnvironment(t *testing.T) map[string]string {
 
 func setTestEnvironment(t *testing.T, values map[string]string) {
 	t.Helper()
-	t.Setenv("KTX_DB", "")
-	if err := os.Unsetenv("KTX_DB"); err != nil {
-		t.Fatal(err)
+	for _, name := range append([]string{"KTX_DB"}, gitRepositoryVariables...) {
+		t.Setenv(name, "")
+		if err := os.Unsetenv(name); err != nil {
+			t.Fatal(err)
+		}
 	}
 	for name, value := range values {
 		t.Setenv(name, value)

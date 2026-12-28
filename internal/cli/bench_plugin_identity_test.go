@@ -30,25 +30,6 @@ func pluginCapabilities(commit, digest string) string {
 	return fmt.Sprintf(`"ktx_commit":%q,"ktx_commit_modified":false,"opencode_plugin_package":%q,"opencode_plugin_commit":%q,"opencode_plugin_sha256":%q,"opencode_plugins":[%q]`, commit, benchcontract.PluginPackage, commit, digest, benchcontract.PluginSpec)
 }
 
-// writeFixturePluginSource gives a fixture checkout the package files the
-// benchmark image installs and returns their content hash.
-func writeFixturePluginSource(root string) (string, error) {
-	directory := filepath.Join(root, filepath.FromSlash(benchcontract.PluginSourceDir))
-	if err := os.MkdirAll(directory, 0o755); err != nil {
-		return "", err
-	}
-	for name, content := range map[string]string{"package.json": `{"name":"` + benchcontract.PluginPackage + `"}` + "\n", "server.ts": "export default async () => ({})\n"} {
-		path := filepath.Join(directory, name)
-		if _, err := os.Stat(path); err == nil {
-			continue
-		}
-		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-			return "", err
-		}
-	}
-	return benchcontract.PluginFilesSHA256(directory, benchcontract.PluginFiles)
-}
-
 func TestReadBenchPluginIdentity(t *testing.T) {
 	commit := strings.Repeat("d", 40)
 	setup := func(t *testing.T) (string, string, string) {
@@ -135,4 +116,88 @@ func TestReadBenchPluginIdentity(t *testing.T) {
 			t.Fatal("an unparsed plugin list was accepted")
 		}
 	})
+}
+
+// bench compare and bench rank compare the image with the checkout, so their
+// manifests must never claim a match with the ktx binary.
+func TestBenchCompareAndRankCheckTheCheckout(t *testing.T) {
+	// Each command runs in its own process, because prices load once per process.
+	if args := os.Getenv("KTX_TEST_BENCH_ARGS"); args != "" {
+		runBenchWith(strings.Split(args, "\n"), Options{Format: FormatJSON}, os.Stdout, os.Stderr)
+		return
+	}
+	repo, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	home := t.TempDir()
+	for _, key := range []string{"HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME"} {
+		t.Setenv(key, filepath.Join(home, key))
+	}
+	t.Setenv("KTX_DB", "")
+	if err := os.Unsetenv("KTX_DB"); err != nil {
+		t.Fatal(err)
+	}
+	// A warm price cache keeps the run offline.
+	prices := filepath.Join(home, "XDG_DATA_HOME", "ktx", "prices.json")
+	if err := os.MkdirAll(filepath.Dir(prices), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(prices, []byte(`{"openai":{"test":{"input":1,"output":1}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	for _, path := range []string{"tools/bench/specs", "tools/bench/pipelines", "tools/bench/tasks", "tools/bench/contracts", "tools/bench/opencode-plugin"} {
+		if err := os.CopyFS(filepath.Join(root, path), os.DirFS(filepath.Join(repo, path))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	digest, err := benchcontract.PluginFilesSHA256(filepath.Join(root, filepath.FromSlash(benchcontract.PluginSourceDir)), benchcontract.PluginFiles)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A real git would follow the GIT_DIR that a git hook exports to the
+	// repository being pushed, so the commands get a fake one.
+	commit := strings.Repeat("a", 40)
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\ncase \"$*\" in *' rev-parse '*) echo "+commit+";; *' status '*) ;; *) exit 99;; esac\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	// The fake image passes preflight and fails every agent launch.
+	docker := filepath.Join(t.TempDir(), "docker")
+	capabilities := `{"ktx_version":"v1.2.3","opencode_version":"` + benchcontract.RuntimeVersion + `",` + pluginCapabilities(commit, digest) + `,"event_collector_contract":"` + benchcontract.ContractVersion + `","explicit_session_ownership":true,"serialized_callbacks":true,"complete_interval_lifecycle":true,"epoch_tracking":true,"strict_acknowledgements":true,"exact_model_step_identity":true,"retained_duplicate_callbacks":true,"accepted_model_step_projection":true,"callback_queue_continuation":true,"fail_closed_interval_validation":true,"preflight_before_auth":true,"normalized_kinds":["collector_open","model_step","retry","compaction","interruption","other"]}`
+	script := "#!/bin/sh\ncase \"$1\" in\nimage) echo sha256:" + strings.Repeat("a", 64) + ";;\nrm) exit 0;;\nrun) case \" $* \" in *' --capabilities '*) echo '" + capabilities + "';; *) exit 99;; esac;;\nesac\n"
+	if err := os.WriteFile(docker, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DOCKER_BIN", docker)
+	auth := filepath.Join(t.TempDir(), "auth.json")
+	if err := os.WriteFile(auth, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"compare", "--target-valid", "1"},
+		{"rank", "--rounds", "1", "--candidate", "conservative-a"},
+	} {
+		if err := os.RemoveAll(filepath.Join(root, ".ktx")); err != nil {
+			t.Fatal(err)
+		}
+		args = append(args, "--spec", "exact-match", "--task", "crossfile-nav", "--model", "openai/test", "--max-attempts", "2", "--auth", auth)
+		command := exec.Command(os.Args[0], "-test.run=^TestBenchCompareAndRankCheckTheCheckout$")
+		command.Dir = root
+		command.Env = append(os.Environ(), "KTX_TEST_BENCH_ARGS="+strings.Join(args, "\n"))
+		output, _ := command.CombinedOutput() // the failed launches decide the exit code
+		manifests, err := filepath.Glob(filepath.Join(root, ".ktx", "experiments", "*", "manifest.json"))
+		if err != nil || len(manifests) != 1 {
+			t.Fatalf("%s manifests = %v err=%v output=%s", args[0], manifests, err, output)
+		}
+		data, err := os.ReadFile(manifests[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(data), `"opencode_plugin"`) || strings.Contains(string(data), "checked_against") {
+			t.Errorf("%s manifest = %s", args[0], data)
+		}
+	}
 }

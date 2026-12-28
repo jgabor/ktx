@@ -47,6 +47,17 @@ const (
 var applicationRootVariables = []string{"HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME"}
 var toolCacheVariables = []string{"GOCACHE", "GOMODCACHE", "BUN_INSTALL_CACHE_DIR", "GOLANGCI_LINT_CACHE"}
 
+// gitRepositoryVariables make git use a given repository instead of the one
+// around its working directory: the output of `git rev-parse --local-env-vars`.
+// A git hook exports some of them, so without clearing them a test that runs
+// git in a temporary folder would change the repository being pushed.
+var gitRepositoryVariables = []string{
+	"GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_CONFIG", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT",
+	"GIT_OBJECT_DIRECTORY", "GIT_DIR", "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE", "GIT_GRAFT_FILE",
+	"GIT_INDEX_FILE", "GIT_NO_REPLACE_OBJECTS", "GIT_REPLACE_REF_BASE", "GIT_PREFIX", "GIT_SHALLOW_FILE",
+	"GIT_COMMON_DIR",
+}
+
 // jsRuntimeVariables name the executables that tests use to run generated
 // TypeScript. Each is optional: tests skip, and gates fail, when it is absent.
 var jsRuntimeVariables = map[string]string{"node": "KTX_TEST_NODE", "bun": "KTX_TEST_BUN"}
@@ -1426,6 +1437,11 @@ func validateHermeticReentry() error {
 	if _, present := os.LookupEnv("KTX_DB"); present {
 		return errors.New("KTX_DB must be absent")
 	}
+	for _, name := range gitRepositoryVariables {
+		if _, present := os.LookupEnv(name); present {
+			return fmt.Errorf("%s must be absent", name)
+		}
+	}
 	boundaryID := os.Getenv(hermeticBoundaryIDEnv)
 	if !validHexToken(boundaryID, 16) {
 		return errors.New("boundary identifier must be 16 lowercase hexadecimal characters")
@@ -1652,6 +1668,9 @@ func ambientDatabasePaths() ([]string, error) {
 
 func verificationEnvironment(base []string, values map[string]string) []string {
 	remove := map[string]bool{"KTX_DB": true}
+	for _, name := range gitRepositoryVariables {
+		remove[name] = true
+	}
 	for name := range values {
 		remove[name] = true
 	}

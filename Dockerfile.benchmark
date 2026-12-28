@@ -51,6 +51,9 @@ COPY . .
 # Stamp the commit into the binary and write it beside the package, so both
 # name the same commit. Copy only the package manifest and the server target;
 # the TUI target is a built file that a headless benchmark never loads.
+# A clean tree at a release tag also stamps that version, which is what a ktx
+# installed with `go install ...@vX.Y.Z` compares; it carries no commit. The
+# tag is the one in this clone. Any other build reports the version dev.
 RUN set -eu; \
   commit="$KTX_COMMIT"; \
   if [ -z "$commit" ]; then commit="$(git rev-parse HEAD)"; fi; \
@@ -62,8 +65,12 @@ RUN set -eu; \
   case "$commit" in *[!0-9a-f]*) echo "invalid commit: $commit" >&2; exit 1;; esac; \
   if [ "${#commit}" -ne 40 ]; then echo "invalid commit: $commit" >&2; exit 1; fi; \
   case "$modified" in true|false) ;; *) echo "invalid KTX_COMMIT_MODIFIED: $modified" >&2; exit 1;; esac; \
+  release=""; \
+  if [ "$modified" = false ] && [ "$(git rev-parse HEAD 2>/dev/null)" = "$commit" ] && [ -z "$(git status --porcelain)" ]; then \
+    release="$(git tag --points-at "$commit" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)"; \
+  fi; \
   go build -buildvcs=false -trimpath \
-    -ldflags="-s -w -X github.com/jgabor/ktx/internal/version.Commit=$commit -X github.com/jgabor/ktx/internal/version.CommitModified=$modified" \
+    -ldflags="-s -w ${release:+-X github.com/jgabor/ktx/internal/version.Version=$release }-X github.com/jgabor/ktx/internal/version.Commit=$commit -X github.com/jgabor/ktx/internal/version.CommitModified=$modified" \
     -o /out/ktx ./cmd/ktx; \
   mkdir -p /out/opencode-plugin; \
   cp tools/bench/opencode-plugin/package.json tools/bench/opencode-plugin/server.ts /out/opencode-plugin/; \

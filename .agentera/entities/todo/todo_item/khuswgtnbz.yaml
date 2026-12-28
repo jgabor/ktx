@@ -1,0 +1,40 @@
+id: khuswgtnbz
+artifact: todo
+record:
+  kind: bug
+  target_version: null
+  title: Fix command help, argument, format and exit-code inconsistencies
+  requirements:
+    - "Every ktx command follows the same rules for help, extra arguments, output format and exit codes, so a caller never needs to know how one command is built. A probe of every command with the built binary on 2026-12-28 found the exceptions below."
+    - "`--help` prints help and does nothing else. `ktx prices update --help` fetches and rewrites the price cache, `ktx prices path --help` and `ktx config show --help` run the command, and `ktx telemetry list --help` and `ktx telemetry record --help` exit 1 with `flag: help requested`."
+    - "`ktx config show` reports the whole active configuration it claims to show. JSON omits a route's `subcommand` condition and every profile's timeout and recovery footer setting; text omits routes."
+    - "Commands reject arguments they do not use. `ktx prices update junk` and `ktx config show junk` succeed."
+    - "Help and errors name commands that work. The help of most database-backed commands points to `ktx db --path`, which fails without a value; the command is `ktx db path`."
+    - "`--format text` prints text or is rejected. `ktx plugin list`, `ktx bench list` and `ktx db report` accept it and print JSON."
+    - "The same kind of failure has the same exit code. An unknown experiment ID exits 1 from `ktx bench show` and `ktx bench validate`, while an unknown ID exits 2 elsewhere; `ktx write` with an ID that already exists exits 4, while other conflicts exit 3."
+    - "`ktx write` and its help agree on record IDs: help requires 16 lowercase letters, and any string is accepted."
+    - Leave bare namespace defaults, default output formats, `--json`, ID kinds and the read and write pairing to the [command surface discussion](ARCHITECTURE.md#command-surface-pairs).
+  acceptance:
+    - One test runs every registered command and subcommand through the same help, extra-argument, format and exit-code checks, shows that `--help` makes no network call and writes nothing, and fails when a new command is left out.
+    - Focused tests cover the full `ktx config show` output, the duplicate-record exit code and the `ktx write` ID rule.
+    - The changelog names every changed exit code and rejected argument.
+    - Run focused tests and `mage check` with ambient KTX_DB unset; retain verification evidence.
+  release_blocker: false
+  severity: degraded
+  readiness:
+    capability: build
+    reason: Each item is a mismatch with ktx's own help or with the rule other commands already follow, so none needs a surface decision.
+    dependencies: []
+    blocked: null
+    gate: null
+    queue_rank: 41
+    order_reason: Help that changes files is unsafe for agents, and the shared test keeps new exceptions out before the command surface changes.
+  status: open
+  reconciliation:
+    schema_version: agentera.todoReconciliation.v1
+    public:
+      present: true
+      description: "[bug] Fix command help, argument, format and exit-code inconsistencies"
+      severity: degraded
+      status: open
+      order: 1

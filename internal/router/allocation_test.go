@@ -2,6 +2,7 @@ package router
 
 import (
 	"encoding/json"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -102,6 +103,11 @@ func TestCommandMetadataIsLazyAndLocal(t *testing.T) {
 	if !c.parsed || c.split {
 		t.Fatal("prefix mismatch must not split command")
 	}
+	c = commandMetadata{input: tc.Input}
+	ruleMatchesCommand(tc, config.RouteRule{ExitStatus: "success", CommandRegex: regexp.MustCompile("status")}, &c)
+	if c.parsed {
+		t.Fatal("outcome mismatch must not interpret command")
+	}
 	routes := []config.RouteRule{{Subcommand: "status", Profile: "status"}}
 	if Resolve(tc, routes, "default").Profile != "status" {
 		t.Fatal("first resolution")
@@ -117,6 +123,9 @@ func TestManyRoutesAllocationBudget(t *testing.T) {
 	routes := make([]config.RouteRule, 64)
 	for i := range routes {
 		routes[i] = config.RouteRule{CommandPrefix: "git", Subcommand: "diff", Profile: "diff"}
+		if i%2 == 0 {
+			routes[i] = config.RouteRule{CommandRegex: regexp.MustCompile(`(AGENTS|CLAUDE)\.md`), Profile: "full"}
+		}
 	}
 	Resolve(tc, routes, "default")
 	runtime.GC()
@@ -152,4 +161,39 @@ func BenchmarkManyRoutes(b *testing.B) {
 			}
 		})
 	}
+}
+
+// BenchmarkCommandRegex compares hook-sized routing with and without a
+// pattern. Configured patterns compile on every hook call, so that is
+// measured too.
+func BenchmarkCommandRegex(b *testing.B) {
+	const pattern = `(AGENTS|CLAUDE|SKILL)\.md`
+	input := func(command string) *db.ToolCall {
+		data, err := json.Marshal(map[string]string{"command": command})
+		if err != nil {
+			b.Fatal(err)
+		}
+		return &db.ToolCall{Tool: "bash", Input: string(data)}
+	}
+	short, long := input("cd x && git status --short"), input(strings.Repeat("echo one line of a script\n", 4<<10/26))
+	prefix := []config.RouteRule{{CommandPrefix: "cat", Profile: "full"}}
+	regex := []config.RouteRule{{CommandRegex: regexp.MustCompile(pattern), Profile: "full"}}
+	for _, bench := range []struct {
+		name   string
+		tc     *db.ToolCall
+		routes []config.RouteRule
+	}{{"prefix/short", short, prefix}, {"regex/short", short, regex}, {"prefix/4KiB", long, prefix}, {"regex/4KiB", long, regex}} {
+		b.Run(bench.name, func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				Resolve(bench.tc, bench.routes, "default")
+			}
+		})
+	}
+	b.Run("compile", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			regexp.MustCompile(pattern)
+		}
+	})
 }

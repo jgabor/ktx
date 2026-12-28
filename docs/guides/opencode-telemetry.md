@@ -169,8 +169,9 @@ output. Metadata that applies only to new deliveries links the delivery to its
 collection, wrapper session, trusted OpenCode identity, source,
 and first artifact. A later trusted OpenCode bash callback counts as a recovery
 attempt only if it runs the exact `ktx read <source-id>` command and has an
-explicit exit result. On success, ktx parses the output as the stored source
-record and compares it with the retained original. Byte-exactness is never
+explicit exit result. On success, ktx compares the printed text with the
+retained original and its content hash. Attempts recorded before `ktx read`
+printed text compared the record JSON instead. Byte-exactness is never
 inferred from malformed, composed, unlinked, unknown, or failed activity.
 Repeated attempts stay separate but share one cue.
 

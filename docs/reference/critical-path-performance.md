@@ -102,6 +102,8 @@ target. It uses the median run center and `1.4826 * MAD / baseline_center` for
 normalized baseline noise. All other component measurements remain diagnostic.
 New reports use comparison schema 2 and policy `read-lease-v2`. Existing schema-1
 `read-lease-v1` reports remain historical evidence and are not reinterpreted.
+Compare only binaries that print the same `ktx read` output: versions that
+printed the record as JSON do more work per read than versions that print text.
 
 The policy permits 5 percent practical regression for focused-read latency,
 one-shot hook concurrency-1 p50, and concurrency-32 throughput; it permits 10
@@ -165,10 +167,16 @@ final gates cannot produce `retain`.
 Each participant owns only the span below. No participant may claim another
 participant's outcome.
 
-Bounded `stats`, `stats summary`, and `stats breakdown` windows select retained
-RFC3339 evidence through indexed nanosecond epoch columns. Valid timestamps keep
+Bounded `stats`, `stats summary`, `stats breakdown`, and `stats refetch` windows
+select retained RFC3339 evidence through indexed nanosecond epoch columns. Valid timestamps keep
 the existing inclusive boundary behavior, and malformed timestamps remain
 excluded. This changes query selection cost, not the public aggregate values.
+
+`stats refetch` compares stored output text, so it reads far more than the other
+views. It gives up shared ownership after each page of 1,000 calls and after each
+text batch of at most 128 calls or 4 MiB (one larger call forms its own batch). A
+waiting writer therefore runs before the next read. Text is compared between
+reads, without ownership.
 
 | Participant                  | Ownership span                                                                                                                                               | Required outcome                                                                                                                                                                                                                                                                                                                                            |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

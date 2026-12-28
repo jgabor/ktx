@@ -203,6 +203,8 @@ func TestOptimizeInvalidAndUnsupported(t *testing.T) {
 		{"outcome-route", "[pipeline.default]\nstages = []\n[[route]]\nexit_status = 'success'\nprofile = 'default'\n", "blocked", "outcome_routing_not_qualified"},
 		{"screening-shadow", "[pipeline.default]\nstages = []\n[[route]]\ncommand_prefix = 'printf'\nprofile = 'default'\n", "blocked", "route_shadows_controlled_case"},
 		{"qualification-shadow", "[pipeline.default]\nstages = []\n[[route]]\ntool = 'bash'\ncommand_prefix = 'cat'\nprofile = 'default'\n", "blocked", "route_shadows_controlled_case"},
+		{"regex-screening-shadow", "[pipeline.default]\nstages = []\n[[route]]\ncommand_regex = 'controlled'\nprofile = 'default'\n", "blocked", "route_shadows_controlled_case"},
+		{"regex-qualification-shadow", "[pipeline.default]\nstages = []\n[[route]]\ntool = 'bash'\ncommand_regex = 'qualification\\.txt'\nprofile = 'default'\n", "blocked", "route_shadows_controlled_case"},
 		{"other-tool-shadow", "[pipeline.default]\nstages = []\n[[route]]\ntool = 'read'\nsubcommand = 'x'\nprofile = 'default'\n[[route]]\ncommand_prefix = 'printf controlled'\nprofile = 'default'\n", "blocked", "route_shadows_controlled_case"},
 		{"size", strings.Repeat("#", optimizeConfigLimit+1), "incomplete", "target_unreadable_or_exceeds_bound"},
 	} {
@@ -363,7 +365,8 @@ func TestOptimizeShowCannotPromoteGeneratedEvidence(t *testing.T) {
 const optimizeRoutedConfig = "[pipeline.default]\nstages = []\n[pipeline.search]\nstages = ['dedup-blank']\n[pipeline.git-status]\nstages = ['normalize']\n" +
 	"[[route]]\ntool = 'bash'\ncommand_prefix = 'rg'\nprofile = 'search'\n[[route]]\ntool = 'grep'\nprofile = 'search'\n" +
 	"[[route]]\ntool = 'bash'\ncommand_prefix = 'git'\nsubcommand = 'status'\nprofile = 'git-status'\n[[route]]\ntool = 'todowrite'\nprofile = 'search'\n" +
-	"[pipeline.json-block]\nstages = ['json-block']\n[[route]]\ntool = 'bash'\ncommand_prefix = 'npx -y agentera@next prime'\nprofile = 'json-block'\n"
+	"[pipeline.json-block]\nstages = ['json-block']\n[[route]]\ntool = 'bash'\ncommand_prefix = 'npx -y agentera@next prime'\nprofile = 'json-block'\n" +
+	"[[route]]\ncommand_regex = '(AGENTS|CLAUDE)\\.md'\nprofile = 'search'\n"
 
 // Unreached command, subcommand, and other-tool routes are admitted, and the
 // traffic they select is delivered byte-identically by every candidate.
@@ -386,6 +389,7 @@ func TestOptimizeUnreachedRoutesScreenUnchanged(t *testing.T) {
 		{Tool: "bash", Input: `{"command":"git status --short"}`},
 		{Tool: "todowrite", Input: `{}`},
 		{Tool: "bash", Input: `{"command":"npx -y agentera@next prime"}`},
+		{Tool: "bash", Input: `{"command":"cd docs && cat AGENTS.md"}`},
 	}
 	deliver := func(cfg *config.Config, call dbpkg.ToolCall) pipelineExecution {
 		t.Helper()

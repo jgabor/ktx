@@ -1,19 +1,13 @@
-// `ktx read` — the I/O command that fetches a persisted record by nanoid ID
-// and prints the raw JSON to stdout. It is the mechanical counterpart to
-// `ktx write`: one ID in, one record's JSON out.
+// `ktx read` — the I/O command that prints a stored tool call's original
+// output. It is the command the recovery footer names, so it prints text an
+// agent can use directly: the stored bytes, with no JSON wrapping and no added
+// newline.
 //
-// Both the tool_calls and sessions tables are addressed by 16-char nanoid;
-// `ktx read` checks tool_calls first (the higher-volume table) and falls
-// back to sessions. Either result is printed verbatim using the JSON shape
-// of the row — no field transformation, no pretty-printing. Reversibility:
-// a record fetched by `ktx read` is the same shape one could re-persist
-// via `ktx write` (where applicable).
-//
-// Like `ktx write`, this is an I/O primitive: it always emits raw JSON.
+// An ID that belongs to a session has no output to print; it is a usage error
+// that names `ktx get`, which prints records of either kind.
 package cli
 
 import (
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -52,7 +46,7 @@ func runReadWith(args []string, opts Options, stdout, stderr io.Writer) int {
 	return ExitOK
 }
 
-// readLogic reads one record from an open database and writes raw JSON.
+// readLogic reads one tool call from an open database and writes its output.
 //
 // Step-by-step:
 //  1. Parse --help/-h.
@@ -60,7 +54,7 @@ func runReadWith(args []string, opts Options, stdout, stderr io.Writer) int {
 //  3. Validate exactly one positional (the ID).
 //  4. db.GetRecord(id): tool_calls first, then sessions.
 //  5. Close the retrieved record's database handle and clear db.
-//  6. json.NewEncoder(stdout).Encode(record): raw JSON to stdout.
+//  6. Reject a session; write a tool call's output verbatim to stdout.
 //
 // Anything that fails becomes a typed *Error (usage / not-found /
 // internal) so the caller can map it to the right exit code.
@@ -104,11 +98,12 @@ func readLogic(args []string, db **dbpkg.DB, stdout io.Writer) (any, error) {
 	*db = nil
 	_ = database.Close()
 
-	// Raw JSON, no --format awareness. json.NewEncoder writes a
-	// trailing newline, which matches the convention used by `ktx
-	// write`'s id output and keeps stdout pipe-friendly.
-	if err := json.NewEncoder(stdout).Encode(record); err != nil {
-		return nil, internalError("ktx read: write JSON: %v", err)
+	call, ok := record.(*dbpkg.ToolCall)
+	if !ok {
+		return nil, usageError("ktx read: %q is a session, which has no output; run `ktx get %s` for its record", id, id)
+	}
+	if _, err := io.WriteString(stdout, call.Output); err != nil {
+		return nil, internalError("ktx read: write output: %v", err)
 	}
 	return nil, nil
 }
@@ -127,7 +122,7 @@ func readCommandFunc(ctx *DispatchContext) (any, error) {
 // runs, the verb is reachable through runWith.
 func init() {
 	Register("read", RegisterOptions{
-		Description:       "fetch a persisted record by ID (raw JSON)",
+		Description:       "print a tool call's original output by ID",
 		DatabaseAccess:    DatabaseReadOnly,
 		PassthroughStdout: true,
 		Help:              printReadHelp,
@@ -139,26 +134,27 @@ func init() {
 // the dispatcher's Help hook (renderHelp invokes it on --help) and
 // from readLogic when runReadWith is invoked directly with --help.
 func printReadHelp(w io.Writer) {
-	fmt.Fprintln(w, "ktx read — fetch a persisted record by nanoid ID")
+	fmt.Fprintln(w, "ktx read — print a tool call's original output")
 	fmt.Fprintln(w)
-	fmt.Fprintln(w, "Usage: ktx read <id>")
+	fmt.Fprintln(w, "Usage: ktx read <tool-call-id>")
 	fmt.Fprintln(w)
-	fmt.Fprintln(w, "Fetches a record (tool_call or session) from the database by its 16-char")
-	fmt.Fprintln(w, "nanoid ID and prints the raw JSON representation to stdout. tool_calls")
-	fmt.Fprintln(w, "are checked first; sessions are checked second (both tables")
-	fmt.Fprintln(w, "are addressed by nanoid ID).")
+	fmt.Fprintln(w, "Prints the stored original output of a tool call, addressed by its 16-char")
+	fmt.Fprintln(w, "nanoid ID. This is the command the recovery footer names; run it on its own")
+	fmt.Fprintln(w, "and `ktx hook` never compresses the result.")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Exit codes:")
-	fmt.Fprintln(w, "  0  record found and printed")
-	fmt.Fprintln(w, "  1  usage error (missing/invalid argument, unknown flag)")
+	fmt.Fprintln(w, "  0  output printed (an empty output prints nothing)")
+	fmt.Fprintln(w, "  1  usage error (missing/invalid argument, unknown flag, session ID)")
 	fmt.Fprintln(w, "  2  record not found")
 	fmt.Fprintln(w)
-	fmt.Fprintln(w, "Output: raw JSON (the record as stored). No --format flag.")
+	fmt.Fprintln(w, "Output: the original bytes, verbatim. No JSON wrapping, no added newline, and")
+	fmt.Fprintln(w, "no --format flag.")
 	fmt.Fprintln(w, "Database path: KTX_DB env or $XDG_DATA_HOME/ktx/ktx.db (see 'ktx db --path').")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Related commands:")
-	fmt.Fprintln(w, "  ktx write   persist a tool_call record from sidecar input")
-	fmt.Fprintln(w, "  ktx get     query a record by ID (formatted, JSON default)")
+	fmt.Fprintln(w, "  ktx get         print the whole record of a tool call or session (JSON default)")
+	fmt.Fprintln(w, "  ktx decompress  print the original output behind a compressed ID")
+	fmt.Fprintln(w, "  ktx write       persist a tool_call record from sidecar input")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Run 'ktx --help' for the top-level command list.")
 }

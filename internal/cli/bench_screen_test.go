@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -64,6 +65,7 @@ func TestScreenRoutesWithCallInput(t *testing.T) {
 		route config.RouteRule
 	}{
 		{name: "command prefix", input: `{"command":"cat file"}`, route: config.RouteRule{CommandPrefix: "cat ", ExitStatus: "success", Profile: "matched"}},
+		{name: "command regex", input: `{"command":"cd docs && cat AGENTS.md"}`, route: config.RouteRule{CommandRegex: regexp.MustCompile(`AGENTS\.md`), ExitStatus: "success", Profile: "matched"}},
 		{name: "subcommand", input: `{"command":"git --no-pager status"}`, route: config.RouteRule{Subcommand: "status", ExitStatus: "success", Profile: "matched"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

@@ -48,7 +48,10 @@ The report also measures the production `ktx read` path against fixed
 outputs. Each focused result retains its workload name, byte count, generator
 seed, SHA-256, latency, allocated bytes, and allocation count. The runner sets
 `KTX_DB` only to a database beneath its own temporary root for this operation;
-it does not resolve, create, or alter product telemetry.
+it does not resolve, create, or alter product telemetry. Before it takes
+samples, it checks once that the printed text equals the stored original.
+`ktx read` prints the original output; reports from versions that printed the
+record as JSON measured more work and are not comparable.
 
 ### Focused `ktx decompress` measurements
 

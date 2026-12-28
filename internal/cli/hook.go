@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"regexp"
 	"strings"
 	"time"
 
@@ -853,7 +854,7 @@ func runHook(stdin io.Reader, db *dbpkg.DB, stdout, stderr io.Writer, runtime st
 		} else {
 			// Route selection and transformation stay outside exclusive database
 			// coordination. Source-only retries can still produce their first artifact.
-			execution, pipelineErr = compressPipelineWithConfig(&tc, cfg, nil, stderr, true)
+			execution, pipelineErr = hookPipelineWithConfig(&tc, cfg, stderr, true)
 		}
 	}
 	execution = applyRecoveryCueGate(execution, sourceID, tc.Output)
@@ -949,6 +950,42 @@ func runHook(stdin io.Reader, db *dbpkg.DB, stdout, stderr io.Writer, runtime st
 	return nil, writeHookResult(stdout, ingress, result, tc.Output, execution, claudeResponse, runtimeSessionID, runtimeCallID)
 }
 
+// directRecoveryCommand matches a whole shell command that only prints a stored
+// record: `ktx read <id>`, `ktx get <id>` or `ktx decompress <id>`, optionally
+// followed by `2>&1`. A newline between words would start another command, so
+// only blanks separate them.
+var directRecoveryCommand = regexp.MustCompile(`^\s*ktx[ \t]+(?:read|get|decompress)[ \t]+[A-Za-z0-9][A-Za-z0-9_-]*(?:[ \t]+2>&1)?\s*$`)
+
+// isDirectRecovery reports whether a shell call's whole command is a direct
+// recovery invocation. Pipes, command lists, other redirections and
+// substitutions do not match, so they compress as usual. Shell tools are named
+// bash, or Bash in Claude Code and Codex; flat input may carry the command
+// itself instead of a JSON object.
+func isDirectRecovery(tc *dbpkg.ToolCall) bool {
+	if !strings.EqualFold(tc.Tool, "bash") {
+		return false
+	}
+	command, ok := router.CommandFromInput(tc.Input)
+	if !ok {
+		command = tc.Input
+	}
+	return directRecoveryCommand.MatchString(command)
+}
+
+// hookPipelineWithConfig runs the pipeline the way `ktx hook` delivers output:
+// a direct recovery call passes through with no profile, because the agent
+// asked for a stored original. Offline estimates of the hook's savings use it
+// too, so they never count savings the hook does not make.
+func hookPipelineWithConfig(source *dbpkg.ToolCall, cfg *config.Config, stderr io.Writer, enforceTimeout bool) (pipelineExecution, error) {
+	if isDirectRecovery(source) {
+		return pipelineExecution{output: source.Output}, nil
+	}
+	return compressPipelineWithConfig(source, cfg, nil, stderr, enforceTimeout)
+}
+
+// retainRecoveryAttempt records an OpenCode call that ran the recovery footer's
+// exact command for a delivered cue. A successful attempt is byte-exact when
+// the text it printed equals the stored original.
 func retainRecoveryAttempt(db *dbpkg.DB, collectionID string, trustedOpenCode bool, tc *dbpkg.ToolCall) error {
 	if collectionID == "" || !trustedOpenCode || tc.Tool != "bash" || tc.IsError == nil {
 		return nil
@@ -978,12 +1015,8 @@ func retainRecoveryAttempt(db *dbpkg.DB, collectionID string, trustedOpenCode bo
 		return db.RetainRecoveryAttempt(attempt)
 	}
 	attempt.ResultState = "succeeded"
-	var recovered dbpkg.ToolCall
-	exact := false
-	if json.Unmarshal([]byte(tc.Output), &recovered) == nil && recovered.ID == cue.SourceID {
-		source, getErr := db.GetToolCall(cue.SourceID)
-		exact = getErr == nil && recovered.Output == source.Output && recovered.ContentHash == source.ContentHash && dbpkg.ContentHash(recovered.Output) == source.ContentHash
-	}
+	source, getErr := db.GetToolCall(cue.SourceID)
+	exact := getErr == nil && tc.Output == source.Output && dbpkg.ContentHash(tc.Output) == source.ContentHash
 	attempt.ByteExact = &exact
 	return db.RetainRecoveryAttempt(attempt)
 }
@@ -1217,6 +1250,12 @@ func printHookHelp(w io.Writer) {
 	fmt.Fprintln(w, "anti-worsening gate suppresses the transform (and the footer) when")
 	fmt.Fprintln(w, "compressed+footer would not be smaller than the original; the stored")
 	fmt.Fprintln(w, "compressed row stays content-only.")
+	fmt.Fprintln(w)
+	fmt.Fprintln(w, "Direct recovery calls are never compressed. A shell call whose whole command")
+	fmt.Fprintln(w, "is `ktx read <id>`, `ktx get <id>`, or `ktx decompress <id>`, optionally")
+	fmt.Fprintln(w, "followed by `2>&1`, is recorded as passthrough without running the pipeline.")
+	fmt.Fprintln(w, "Pipes, command lists, other redirections, and substitutions that contain one")
+	fmt.Fprintln(w, "are compressed as usual.")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Outcome evidence:")
 	fmt.Fprintln(w, "  Persisted is_error=false is explicit success; is_error=true is explicit")

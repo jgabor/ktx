@@ -1,16 +1,13 @@
 // `ktx get` — the QUERY command that fetches a persisted record by nanoid
 // ID and prints it in a human-readable form.
 //
-// `ktx get` is the query-layer counterpart to the I/O primitive `ktx read`:
-// both address the same records by the same 16-char nanoid (tool_calls
-// checked first, sessions second). The difference is the
-// output contract:
+// Records are addressed by 16-char nanoid (tool_calls checked first, sessions
+// second). `ktx get` prints the whole record; the I/O primitive `ktx read`
+// prints only a tool call's original output:
 //
-//   - ktx read (I/O):   raw JSON, always. The I/O surface is mechanical;
-//     reversibility demands byte-faithful round-trips.
-//   - ktx get  (query): JSON default with --format text for humans. The
-//     query layer is allowed to add formatting; this is
-//     where the agent's "show me" ergonomics live.
+//   - ktx read (I/O):   the stored output bytes, verbatim.
+//   - ktx get  (query): the record, JSON default with --format text for
+//     humans.
 //
 // The text format is a one-line-per-field summary (key: value).
 //
@@ -248,7 +245,7 @@ func printGetHelp(w io.Writer) {
 	fmt.Fprintln(w, "Database path: KTX_DB env or $XDG_DATA_HOME/ktx/ktx.db (see 'ktx db --path').")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Related commands:")
-	fmt.Fprintln(w, "  ktx read   raw JSON read of a record (I/O primitive, no --format)")
+	fmt.Fprintln(w, "  ktx read   print a tool call's original output verbatim")
 	fmt.Fprintln(w, "  ktx list   list all sessions in the database")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Run 'ktx --help' for the top-level command list.")

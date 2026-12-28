@@ -60,7 +60,7 @@ func configShow(format string, stdout io.Writer) (any, error) {
 	}
 
 	if format == FormatText {
-		return configShowText(stdout, profiles)
+		return configShowText(stdout, profiles, cfg.Routes)
 	}
 
 	// JSON (default)
@@ -85,14 +85,19 @@ func configShowJSON(stdout io.Writer, profiles map[string]config.Profile, routes
 	type routeEntry struct {
 		Tool          string `json:"tool"`
 		CommandPrefix string `json:"command_prefix"`
+		CommandRegex  string `json:"command_regex"`
+		Subcommand    string `json:"subcommand"`
 		ExitStatus    string `json:"exit_status"`
 		Profile       string `json:"profile"`
 	}
 	routeOut := make([]routeEntry, 0, len(routes))
 	for _, r := range routes {
+		commandRegex := routeCommandRegex(r)
 		routeOut = append(routeOut, routeEntry{
 			Tool:          r.Tool,
 			CommandPrefix: r.CommandPrefix,
+			CommandRegex:  commandRegex,
+			Subcommand:    r.Subcommand,
 			ExitStatus:    r.ExitStatus,
 			Profile:       r.Profile,
 		})
@@ -105,9 +110,25 @@ func configShowJSON(stdout io.Writer, profiles map[string]config.Profile, routes
 	return nil, nil
 }
 
+// routeCommandRegex returns the configured pattern, or "" for a wildcard.
+func routeCommandRegex(route config.RouteRule) string {
+	if route.CommandRegex == nil {
+		return ""
+	}
+	return route.CommandRegex.String()
+}
+
+// routePredicates renders every match field of a route on one line. An empty
+// field is a wildcard.
+func routePredicates(route config.RouteRule) string {
+	return fmt.Sprintf("tool=%q command_prefix=%q command_regex=%q subcommand=%q exit_status=%q",
+		route.Tool, route.CommandPrefix, routeCommandRegex(route), route.Subcommand, route.ExitStatus)
+}
+
 // configShowText renders a human-readable table: one row per profile
-// with name and comma-separated stages list.
-func configShowText(stdout io.Writer, profiles map[string]config.Profile) (any, error) {
+// with name and comma-separated stages list, then one row per route in
+// match order with its target profile and match fields.
+func configShowText(stdout io.Writer, profiles map[string]config.Profile, routes []config.RouteRule) (any, error) {
 	fmt.Fprintln(stdout, "PROFILE    STAGES")
 	// Sorted with "default" first, then alphabetical.
 	names := make([]string, 0, len(profiles))
@@ -131,6 +152,12 @@ func configShowText(stdout io.Writer, profiles map[string]config.Profile) (any, 
 			}
 		}
 		fmt.Fprintf(stdout, "%-10s %s\n", name, stagesStr)
+	}
+	if len(routes) > 0 {
+		fmt.Fprintln(stdout, "\nROUTE TO   MATCH (first match wins)")
+		for _, r := range routes {
+			fmt.Fprintf(stdout, "%-10s %s\n", r.Profile, routePredicates(r))
+		}
 	}
 	return nil, nil
 }
@@ -156,7 +183,7 @@ func printConfigHelp(w io.Writer) {
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Format:")
 	fmt.Fprintln(w, "  json   {profiles:{default:{stages:[...]}, ...}, routes:[...]}")
-	fmt.Fprintln(w, "  text   profile rows")
+	fmt.Fprintln(w, "  text   profile rows, then route rows in match order")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Example:")
 	fmt.Fprintln(w, "  ktx config show --format json")

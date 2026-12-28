@@ -1,12 +1,8 @@
 // Table-driven tests for `ktx read` (internal/cli/read.go).
 //
-// `ktx read` is the I/O-primitive counterpart to `ktx write`: raw JSON
-// output, no --format flag, and byte-faithful round-trip from the persisted
-// row.
-//
 // Coverage:
-//   - tool_call readback (raw JSON, exit 0)
-//   - session readback (raw JSON, exit 0)
+//   - tool_call output printed byte for byte (exit 0)
+//   - session ID rejected with a pointer to `ktx get` (exit 1)
 //   - not-found path (exit 2)
 //   - missing id argument (exit 1)
 //   - --format rejected (read is I/O; no --format at subcommand level)
@@ -67,71 +63,52 @@ func readTestDB(t *testing.T) *dbpkg.DB {
 	return d
 }
 
-// TestRunReadWith_RoundTrip covers the I/O-primitive contract: a
-// persisted record fetched by `ktx read <id>` is printed as raw JSON
-// (the same shape `ktx write` accepts on stdin). Companion cases
-// cover not-found, missing id, and --format rejection.
-func TestRunReadWith_RoundTrip(t *testing.T) {
-	t.Run("read tool_call by id emits raw JSON, exit 0", func(t *testing.T) {
+func TestRunReadWith(t *testing.T) {
+	for name, output := range map[string]string{
+		"one line":            "ktx\n",
+		"empty":               "",
+		"multi-line":          "first\n\n  indented\r\n\tlast\n",
+		"no trailing newline": "first\nlast",
+		"only newlines":       "\n\n",
+		"JSON-looking":        `{"id":"x","output":"<b>\n&"}`,
+		"unicode":             "界 \u2028 é\n",
+		"invalid UTF-8":       "a\xff\xfe\x80b\n\xc3",
+		"control bytes":       "nul\x00 bell\x07 \x1b[31mred\x1b[0m",
+	} {
+		t.Run("prints the original output: "+name, func(t *testing.T) {
+			t.Setenv("KTX_DB", t.TempDir()+"/ktx.db")
+			d := readTestDB(t)
+			seedToolCall(t, d, "seededcallaaaaaa", "zyxwvutsrqponmlk")
+			if err := d.PersistToolCall(&dbpkg.ToolCall{
+				ID: "abcdefghijklmnop", SessionID: "zyxwvutsrqponmlk", Tool: "bash", Input: `{"command":"make"}`,
+				Output: output, ContentHash: dbpkg.ContentHash(output), Timestamp: "2026-06-18T12:00:01Z", EventType: "tool_call",
+			}); err != nil {
+				t.Fatal(err)
+			}
+
+			var stdout, stderr bytes.Buffer
+			code := runReadWith([]string{"abcdefghijklmnop"}, Options{Format: FormatJSON}, &stdout, &stderr)
+			if code != ExitOK || stderr.Len() != 0 {
+				t.Fatalf("exit code = %d, want %d (stderr=%q)", code, ExitOK, stderr.String())
+			}
+			if stdout.String() != output {
+				t.Fatalf("stdout = %q, want the original %q", stdout.String(), output)
+			}
+		})
+	}
+
+	t.Run("session id exits 1 and names ktx get", func(t *testing.T) {
 		t.Setenv("KTX_DB", t.TempDir()+"/ktx.db")
 		d := readTestDB(t)
 		seedToolCall(t, d, "abcdefghijklmnop", "zyxwvutsrqponmlk")
 
 		var stdout, stderr bytes.Buffer
-		code := runReadWith([]string{"abcdefghijklmnop"}, Options{Format: FormatJSON}, &stdout, &stderr)
-		if code != ExitOK {
-			t.Fatalf("exit code = %d, want %d (stderr=%q)", code, ExitOK, stderr.String())
-		}
-
-		// The output must be valid JSON for a *dbpkg.ToolCall.
-		// We do a round-trip decode to confirm the shape survives
-		// the read path (not just byte equality with the
-		// originally persisted values).
-		var tc dbpkg.ToolCall
-		if err := json.Unmarshal(stdout.Bytes(), &tc); err != nil {
-			t.Fatalf("stdout is not valid JSON: %v\nstdout=%q", err, stdout.String())
-		}
-		if tc.ID != "abcdefghijklmnop" {
-			t.Errorf("ID = %q, want abcdefghijklmnop", tc.ID)
-		}
-		if tc.Tool != "read" {
-			t.Errorf("Tool = %q, want read", tc.Tool)
-		}
-		if tc.SessionID != "zyxwvutsrqponmlk" {
-			t.Errorf("SessionID = %q, want zyxwvutsrqponmlk", tc.SessionID)
-		}
-		if tc.Input != "README.md" {
-			t.Errorf("Input = %q, want README.md", tc.Input)
-		}
-	})
-
-	t.Run("read session by id emits raw JSON, exit 0", func(t *testing.T) {
-		t.Setenv("KTX_DB", t.TempDir()+"/ktx.db")
-		d := readTestDB(t)
-		if err := d.InsertSession(&dbpkg.Session{
-			ID:         "zyxwvutsrqponmlk",
-			Agent:      "test-agent",
-			StartedAt:  "2026-06-18T12:00:00Z",
-			LastSeenAt: "2026-06-18T12:00:00Z",
-		}); err != nil {
-			t.Fatalf("InsertSession: %v", err)
-		}
-
-		var stdout, stderr bytes.Buffer
 		code := runReadWith([]string{"zyxwvutsrqponmlk"}, Options{Format: FormatJSON}, &stdout, &stderr)
-		if code != ExitOK {
-			t.Fatalf("exit code = %d, want %d (stderr=%q)", code, ExitOK, stderr.String())
+		if code != ExitUsage || stdout.Len() != 0 {
+			t.Fatalf("exit code = %d, want %d (stdout=%q stderr=%q)", code, ExitUsage, stdout.String(), stderr.String())
 		}
-
-		var s dbpkg.Session
-		if err := json.Unmarshal(stdout.Bytes(), &s); err != nil {
-			t.Fatalf("stdout is not valid JSON: %v\nstdout=%q", err, stdout.String())
-		}
-		if s.ID != "zyxwvutsrqponmlk" {
-			t.Errorf("ID = %q, want zyxwvutsrqponmlk", s.ID)
-		}
-		if s.Agent != "test-agent" {
-			t.Errorf("Agent = %q, want test-agent", s.Agent)
+		if !strings.Contains(stderr.String(), `"code":"usage"`) || !strings.Contains(stderr.String(), "ktx get zyxwvutsrqponmlk") {
+			t.Errorf("stderr = %q, want a usage error naming ktx get", stderr.String())
 		}
 	})
 

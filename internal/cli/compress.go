@@ -4,7 +4,7 @@
 // a new row in the `compressed` reversibility-layer table whose
 // `source_id` references the original tool_calls.id. Prints the new
 // compressed id to stdout as raw JSON (the I/O-primitive contract: no
-// --format flag, raw JSON, matching `ktx write` / `ktx read`).
+// --format flag, raw JSON, matching `ktx write`).
 //
 // Flow:
 //
@@ -408,7 +408,7 @@ func printCompressHelp(w io.Writer) {
 	fmt.Fprintln(w, "Related commands:")
 	fmt.Fprintln(w, "  ktx decompress  reverse a compression (return source output verbatim)")
 	fmt.Fprintln(w, "  ktx write        persist a tool_call record from sidecar input")
-	fmt.Fprintln(w, "  ktx read         fetch a persisted record by ID (raw JSON)")
+	fmt.Fprintln(w, "  ktx read         print a tool call's original output by ID")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Run 'ktx --help' for the top-level command list.")
 }

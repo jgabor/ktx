@@ -600,7 +600,7 @@ func optimizeControlledCalls() ([]*dbpkg.ToolCall, error) {
 // optimizeRouteExercised reports whether controlled cases exercise a route
 // directly: a tool-only rule over bash, read, or view_image.
 func optimizeRouteExercised(route config.RouteRule) bool {
-	return route.CommandPrefix == "" && route.Subcommand == "" && (route.Tool == "" || route.Tool == "bash" || route.Tool == "read" || route.Tool == "view_image")
+	return route.CommandPrefix == "" && route.CommandRegex == nil && route.Subcommand == "" && (route.Tool == "" || route.Tool == "bash" || route.Tool == "read" || route.Tool == "view_image")
 }
 
 // optimizeMatchedRoute returns the index of the first route that selects tc,
@@ -615,8 +615,8 @@ func optimizeMatchedRoute(tc *dbpkg.ToolCall, routes []config.RouteRule) int {
 	return -1
 }
 
-// optimizeUnqualifiedReach reports whether any call selects a command,
-// subcommand, or other-tool route. Such routes are admitted only while no
+// optimizeUnqualifiedReach reports whether any call selects a command-prefix,
+// command-regex, subcommand, or other-tool route. Such routes are admitted only while no
 // controlled call reaches them; their profiles stay byte-identical.
 func optimizeUnqualifiedReach(calls []*dbpkg.ToolCall, routes []config.RouteRule) bool {
 	for _, tc := range calls {
@@ -766,7 +766,7 @@ func evaluateOptimizeConfiguration(id string, cases []screenCase, outputs [][]by
 	for i, c := range cases {
 		tc := &dbpkg.ToolCall{Tool: c.Tool, Input: string(c.Input), Output: string(outputs[i]), IsError: c.Expected.Errors.IsError}
 		var warnings bytes.Buffer
-		execution, err := compressPipelineWithConfig(tc, cfg, nil, &warnings, true)
+		execution, err := hookPipelineWithConfig(tc, cfg, &warnings, true)
 		if err != nil || (warnings.Len() > 0 && (tc.IsError == nil || !*tc.IsError)) || (json.Valid(outputs[i]) && !json.Valid([]byte(execution.output))) || len(execution.output) > len(outputs[i]) {
 			r.ControlledFactsPass = false
 		}

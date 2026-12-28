@@ -246,11 +246,13 @@ stages = ["head:50"]
 [[route]]
 tool = "bash"
 command_prefix = "git"
+subcommand = "log"
 exit_status = "success"
 profile = "logs"
 
 [[route]]
 tool = "bash"
+command_regex = 'AGENTS\.md'
 exit_status = "failure"
 profile = "default"
 `)
@@ -300,6 +302,12 @@ profile = "default"
 	if r0["command_prefix"] != "git" {
 		t.Errorf("routes[0].command_prefix = %v, want git", r0["command_prefix"])
 	}
+	if r0["subcommand"] != "log" {
+		t.Errorf("routes[0].subcommand = %v, want log", r0["subcommand"])
+	}
+	if r0["command_regex"] != "" {
+		t.Errorf("routes[0].command_regex = %v, want empty", r0["command_regex"])
+	}
 	if r0["exit_status"] != "success" {
 		t.Errorf("routes[0].exit_status = %v, want success", r0["exit_status"])
 	}
@@ -311,11 +319,31 @@ profile = "default"
 	if !ok {
 		t.Fatalf("routes[1] not an object: %v", routes[1])
 	}
+	if r1["command_regex"] != `AGENTS\.md` {
+		t.Errorf("routes[1].command_regex = %v, want the configured pattern", r1["command_regex"])
+	}
+	if r1["subcommand"] != "" {
+		t.Errorf("routes[1].subcommand = %v, want empty", r1["subcommand"])
+	}
 	if r1["exit_status"] != "failure" {
 		t.Errorf("routes[1].exit_status = %v, want failure", r1["exit_status"])
 	}
 	if r1["profile"] != "default" {
 		t.Errorf("routes[1].profile = %v, want default", r1["profile"])
+	}
+
+	// Text mode lists the same routes, in order, with every match field.
+	code, stdout, stderr = runConfigDispatch(t, []string{"show", "--format", "text"})
+	if code != ExitOK {
+		t.Fatalf("text exit=%d stderr=%q", code, stderr)
+	}
+	want := `
+ROUTE TO   MATCH (first match wins)
+logs       tool="bash" command_prefix="git" command_regex="" subcommand="log" exit_status="success"
+default    tool="bash" command_prefix="" command_regex="AGENTS\\.md" subcommand="" exit_status="failure"
+`
+	if !strings.HasSuffix(stdout, want) {
+		t.Errorf("text output = %q, want suffix %q", stdout, want)
 	}
 }
 

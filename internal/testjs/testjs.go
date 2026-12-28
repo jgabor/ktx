@@ -81,15 +81,15 @@ func WriteModulePackage(t testing.TB, dir string) {
 	}
 }
 
-// openCodeServerPath is the server target of the OpenCode package, relative to
-// the module root.
-var openCodeServerPath = filepath.Join("plugins", "opencode", "server.ts")
+// openCodeServerPath is the OpenCode 1 server target the benchmarks load,
+// relative to the module root.
+var openCodeServerPath = filepath.Join("tools", "bench", "opencode-plugin", "server.ts")
 
-// OpenCodeServer returns the server target of the OpenCode package, the plugin
-// OpenCode loads, read from the repository. The repository is found from this
-// source file's compiled path, so a compiled test binary works from any
-// working directory; when that path is unavailable, as in a -trimpath build,
-// the nearest go.mod at or above the working directory is used.
+// OpenCodeServer returns the server target written for OpenCode 1, the plugin
+// the benchmark image loads, read from the repository. The repository is found
+// from this source file's compiled path, so a compiled test binary works from
+// any working directory; when that path is unavailable, as in a -trimpath
+// build, the nearest go.mod at or above the working directory is used.
 func OpenCodeServer(t testing.TB) string {
 	t.Helper()
 	root, err := repositoryRoot()

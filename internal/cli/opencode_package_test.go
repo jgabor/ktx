@@ -24,13 +24,13 @@ import (
 // both sides.
 
 const (
-	opencodePackageServerPath   = "../../plugins/opencode/server.ts"
+	benchmarkPluginServerPath   = "../../" + benchcontract.PluginSourceDir + "/server.ts"
 	opencodePackageManifestPath = "../../plugins/opencode/package.json"
 )
 
-// opencodePackageSharedValues lists, in their source context, the values the
+// benchmarkPluginSharedValues lists, in their source context, the values the
 // package hardcodes that the binary defines as constants.
-func opencodePackageSharedValues() []string {
+func benchmarkPluginSharedValues() []string {
 	return []string{
 		`ack?.schema !== "` + telemetryAckSchema + `"`,
 		`observation.runtime !== "` + opencode.Runtime + `" || observation.runtime_version !== "` + opencode.RuntimeVersion + `"`,
@@ -48,13 +48,13 @@ func opencodePackageSharedValues() []string {
 	}
 }
 
-// checkOpencodePackageSharedValues requires each shared value exactly once, so
+// checkBenchmarkPluginSharedValues requires each shared value exactly once, so
 // a change on either side, or a second hardcoded copy, fails.
-func checkOpencodePackageSharedValues(source string) error {
+func checkBenchmarkPluginSharedValues(source string) error {
 	var problems []error
-	for _, want := range opencodePackageSharedValues() {
+	for _, want := range benchmarkPluginSharedValues() {
 		if count := strings.Count(source, want); count != 1 {
-			problems = append(problems, fmt.Errorf("OpenCode package source has %d copies of %q, want 1", count, want))
+			problems = append(problems, fmt.Errorf("benchmark plugin source has %d copies of %q, want 1", count, want))
 		}
 	}
 	return errors.Join(problems...)
@@ -160,12 +160,12 @@ func TestBinaryCarriesNoOpencodePlugin(t *testing.T) {
 	}
 }
 
-func TestOpencodePackageSharedValuesMatchBinary(t *testing.T) {
-	source, err := os.ReadFile(opencodePackageServerPath)
+func TestBenchmarkPluginSharedValuesMatchBinary(t *testing.T) {
+	source, err := os.ReadFile(benchmarkPluginServerPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := checkOpencodePackageSharedValues(string(source)); err != nil {
+	if err := checkBenchmarkPluginSharedValues(string(source)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -180,7 +180,7 @@ func TestOpencodePackageSharedValuesMatchBinary(t *testing.T) {
 				t.Fatalf("source lacks %q", test.from)
 			}
 			changed := strings.Replace(string(source), test.from, test.to, 1)
-			if err := checkOpencodePackageSharedValues(changed); err == nil {
+			if err := checkBenchmarkPluginSharedValues(changed); err == nil {
 				t.Fatal("disagreeing shared value was accepted")
 			}
 		})

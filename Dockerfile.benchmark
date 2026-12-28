@@ -7,7 +7,8 @@
 # or dotfiles leak into the container — only auth and a ktx.toml are
 # bind-mounted at run time.
 #
-# The ktx binary and the OpenCode package (plugins/opencode) come from the
+# The ktx binary and the OpenCode package (tools/bench/opencode-plugin, the
+# copy written for the pinned OpenCode 1 runtime) come from the
 # same build context and commit. The binary carries the commit in its Go
 # build information; the package is registered from a local folder with
 # the network disabled, so nothing is fetched from the npm registry.
@@ -65,7 +66,7 @@ RUN set -eu; \
     -ldflags="-s -w -X github.com/jgabor/ktx/internal/version.Commit=$commit -X github.com/jgabor/ktx/internal/version.CommitModified=$modified" \
     -o /out/ktx ./cmd/ktx; \
   mkdir -p /out/opencode-plugin; \
-  cp plugins/opencode/package.json plugins/opencode/server.ts /out/opencode-plugin/; \
+  cp tools/bench/opencode-plugin/package.json tools/bench/opencode-plugin/server.ts /out/opencode-plugin/; \
   printf '%s\n' "$commit" > /out/opencode-plugin.commit
 
 FROM node:${NODE_VARIANT}

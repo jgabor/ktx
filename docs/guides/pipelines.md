@@ -1695,7 +1695,8 @@ methodologies still validate exactly as before and are reported as
 ### Benchmark plugin identity
 
 The benchmark image (`Dockerfile.benchmark`) builds the ktx binary and copies
-the `@jgabor/ktx` OpenCode package from one build context, so both come from the
+the benchmark's own copy of the `@jgabor/ktx` OpenCode package
+(`tools/bench/opencode-plugin`) from one build context, so both come from the
 same commit. `ktx bench compare --build` reads the checkout's `git rev-parse
 HEAD` and whether `git status --porcelain` lists changes, and passes both as
 the `KTX_COMMIT` and `KTX_COMMIT_MODIFIED` build arguments. The build stamps
@@ -1716,14 +1717,14 @@ The package content hash is the SHA-256 of a `sha256sum`-style listing of the
 package files: one line per file, in byte order of the relative path, holding
 the file's lowercase hex SHA-256, two spaces, the path and a newline. For the
 image's files it equals `sha256sum package.json server.ts | sha256sum` run in
-`plugins/opencode`. The image hashes every file in the installed folder, so an
+`tools/bench/opencode-plugin`. The image hashes every file in the installed folder, so an
 extra file changes the hash.
 
 `bench agent --capabilities` reports `ktx_commit`, `ktx_commit_modified`,
 `opencode_plugin_package`, `opencode_plugin_commit`, `opencode_plugin_sha256`,
 and `opencode_plugins`, the plugins OpenCode would load from the global server
 and TUI configuration and plugin folders. Preflight first hashes the checkout's
-`plugins/opencode` files and reads its `git rev-parse HEAD`, failing with
+`tools/bench/opencode-plugin` files and reads its `git rev-parse HEAD`, failing with
 `plugin_source_unavailable` when either is missing. It then rejects an image
 without these fields (`binary_or_plugin_identity_missing`), with any plugin
 besides the one folder (`plugin_not_unique`), or whose package commit differs

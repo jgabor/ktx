@@ -14,8 +14,10 @@ import (
 const (
 	// PluginPackage is the OpenCode package name the benchmark image installs.
 	PluginPackage = "@jgabor/ktx"
-	// PluginSourceDir is the package folder, relative to the repository root.
-	PluginSourceDir = "plugins/opencode"
+	// PluginSourceDir is the benchmark's own copy of the package, relative to
+	// the repository root. It is the last version written for the OpenCode 1
+	// plugin API that the pinned benchmark runtime loads.
+	PluginSourceDir = "tools/bench/opencode-plugin"
 	// PluginInstallDir is where the benchmark image places the package.
 	PluginInstallDir = "/opt/ktx/opencode-plugin"
 	// PluginSpec is the only OpenCode plugin spec the benchmark image registers.

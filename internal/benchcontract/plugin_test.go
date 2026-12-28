@@ -73,3 +73,15 @@ func TestPluginFilesSHA256RejectsInvalidNames(t *testing.T) {
 		}
 	}
 }
+
+// The benchmark's copy of the package stays as released, so archives recorded
+// before and after the copy moved carry the same content hash.
+func TestBenchmarkPluginIsFrozen(t *testing.T) {
+	got, err := PluginFilesSHA256(filepath.Join("..", "..", filepath.FromSlash(PluginSourceDir)), PluginFiles)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "ac9080b1178f53a99b740f44ef8ed5b7583c09812c07dd68ff9654c24017bc74"; got != want {
+		t.Fatalf("benchmark plugin content hash = %s, want %s", got, want)
+	}
+}

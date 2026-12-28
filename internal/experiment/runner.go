@@ -645,9 +645,9 @@ func (runner *Runner) preflightPrepared(ctx context.Context, options CompareOpti
 
 func validateLocalCollectorSource(root string) error {
 	checks := map[string][]string{
-		"Dockerfile.benchmark":                            {"ARG OPENCODE_VERSION=" + benchcontract.RuntimeVersion, "ARG KTX_COMMIT", "version.Commit=", "RUN --network=none opencode plugin --global " + benchcontract.PluginSpec + " </dev/null", `ENTRYPOINT ["/usr/local/bin/ktx", "bench", "agent"]`},
-		filepath.Join("plugins", "opencode", "server.ts"): {`["telemetry", "collector-open"]`, `["telemetry", "event-record"]`, "eventQueue.then", "next.catch(() => undefined)"},
-		filepath.Join("internal", "db", "schema.go"):      {"runtime_event_intervals", "runtime_events", "model_step_classification", "contradiction_count"},
+		"Dockerfile.benchmark": {"ARG OPENCODE_VERSION=" + benchcontract.RuntimeVersion, "ARG KTX_COMMIT", "version.Commit=", "RUN --network=none opencode plugin --global " + benchcontract.PluginSpec + " </dev/null", `ENTRYPOINT ["/usr/local/bin/ktx", "bench", "agent"]`},
+		filepath.Join(filepath.FromSlash(benchcontract.PluginSourceDir), "server.ts"): {`["telemetry", "collector-open"]`, `["telemetry", "event-record"]`, "eventQueue.then", "next.catch(() => undefined)"},
+		filepath.Join("internal", "db", "schema.go"):                                  {"runtime_event_intervals", "runtime_events", "model_step_classification", "contradiction_count"},
 	}
 	for relative, markers := range checks {
 		data, err := os.ReadFile(filepath.Join(root, relative))

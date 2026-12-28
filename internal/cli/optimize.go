@@ -117,6 +117,7 @@ type optimizeResult struct {
 
 func init() {
 	Register("optimize", RegisterOptions{
+		Subcommands:    []string{"apply", "rollback", "show"},
 		Description:    "Screen and qualify configs; inspect, preview, apply, or roll back results",
 		DatabaseAccess: DatabaseNone, FormatDefault: FormatJSON,
 		Help: printOptimizeHelp, ParseArgs: parseOptimizeArgs,

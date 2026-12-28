@@ -318,6 +318,10 @@ func runBenchCompare(args []string, opts Options, stdout, stderr io.Writer) int 
 		printError(stderr, usageError("ktx bench compare: %v", err), opts.Format)
 		return ExitUsage
 	}
+	if fs.NArg() > 0 {
+		printError(stderr, usageError("ktx bench compare: unexpected argument %q", fs.Arg(0)), opts.Format)
+		return ExitUsage
+	}
 	warmupSet := false
 	var costLimit *float64
 	firstArmSet := false
@@ -447,8 +451,9 @@ func runBenchValidate(args []string, opts Options, stdout, stderr io.Writer) int
 	}
 	directory, err := resolveExperiment(fs.Arg(0))
 	if err != nil {
-		printError(stderr, usageError("ktx bench validate: %v", err), opts.Format)
-		return ExitUsage
+		lookupErr := experimentLookupError("ktx bench validate", err)
+		printError(stderr, lookupErr, opts.Format)
+		return exitCodeOf(lookupErr)
 	}
 	report, err := experiment.ValidateExperiment(directory)
 	if err != nil {
@@ -510,6 +515,10 @@ func runBenchRank(args []string, opts Options, stdout, stderr io.Writer) int {
 		root, err := experimentRoot()
 		if err != nil {
 			return ExitInternal
+		}
+		if _, err := os.Stat(filepath.Join(root, id)); errors.Is(err, os.ErrNotExist) {
+			printError(stderr, notFoundError("ktx bench rank: campaign id not found: %s", id), opts.Format)
+			return ExitNotFound
 		}
 		value, err := experiment.LoadCurrentRanking(filepath.Join(root, id))
 		if err != nil {

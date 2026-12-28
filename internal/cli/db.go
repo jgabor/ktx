@@ -183,6 +183,9 @@ func dbCommandFunc(ctx *DispatchContext) (any, error) {
 		}
 		return dbPathLogic(parsed.pathOverride, ctx.Stdout)
 	case "report":
+		if ctx.Format == FormatText {
+			return nil, jsonOnlyError("ktx db report")
+		}
 		return dbReportLogic(parsed.pathOverride, rest, ctx.Stdout)
 	case "migrate":
 		return dbMigrateLogic(parsed.pathOverride, rest, ctx.Format, ctx.Stdout)
@@ -229,6 +232,7 @@ type dbParsedArgs struct {
 // the verb is reachable through runWith.
 func init() {
 	Register("db", RegisterOptions{
+		Subcommands: []string{"migrate", "path", "prune", "report"},
 		Description: "database path, reporting, and maintenance",
 		ParseArgs:   parseDBDispatchArgs,
 		Help:        printDBHelp,

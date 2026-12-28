@@ -127,6 +127,7 @@ func benchSubToExit(code int) (any, error) {
 // init registers `ktx bench`. Its subcommands open the database when needed.
 func init() {
 	Register("bench", RegisterOptions{
+		Subcommands:   []string{"agent", "compare", "corpus", "export", "list", "rank", "report", "run", "screen", "show", "summarize", "validate"},
 		Description:   "benchmark runs, experiments, and reports",
 		FormatDefault: FormatJSON,
 		Help:          printBenchHelp,
@@ -246,7 +247,7 @@ func printBenchHelp(w io.Writer) {
 	fmt.Fprintln(w, "  2  not found (missing spec, report ID, or recorded session)")
 	fmt.Fprintln(w, "  4  internal/verification failure (database, output, replay FAIL or fixture drift)")
 	fmt.Fprintln(w)
-	fmt.Fprintln(w, "Database path: KTX_DB env or $XDG_DATA_HOME/ktx/ktx.db (see 'ktx db --path').")
+	fmt.Fprintln(w, "Database path: KTX_DB env or $XDG_DATA_HOME/ktx/ktx.db (see 'ktx db path').")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Run 'ktx --help' for the top-level command list.")
 }

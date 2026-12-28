@@ -1,0 +1,399 @@
+package cli
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"io"
+	"io/fs"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	dbpkg "github.com/jgabor/ktx/internal/db"
+)
+
+const (
+	surfaceCallID       = "surfacecallaaaaa"
+	surfaceSessionID    = "surfacesessaaaaa"
+	surfaceCompressedID = "surfacecompaaaaa"
+	surfaceUnknownID    = "zzzzzzzzzzzzzzzz"
+)
+
+// How a command treats --format.
+const (
+	formatBoth   = "both"   // JSON and text
+	formatJSON   = "json"   // a JSON document; text is rejected
+	formatStored = "stored" // stored bytes or a protocol; no --format at all
+	formatPlain  = "plain"  // one line of plain text either way
+	formatChild  = "child"  // arguments belong to the wrapped command
+)
+
+// surfaceCommand describes one command for the rules every command follows.
+type surfaceCommand struct {
+	args   []string // valid operands and required flags
+	format string
+	// operand completes args for commands whose ID is optional, so that one
+	// more argument is one too many.
+	operand []string
+	// offline reports that the command can succeed here, so its output is
+	// checked too. Others need an archive, an image or an agent.
+	offline bool
+	// unknown replaces args with an ID that does not exist.
+	unknown []string
+}
+
+// commandSurface covers every registered command and subcommand. A command that
+// is missing here fails TestCommandSurfaceCoversEveryCommand.
+var commandSurface = map[string]surfaceCommand{
+	"bench agent":     {args: []string{"--capabilities"}, format: formatBoth},
+	"bench compare":   {args: []string{"--spec", "exact-match", "--model", "a/b", "--task", "crossfile-nav"}, format: formatBoth},
+	"bench corpus":    {args: []string{"generate", "--output", "corpus"}, format: formatBoth, offline: true},
+	"bench export":    {args: []string{surfaceSessionID}, format: formatJSON, unknown: []string{surfaceUnknownID}},
+	"bench list":      {format: formatBoth, offline: true},
+	"bench rank":      {args: []string{"--current-cost", "campaign"}, format: formatBoth, unknown: []string{"--current-cost", surfaceUnknownID}},
+	"bench report":    {format: formatBoth, offline: true, operand: []string{surfaceUnknownID}, unknown: []string{surfaceUnknownID}},
+	"bench run":       {args: []string{"--replay", surfaceSessionID}, format: formatBoth, unknown: []string{"--replay", surfaceUnknownID}},
+	"bench screen":    {args: []string{"--population", "p", "--config", "c", "--anchor-config", "c"}, format: formatJSON},
+	"bench show":      {args: []string{"experiment"}, format: formatJSON, unknown: []string{surfaceUnknownID}},
+	"bench summarize": {args: []string{"experiment"}, format: formatBoth, unknown: []string{surfaceUnknownID}},
+	"bench validate":  {args: []string{"experiment"}, format: formatBoth, unknown: []string{surfaceUnknownID}},
+
+	"compress":   {args: []string{surfaceCallID}, format: formatStored, unknown: []string{surfaceUnknownID}},
+	"decompress": {args: []string{surfaceCompressedID}, format: formatStored, unknown: []string{surfaceUnknownID}},
+	"get":        {args: []string{surfaceCallID}, format: formatBoth, offline: true, unknown: []string{surfaceUnknownID}},
+	"hook":       {format: formatStored},
+	"list":       {format: formatBoth, offline: true},
+	"read":       {args: []string{surfaceCallID}, format: formatStored, unknown: []string{surfaceUnknownID}},
+	"write":      {format: formatStored},
+
+	"config show": {format: formatBoth, offline: true},
+	"doctor":      {format: formatBoth, offline: true},
+	"init":        {args: []string{"claude"}, format: formatBoth, offline: true},
+	"run":         {format: formatChild},
+
+	"db migrate": {format: formatBoth, offline: true},
+	"db path":    {format: formatPlain, offline: true},
+	"db prune":   {format: formatPlain},
+	"db report":  {format: formatJSON},
+
+	"optimize":          {format: formatBoth, offline: true},
+	"optimize apply":    {args: []string{strings.Repeat("0", 32)}, format: formatBoth, unknown: []string{strings.Repeat("0", 32)}},
+	"optimize rollback": {args: []string{strings.Repeat("0", 32)}, format: formatBoth, unknown: []string{strings.Repeat("0", 32)}},
+	"optimize show":     {args: []string{strings.Repeat("0", 32)}, format: formatBoth, unknown: []string{strings.Repeat("0", 32)}},
+
+	"plugin add":    {args: []string{"surface", "/bin/cat"}, format: formatBoth, offline: true},
+	"plugin list":   {format: formatBoth, offline: true},
+	"plugin remove": {args: []string{"surface"}, format: formatBoth, unknown: []string{"surface"}},
+
+	"prices path":   {format: formatPlain, offline: true},
+	"prices update": {format: formatBoth, offline: true},
+
+	"stats":                 {format: formatBoth, offline: true},
+	"stats breakdown":       {format: formatBoth, offline: true},
+	"stats live-validation": {args: []string{"--from", "2026-01-01T00:00:00Z", "--to", "2026-01-02T00:00:00Z", "--collection", surfaceSessionID, "--ingress", "run", "--candidate", "keep-ends:73:1"}, format: formatBoth},
+	"stats summary":         {format: formatBoth, offline: true},
+
+	"telemetry collector-open": {format: formatJSON},
+	"telemetry cue-delivered":  {format: formatJSON},
+	"telemetry event-record":   {format: formatJSON},
+	"telemetry list":           {args: []string{"--session", surfaceSessionID}, format: formatBoth, offline: true, unknown: []string{"--session", surfaceUnknownID}},
+	"telemetry record":         {format: formatJSON},
+}
+
+type surfaceTransport struct{ requests int }
+
+func (s *surfaceTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	s.requests++
+	body := `{"p":{"models":{"m":{"cost":{"input":1,"output":2}}}}}`
+	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body))}, nil
+}
+
+// surfaceRoot isolates one command: empty home and XDG folders, no agent on
+// PATH, empty stdin, and a transport that counts requests.
+func surfaceRoot(t *testing.T, seed bool) (root string, transport *surfaceTransport) {
+	t.Helper()
+	root = t.TempDir()
+	for _, name := range []string{"HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME", "XDG_RUNTIME_DIR"} {
+		t.Setenv(name, filepath.Join(root, name))
+	}
+	t.Setenv("KTX_DB", "")
+	t.Setenv("PATH", "")
+	t.Chdir(root)
+
+	stdin, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	previousStdin, previousTransport := os.Stdin, http.DefaultClient.Transport
+	transport = &surfaceTransport{}
+	os.Stdin, http.DefaultClient.Transport = stdin, transport
+	t.Cleanup(func() {
+		os.Stdin, http.DefaultClient.Transport = previousStdin, previousTransport
+		_ = stdin.Close()
+	})
+	if !seed {
+		return root, transport
+	}
+	path := filepath.Join(root, "XDG_DATA_HOME", "ktx", "ktx.db")
+	d, err := dbpkg.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	seedToolCall(t, d, surfaceCallID, surfaceSessionID)
+	if err := d.InsertCompressed(&dbpkg.Compressed{ID: surfaceCompressedID, SourceID: surfaceCallID, Output: "k", ContentHash: dbpkg.ContentHash("k"), Pipeline: "[]", Timestamp: "2026-06-18T12:00:00Z"}); err != nil {
+		t.Fatal(err)
+	}
+	return root, transport
+}
+
+func runSurface(args ...string) (code int, stdout, stderr string) {
+	var out, diagnostic bytes.Buffer
+	code = runWith(args, &out, &diagnostic)
+	return code, out.String(), diagnostic.String()
+}
+
+func eachSurfaceCommand(t *testing.T, check func(t *testing.T, name []string, command surfaceCommand)) {
+	t.Helper()
+	for key, command := range commandSurface {
+		t.Run(key, func(t *testing.T) { check(t, strings.Fields(key), command) })
+	}
+}
+
+func TestCommandSurfaceCoversEveryCommand(t *testing.T) {
+	// These also run without a subcommand, on top of their listed ones.
+	bare := []string{"optimize", "stats"}
+	var registered []string
+	for verb, command := range dispatchRegistry {
+		if command.opts.Subcommands == nil || slices.Contains(bare, verb) {
+			registered = append(registered, verb)
+		}
+		for _, sub := range command.opts.Subcommands {
+			registered = append(registered, verb+" "+sub)
+		}
+	}
+	for _, name := range registered {
+		if _, ok := commandSurface[name]; !ok {
+			t.Errorf("ktx %s is not in commandSurface; add it so the shared rules cover it", name)
+		}
+	}
+	for name := range commandSurface {
+		if !slices.Contains(registered, name) {
+			t.Errorf("commandSurface lists ktx %s, which is not registered", name)
+		}
+	}
+	for verb, command := range dispatchRegistry {
+		if command.opts.Subcommands == nil {
+			continue
+		}
+		surfaceRoot(t, false)
+		if code, stdout, stderr := runSurface(verb, "surface-unknown"); code != ExitUsage || stdout != "" || !strings.Contains(stderr, "unknown subcommand") {
+			t.Errorf("ktx %s surface-unknown: exit=%d stdout=%q stderr=%q", verb, code, stdout, stderr)
+		}
+	}
+}
+
+func TestCommandSurfaceHelpHasNoEffect(t *testing.T) {
+	eachSurfaceCommand(t, func(t *testing.T, name []string, command surfaceCommand) {
+		forms := [][]string{
+			append(slices.Clone(name), "--help"),
+			append(slices.Clone(name), "-h"),
+			append([]string{name[0], "--help"}, name[1:]...),
+		}
+		if command.format != formatChild {
+			forms = append(forms, append(append(slices.Clone(name), command.args...), "--help"))
+		}
+		for _, args := range forms {
+			root, transport := surfaceRoot(t, false)
+			code, stdout, stderr := runSurface(args...)
+			if code != ExitOK || stderr != "" || !strings.Contains(stdout, "ktx "+name[0]) || json.Valid([]byte(stdout)) {
+				t.Errorf("ktx %s: exit=%d stdout=%.120q stderr=%q, want help", strings.Join(args, " "), code, stdout, stderr)
+			}
+			if transport.requests != 0 {
+				t.Errorf("ktx %s made %d network requests", strings.Join(args, " "), transport.requests)
+			}
+			err := filepath.WalkDir(root, func(path string, _ fs.DirEntry, err error) error {
+				if err == nil && path != root {
+					t.Errorf("ktx %s wrote %s", strings.Join(args, " "), path)
+				}
+				return err
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+}
+
+func TestCommandSurfaceRejectsExtraArguments(t *testing.T) {
+	eachSurfaceCommand(t, func(t *testing.T, name []string, command surfaceCommand) {
+		if command.format == formatChild {
+			t.Skip("arguments belong to the wrapped command")
+		}
+		_, transport := surfaceRoot(t, true)
+		for _, extra := range []string{"surface-extra", "--surface-extra"} {
+			args := slices.Concat(name, command.args, command.operand, []string{extra})
+			code, stdout, stderr := runSurface(args...)
+			if code != ExitUsage || stdout != "" || !strings.Contains(stderr, `"code":"usage"`) {
+				t.Errorf("ktx %s: exit=%d stdout=%q stderr=%q, want a usage error", strings.Join(args, " "), code, stdout, stderr)
+			}
+		}
+		if transport.requests != 0 {
+			t.Errorf("rejected arguments still made %d network requests", transport.requests)
+		}
+	})
+}
+
+func TestCommandSurfaceHonorsFormat(t *testing.T) {
+	eachSurfaceCommand(t, func(t *testing.T, name []string, command surfaceCommand) {
+		if command.format == formatChild {
+			t.Skip("--format belongs to the wrapped command")
+		}
+		run := func(global string, extra ...string) (int, string, string) {
+			surfaceRoot(t, true)
+			var args []string
+			if global != "" {
+				args = []string{"--format", global}
+			}
+			return runSurface(append(append(append(args, name...), command.args...), extra...)...)
+		}
+		if code, stdout, stderr := run("", "--format", "surface"); code != ExitUsage || stdout != "" {
+			t.Errorf("--format surface: exit=%d stdout=%q stderr=%q, want a usage error", code, stdout, stderr)
+		}
+		switch command.format {
+		case formatJSON:
+			for _, form := range []struct {
+				global string
+				local  []string
+			}{{"text", nil}, {"", []string{"--format", "text"}}} {
+				if code, stdout, stderr := run(form.global, form.local...); code != ExitUsage || stdout != "" {
+					t.Errorf("text %+v: exit=%d stdout=%q stderr=%q, want a usage error", form, code, stdout, stderr)
+				}
+			}
+		case formatBoth, formatPlain:
+			if !command.offline {
+				return
+			}
+			_, defaultOut, _ := run("")
+			for _, form := range []struct {
+				global, format string
+				local          []string
+			}{{"json", FormatJSON, nil}, {"", FormatJSON, []string{"--format", "json"}}, {"text", FormatText, nil}, {"", FormatText, []string{"--format=text"}}} {
+				code, stdout, stderr := run(form.global, form.local...)
+				wantJSON := command.format == formatBoth && form.format == FormatJSON
+				if code != ExitOK || stdout == "" || json.Valid([]byte(stdout)) != wantJSON {
+					t.Errorf("%+v: exit=%d stdout=%.160q stderr=%q", form, code, stdout, stderr)
+				}
+			}
+			if json.Valid([]byte(defaultOut)) != (command.format == formatBoth) {
+				t.Errorf("default output = %.160q", defaultOut)
+			}
+		}
+	})
+}
+
+func TestCommandSurfaceReportsUnknownIDsAsNotFound(t *testing.T) {
+	eachSurfaceCommand(t, func(t *testing.T, name []string, command surfaceCommand) {
+		if command.unknown == nil {
+			t.Skip("takes no ID")
+		}
+		surfaceRoot(t, true)
+		args := append(slices.Clone(name), command.unknown...)
+		code, stdout, stderr := runSurface(args...)
+		if code != ExitNotFound || stdout != "" || !strings.Contains(stderr, `"code":"not-found"`) {
+			t.Errorf("ktx %s: exit=%d stdout=%q stderr=%q, want not found", strings.Join(args, " "), code, stdout, stderr)
+		}
+	})
+}
+
+// Every command an error or help page tells the reader to run must exist.
+func TestCommandSurfaceHelpNamesWorkingDatabasePathCommand(t *testing.T) {
+	eachSurfaceCommand(t, func(t *testing.T, name []string, _ surfaceCommand) {
+		surfaceRoot(t, false)
+		_, stdout, _ := runSurface(append(slices.Clone(name), "--help")...)
+		if strings.Contains(stdout, "'ktx db --path'") {
+			t.Error("help points to 'ktx db --path', which needs a value; the command is 'ktx db path'")
+		}
+	})
+}
+
+func TestWriteIDRuleAndDuplicate(t *testing.T) {
+	t.Setenv("KTX_DB", t.TempDir()+"/ktx.db")
+	d, _ := writeTestDB(t)
+	preSeedSession(t, d, "zyxwvutsrqponmlk")
+	write := func(id, output string) (int, string) {
+		payload, _ := json.Marshal(map[string]any{"id": id, "session_id": "zyxwvutsrqponmlk", "tool": "bash", "output": output, "timestamp": "2026-06-26T12:00:00Z"})
+		var stdout, stderr bytes.Buffer
+		code := runWriteWith(nil, Options{Format: FormatJSON}, bytes.NewReader(payload), &stdout, &stderr)
+		return code, stderr.String()
+	}
+	for _, id := range []string{"short", "ABCDEFGHIJKLMNOP", "abcdefghijklmno1", "abcdefghijklmnopq", "abcdefghijklmnop\n"} {
+		if code, stderr := write(id, "x"); code != ExitUsage || !strings.Contains(stderr, "16 lowercase letters") {
+			t.Errorf("id %q: exit=%d stderr=%q, want a usage error", id, code, stderr)
+		}
+	}
+	if code, stderr := write("abcdefghijklmnop", "first"); code != ExitOK {
+		t.Fatalf("write: exit=%d stderr=%q", code, stderr)
+	}
+	for _, output := range []string{"first", "second"} {
+		if code, stderr := write("abcdefghijklmnop", output); code != ExitConflict || !strings.Contains(stderr, "ktx get abcdefghijklmnop") {
+			t.Errorf("duplicate %q: exit=%d stderr=%q, want a conflict naming ktx get", output, code, stderr)
+		}
+	}
+	stored, err := d.GetToolCall("abcdefghijklmnop")
+	if err != nil || stored.Output != "first" || countRows(t, d, "tool_calls") != 1 {
+		t.Fatalf("stored = %+v, err = %v, want the first record only", stored, err)
+	}
+	if err := d.PersistToolCall(stored); !errors.Is(err, dbpkg.ErrToolCallConflict) {
+		t.Fatalf("persist error = %v, want a conflict", err)
+	}
+}
+
+func TestConfigShowReportsSettingsInEffect(t *testing.T) {
+	surfaceRoot(t, false)
+	hookWriteUserConfig(t, `[pipeline.default]
+stages = ["head:10"]
+timeout = "5s"
+recover_footer = true
+
+[pipeline.quiet]
+stages = []
+timeout = "750ms"
+recover_footer = false
+
+[pipeline.inherits]
+stages = ["strip-ansi"]
+`)
+	code, stdout, stderr := runSurface("config", "show")
+	if code != ExitOK {
+		t.Fatalf("exit=%d stderr=%q", code, stderr)
+	}
+	var got struct {
+		Profiles map[string]struct {
+			Stages        []string `json:"stages"`
+			Timeout       string   `json:"timeout"`
+			RecoverFooter bool     `json:"recover_footer"`
+		} `json:"profiles"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &got); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]struct {
+		timeout string
+		footer  bool
+	}{"default": {"5s", true}, "quiet": {"750ms", false}, "inherits": {"5s", true}} {
+		if p := got.Profiles[name]; p.Timeout != want.timeout || p.RecoverFooter != want.footer {
+			t.Errorf("profile %s = %+v, want %+v", name, p, want)
+		}
+	}
+	_, text, _ := runSurface("config", "show", "--format", "text")
+	for _, row := range []string{"default    5s         true            head:10", "quiet      750ms      false           (none)"} {
+		if !strings.Contains(text, row) {
+			t.Errorf("text = %q, want row %q", text, row)
+		}
+	}
+}

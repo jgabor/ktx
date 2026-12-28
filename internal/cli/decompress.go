@@ -183,7 +183,7 @@ func printDecompressHelp(w io.Writer) {
 	fmt.Fprintln(w, "  1  usage error (missing/invalid compressed-id)")
 	fmt.Fprintln(w, "  2  compressed row not found, OR source tool_call deleted (append-only violated)")
 	fmt.Fprintln(w)
-	fmt.Fprintln(w, "Database path: KTX_DB env or $XDG_DATA_HOME/ktx/ktx.db (see 'ktx db --path').")
+	fmt.Fprintln(w, "Database path: KTX_DB env or $XDG_DATA_HOME/ktx/ktx.db (see 'ktx db path').")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Related commands:")
 	fmt.Fprintln(w, "  ktx compress  compress a tool_call's output (reversible via this verb)")

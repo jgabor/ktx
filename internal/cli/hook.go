@@ -218,6 +218,9 @@ func hookExitCode(parsedArgs any, code int) int {
 // stdin (NeedsStdin=true, PassthroughStdout=true). Creation and migration keep
 // the normal coordinated fallback.
 func hookCommandFunc(ctx *DispatchContext) (any, error) {
+	if len(ctx.Args) > 0 {
+		return nil, usageError("ktx hook: unexpected argument %q; input is read from stdin", ctx.Args[0])
+	}
 	parsed, _ := ctx.ParsedArgs.(hookParsedArgs)
 	return hookLogicFor(ctx.Stdin, ctx.DB, ctx.Stdout, ctx.Stderr, parsed.runtime)
 }
@@ -1127,8 +1130,9 @@ func hookSourceError(err error, ingress hookIngress, sourceID string) error {
 	if !errors.Is(err, dbpkg.ErrToolCallConflict) {
 		return internalError("ktx hook: inspect tool_call: %v", err)
 	}
-	// Flat input shares the Codex label for conflicts it reaches while
-	// persisting a caller-supplied id.
+	if ingress == ingressFlat {
+		return conflictError("ktx hook: id %q is already stored", sourceID)
+	}
 	label := "Codex"
 	switch ingress {
 	case ingressOpenCode:

@@ -242,7 +242,7 @@ func printGetHelp(w io.Writer) {
 	fmt.Fprintln(w, "  1  usage error (missing/invalid argument, unknown flag)")
 	fmt.Fprintln(w, "  2  record not found")
 	fmt.Fprintln(w)
-	fmt.Fprintln(w, "Database path: KTX_DB env or $XDG_DATA_HOME/ktx/ktx.db (see 'ktx db --path').")
+	fmt.Fprintln(w, "Database path: KTX_DB env or $XDG_DATA_HOME/ktx/ktx.db (see 'ktx db path').")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Related commands:")
 	fmt.Fprintln(w, "  ktx read   print a tool call's original output verbatim")

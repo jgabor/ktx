@@ -5,11 +5,16 @@
 ### Changed
 
 - **Breaking:** `ktx read <tool-call-id>` prints the stored original output verbatim instead of the record as JSON, so an agent that follows the recovery hint needs no parser. `ktx read <session-id>` is now a usage error (exit 1) that names `ktx get <id>`. Scripts that parse the JSON should call `ktx get <id>`, which still prints the same record. `ktx decompress` and the hint are unchanged. The OpenCode recovery-attempt check now compares the printed text with the stored original.
+- **Breaking:** exit codes and arguments follow one rule on every command. An unknown experiment or campaign ID exits 2 instead of 1 in `ktx bench show`, `validate`, `summarize`, and `rank --current-cost`. `ktx write` and flat `ktx hook` input with an ID that is already stored exit 3 instead of 4 and keep the first record. `ktx write` rejects an `id` that is not 16 lowercase letters, as its help says. `ktx prices`, `ktx config show`, `ktx bench compare`, and `ktx hook` reject extra arguments they used to ignore; a stray word after `ktx bench compare` could start a paid run.
+- `--format text` prints text or is rejected, never JSON. `ktx plugin add`, `list`, and `remove` and `ktx bench list` now print text. `ktx db report`, `ktx bench export`, `ktx bench show` without `--current-cost`, and `ktx telemetry` input commands reject it, because they print only a JSON document.
+- `ktx config show` also reports each profile's timeout and recovery footer setting, including inherited ones.
 
 ### Fixed
 
 - `ktx hook` no longer compresses recovery output. On OpenCode, Claude Code, Codex, and flat input, a shell call whose whole command is `ktx read <id>`, `ktx get <id>`, or `ktx decompress <id>`, optionally followed by `2>&1`, skips the pipeline and is recorded as intentional passthrough. Pipes, command lists, other redirections, and substitutions compress as before.
 - `ktx optimize`, `ktx bench run --replay`, and `ktx bench screen` treat direct recovery calls as passthrough too, so they no longer count savings `ktx hook` does not make. `compression.pipeline_runs` leaves these calls out because they select no profile. Portable fixtures (`ktx bench run --replay-file`) and retained archives are unchanged.
+- `--help` prints help anywhere in a command and does nothing else. `ktx prices update --help` fetched and rewrote the price file, `ktx prices path --help` and `ktx config show --help` ran the command, and `ktx telemetry list --help` and `ktx get <id> --help` failed.
+- Help points to `ktx db path`. It named `ktx db --path`, which fails without a value.
 
 ## [0.3.0] - 2026-12-28
 

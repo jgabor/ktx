@@ -354,6 +354,9 @@ func (d *DB) persistToolCallPrepared(tc *ToolCall, write func(context.Context, f
 		}
 		_, err = tx.ExecContext(ctx, query, args...)
 		if err != nil {
+			if isSQLitePrimaryKeyError(err) {
+				return fmt.Errorf("%w: %q is already stored", ErrToolCallConflict, tc.ID)
+			}
 			return fmt.Errorf("db: insert tool_call %q: %w", tc.ID, err)
 		}
 

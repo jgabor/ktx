@@ -57,6 +57,9 @@ func telemetryLogic(args []string, format string, stdin io.Reader, db *dbpkg.DB,
 	if len(args) == 0 {
 		return nil, usageError("ktx telemetry: missing subcommand (want record or list)")
 	}
+	if format == FormatText && args[0] != "list" {
+		return nil, jsonOnlyError("ktx telemetry " + args[0])
+	}
 	switch args[0] {
 	case "record":
 		return nil, recordTelemetry(args[1:], stdin, db, stdout, stderr)
@@ -615,6 +618,7 @@ func telemetryDatabaseFailure(ctx *DispatchContext, err error) (any, error) {
 
 func init() {
 	Register("telemetry", RegisterOptions{
+		Subcommands:   []string{"collector-open", "cue-delivered", "event-record", "list", "record"},
 		Description:   "record and inspect optional session telemetry",
 		NeedsStdin:    true,
 		FormatDefault: FormatJSON,

@@ -122,6 +122,9 @@ func writeToolCallLogic(tc *dbpkg.ToolCall, db *dbpkg.DB, stdout io.Writer) (any
 	if tc.ID == "" {
 		return nil, usageError("ktx write: missing required field: id")
 	}
+	if !dbpkg.IDPattern.MatchString(tc.ID) {
+		return nil, usageError("ktx write: invalid id %q: want 16 lowercase letters (a-z)", tc.ID)
+	}
 	if tc.Tool == "" {
 		return nil, usageError("ktx write: missing required field: tool")
 	}
@@ -144,6 +147,9 @@ func writeToolCallLogic(tc *dbpkg.ToolCall, db *dbpkg.DB, stdout io.Writer) (any
 	}
 
 	if err := db.PersistToolCall(tc); err != nil {
+		if errors.Is(err, dbpkg.ErrToolCallConflict) {
+			return nil, conflictError("ktx write: id %q is already stored; run `ktx get %s` to inspect it", tc.ID, tc.ID)
+		}
 		return nil, internalError("ktx write: persist tool_call: %v", err)
 	}
 
@@ -232,7 +238,7 @@ func printWriteHelp(w io.Writer) {
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Input fields:")
 	fmt.Fprintln(w, "  Required:")
-	fmt.Fprintln(w, "    id            record ID (16-char lowercase alpha nanoid)")
+	fmt.Fprintln(w, "    id            record ID (16 lowercase letters, a-z)")
 	fmt.Fprintln(w, "    tool          tool name")
 	fmt.Fprintln(w, "    timestamp     event timestamp (caller-supplied string)")
 	fmt.Fprintln(w, "  Optional:")
@@ -252,8 +258,15 @@ func printWriteHelp(w io.Writer) {
 	fmt.Fprintln(w, "process is alive and the start-time matches; otherwise it closes the old")
 	fmt.Fprintln(w, "session and opens a new one.")
 	fmt.Fprintln(w)
+	fmt.Fprintln(w, "Exit codes:")
+	fmt.Fprintln(w, "  0  record stored; id printed")
+	fmt.Fprintln(w, "  1  usage error (missing or invalid field, malformed JSON)")
+	fmt.Fprintln(w, "  2  session_id not found")
+	fmt.Fprintln(w, "  3  id already stored; the first record is unchanged")
+	fmt.Fprintln(w, "  4  internal error, or the id could not be delivered after the commit")
+	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Output: raw JSON (the record ID). No --format flag.")
-	fmt.Fprintln(w, "Database path: KTX_DB env or $XDG_DATA_HOME/ktx/ktx.db (see 'ktx db --path').")
+	fmt.Fprintln(w, "Database path: KTX_DB env or $XDG_DATA_HOME/ktx/ktx.db (see 'ktx db path').")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Run 'ktx --help' for the top-level command list.")
 }

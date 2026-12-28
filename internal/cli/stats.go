@@ -182,6 +182,7 @@ func validateStatsDispatchArgs(args []string, parsed statsParsedArgs) error {
 
 func init() {
 	Register("stats", RegisterOptions{
+		Subcommands:    []string{"breakdown", "live-validation", "summary"},
 		Description:    "per-tool-call statistics ranked by delivered tokens",
 		DatabaseAccess: DatabaseReadOnly,
 		FormatDefault:  FormatJSON,
@@ -1073,7 +1074,7 @@ func printStatsHelp(w io.Writer) {
 	fmt.Fprintln(w, "  3  structured live-validation report is blocked")
 	fmt.Fprintln(w, "  4  internal error (database failure)")
 	fmt.Fprintln(w)
-	fmt.Fprintln(w, "Database path: KTX_DB env or $XDG_DATA_HOME/ktx/ktx.db (see 'ktx db --path').")
+	fmt.Fprintln(w, "Database path: KTX_DB env or $XDG_DATA_HOME/ktx/ktx.db (see 'ktx db path').")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Related commands:")
 	fmt.Fprintln(w, "  ktx list   list all sessions in the database")
@@ -1144,7 +1145,7 @@ func printStatsSummaryHelp(w io.Writer) {
 	fmt.Fprintln(w, "  json (default)  schema_version 11 JSON object")
 	fmt.Fprintln(w, "  text            one literal header and row; no separate schema version")
 	fmt.Fprintln(w)
-	fmt.Fprintln(w, "Database path: KTX_DB env or $XDG_DATA_HOME/ktx/ktx.db (see 'ktx db --path').")
+	fmt.Fprintln(w, "Database path: KTX_DB env or $XDG_DATA_HOME/ktx/ktx.db (see 'ktx db path').")
 }
 
 func printStatsBreakdownHelp(w io.Writer) {
@@ -1177,5 +1178,5 @@ func printStatsBreakdownHelp(w io.Writer) {
 	fmt.Fprintln(w, "  json (default)  schema_version 5 JSON object")
 	fmt.Fprintln(w, "  text            same current headline fields plus groups; no separate schema version")
 	fmt.Fprintln(w)
-	fmt.Fprintln(w, "Database path: KTX_DB env or $XDG_DATA_HOME/ktx/ktx.db (see 'ktx db --path').")
+	fmt.Fprintln(w, "Database path: KTX_DB env or $XDG_DATA_HOME/ktx/ktx.db (see 'ktx db path').")
 }

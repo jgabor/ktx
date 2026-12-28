@@ -81,6 +81,10 @@ func pricesLogic(args []string, format string, stdout, stderr io.Writer) (any, e
 		sub = rest[0]
 	}
 
+	if len(rest) > 1 {
+		return nil, usageError("ktx prices %s: unexpected argument %q", sub, rest[1])
+	}
+
 	switch sub {
 	case "update":
 		return pricesUpdateLogic(format, stdout, stderr)
@@ -168,6 +172,7 @@ func pricesCommandFunc(ctx *DispatchContext) (any, error) {
 // runs, the verb is reachable through runWith.
 func init() {
 	Register("prices", RegisterOptions{
+		Subcommands:   []string{"path", "update"},
 		Description:   "price cache operations (update)",
 		FormatDefault: FormatJSON,
 		Help:          printPricesHelp,

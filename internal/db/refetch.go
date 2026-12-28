@@ -12,13 +12,7 @@ import (
 	"time"
 )
 
-const (
-	refetchPageSize = 1000
-	// A text batch ends at whichever limit it reaches first. One larger call
-	// forms its own batch.
-	refetchBatchCalls = 128
-	refetchBatchBytes = 4 << 20
-)
+const refetchPageSize = 1000
 
 // RefetchCall describes one output-bearing call without its text.
 type RefetchCall struct {
@@ -124,7 +118,7 @@ func (d *DB) RefetchTexts(calls []RefetchCall, visit func(RefetchCall, RefetchTe
 		return errors.New("db: stats refetch: database is nil")
 	}
 	for len(calls) > 0 {
-		size := refetchBatchSize(calls)
+		size := textBatchSize(calls, RefetchCall.textBytes)
 		batch := calls[:size]
 		calls = calls[size:]
 		texts := make(map[string]RefetchText, size)
@@ -143,18 +137,6 @@ func (d *DB) RefetchTexts(calls []RefetchCall, visit func(RefetchCall, RefetchTe
 		}
 	}
 	return nil
-}
-
-func refetchBatchSize(calls []RefetchCall) int {
-	size, bytes := 1, calls[0].textBytes()
-	for size < min(len(calls), refetchBatchCalls) {
-		bytes += calls[size].textBytes()
-		if bytes > refetchBatchBytes {
-			break
-		}
-		size++
-	}
-	return size
 }
 
 func refetchBatchTexts(database *sql.DB, batch []RefetchCall, texts map[string]RefetchText) error {
@@ -200,29 +182,4 @@ func scanRefetchTexts(database *sql.DB, texts map[string]RefetchText, ids []any,
 		return fmt.Errorf("db: stats refetch text iterate: %w", err)
 	}
 	return nil
-}
-
-// readTurn runs fn and then gives up shared ownership of the database file, so
-// a waiting writer goes before the next turn. Each later turn reopens the file
-// with the full schema check. The handle has no connection between turns, so
-// only turn-based reads may follow the first one. A database without a file has
-// no other users and stays open.
-func (d *DB) readTurn(fn func(*sql.DB) error) error {
-	if d.queryPath == "" {
-		if d.db == nil {
-			return errors.New("db: read turn: database is nil")
-		}
-		return fn(d.db)
-	}
-	if d.db == nil {
-		reopened, err := OpenQuery(d.queryPath)
-		if err != nil {
-			return err
-		}
-		d.db, d.lease = reopened.db, reopened.lease
-	}
-	err := fn(d.db)
-	closeErr := d.Close()
-	d.db, d.lease = nil, nil
-	return errors.Join(err, closeErr)
 }

@@ -149,7 +149,7 @@ func printReadHelp(w io.Writer) {
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Output: the original bytes, verbatim. No JSON wrapping, no added newline, and")
 	fmt.Fprintln(w, "no --format flag.")
-	fmt.Fprintln(w, "Database path: KTX_DB env or $XDG_DATA_HOME/ktx/ktx.db (see 'ktx db --path').")
+	fmt.Fprintln(w, "Database path: KTX_DB env or $XDG_DATA_HOME/ktx/ktx.db (see 'ktx db path').")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Related commands:")
 	fmt.Fprintln(w, "  ktx get         print the whole record of a tool call or session (JSON default)")

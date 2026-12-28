@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jgabor/ktx/internal/benchregistry"
 	dbpkg "github.com/jgabor/ktx/internal/db"
 	methodologypkg "github.com/jgabor/ktx/internal/methodology"
 	"github.com/jgabor/ktx/internal/usage"
@@ -429,11 +430,16 @@ func runBenchRun(args []string, opts Options, stdout, stderr io.Writer) int {
 // envelope. Returns (path, methodology, exit_code). The exit code is
 // non-zero when load fails; the caller propagates it.
 func loadMethodologyOrFail(format, version string, stderr io.Writer) (string, *methodology, int) {
+	if _, err := benchregistry.Active().Lookup(benchregistry.Spec, version); err != nil {
+		lookupErr := benchRunnerError("ktx bench run", err)
+		printError(stderr, lookupErr, format)
+		return "", nil, exitCodeOf(lookupErr)
+	}
 	m, path, err := loadMethodology(version)
 	if err != nil {
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
-			printError(stderr, notFoundError("ktx bench run: methodology %q is not embedded", path), format)
+			printError(stderr, notFoundError("ktx bench run: unknown spec ID %q; use a registered ID such as exact-match", version), format)
 			return path, nil, ExitNotFound
 		default:
 			printError(stderr, internalError("ktx bench run: %v", err), format)

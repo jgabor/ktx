@@ -97,7 +97,7 @@ func TestHook_Identity(t *testing.T) {
 	hookChdirTemp(t)
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 
-	payload := `{"id":"hooktest01","tool":"bash","input":"echo hello","output":"hello\nline 2\nline 3\nline 4\nline 5\n","content_hash":"","timestamp":"2026-07-01T12:00:00Z"}`
+	payload := `{"id":"hooktestabxxxxxx","tool":"bash","input":"echo hello","output":"hello\nline 2\nline 3\nline 4\nline 5\n","content_hash":"","timestamp":"2026-07-01T12:00:00Z"}`
 
 	var stdout, stderr bytes.Buffer
 	_, err := hookLogic(strings.NewReader(payload), d, &stdout, &stderr)
@@ -115,11 +115,11 @@ func TestHook_Identity(t *testing.T) {
 	if env.CompressedID != nil {
 		t.Errorf("compressed_id = %v, want null (no pipeline)", env.CompressedID)
 	}
-	if env.SourceID != "hooktest01" {
-		t.Errorf("source_id = %q, want hooktest01", env.SourceID)
+	if env.SourceID != "hooktestabxxxxxx" {
+		t.Errorf("source_id = %q, want hooktestabxxxxxx", env.SourceID)
 	}
 
-	source, err := d.GetToolCall("hooktest01")
+	source, err := d.GetToolCall("hooktestabxxxxxx")
 	if err != nil {
 		t.Fatalf("GetToolCall: %v", err)
 	}
@@ -141,7 +141,7 @@ stages = ["head:3"]
 recover_footer = false
 `)
 
-	payload := `{"id":"hookpipe01","tool":"bash","input":"echo hello","output":"line 1\nline 2\nline 3\nline 4\nline 5\n","content_hash":"","timestamp":"2026-07-01T12:00:00Z"}`
+	payload := `{"id":"hookpipeabxxxxxx","tool":"bash","input":"echo hello","output":"line 1\nline 2\nline 3\nline 4\nline 5\n","content_hash":"","timestamp":"2026-07-01T12:00:00Z"}`
 
 	var stdout, stderr bytes.Buffer
 	_, err := hookLogic(strings.NewReader(payload), d, &stdout, &stderr)
@@ -163,7 +163,7 @@ recover_footer = false
 		t.Fatal("compressed_id is null; want a compressed row id")
 	}
 
-	source, _ := d.GetToolCall("hookpipe01")
+	source, _ := d.GetToolCall("hookpipeabxxxxxx")
 	if source.Output != "line 1\nline 2\nline 3\nline 4\nline 5\n" {
 		t.Errorf("persisted original = %q, want full 5 lines", source.Output)
 	}
@@ -185,7 +185,7 @@ stages = ["head:1"]
 recover_footer = false
 `)
 
-	const sourceID = "source-before-output"
+	const sourceID = "sourcebeforeoutp"
 	const original = "line 1\nline 2\nline 3\n"
 	payload := `{"id":"` + sourceID + `","tool":"bash","input":"echo hello","output":"` + strings.ReplaceAll(original, "\n", `\n`) + `","timestamp":"2026-07-01T12:00:00Z"}`
 	writer := &sourceAcceptanceWriter{database: d, sourceID: sourceID, original: original}
@@ -430,7 +430,7 @@ func TestHook_FailureGate(t *testing.T) {
 stages = ["head:3"]
 `)
 
-	payload := `{"id":"hookerr001","tool":"bash","input":"false","output":"Error: failed","content_hash":"","timestamp":"2026-07-01T12:00:00Z","is_error":true}`
+	payload := `{"id":"hookerraabxxxxxx","tool":"bash","input":"false","output":"Error: failed","content_hash":"","timestamp":"2026-07-01T12:00:00Z","is_error":true}`
 
 	var stdout, stderr bytes.Buffer
 	_, err := hookLogic(strings.NewReader(payload), d, &stdout, &stderr)
@@ -452,7 +452,7 @@ stages = ["head:3"]
 	if env.CompressedID != nil {
 		t.Errorf("compressed_id = %v, want null (failure gate, no compressed row)", env.CompressedID)
 	}
-	source, err := d.GetToolCall("hookerr001")
+	source, err := d.GetToolCall("hookerraabxxxxxx")
 	if err != nil || source.Output != "Error: failed" {
 		t.Fatalf("failure source = %#v, err=%v", source, err)
 	}
@@ -484,7 +484,7 @@ func TestHook_MissingFields(t *testing.T) {
 		payload string
 		want    string
 	}{
-		{"missing tool", `{"id":"abc","output":"hi","timestamp":"2026-07-01T12:00:00Z"}`, "tool"},
+		{"missing tool", `{"id":"missingtoolxxxxx","output":"hi","timestamp":"2026-07-01T12:00:00Z"}`, "tool"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var stdout, stderr bytes.Buffer
@@ -592,7 +592,7 @@ func TestHook_GeneratesTimestampWhenEmpty(t *testing.T) {
 	hookChdirTemp(t)
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 
-	payload := `{"id":"hookts01","tool":"bash","input":"echo","output":"hello\n","content_hash":"","timestamp":""}`
+	payload := `{"id":"hooktsabxxxxxxxx","tool":"bash","input":"echo","output":"hello\n","content_hash":"","timestamp":""}`
 
 	var stdout, stderr bytes.Buffer
 	_, err := hookLogic(strings.NewReader(payload), d, &stdout, &stderr)
@@ -604,11 +604,11 @@ func TestHook_GeneratesTimestampWhenEmpty(t *testing.T) {
 	if err := json.Unmarshal(stdout.Bytes(), &env); err != nil {
 		t.Fatalf("parse envelope: %v\nstdout=%s", err, stdout.String())
 	}
-	if env.SourceID != "hookts01" {
-		t.Errorf("source_id = %q, want hookts01 (caller-supplied)", env.SourceID)
+	if env.SourceID != "hooktsabxxxxxxxx" {
+		t.Errorf("source_id = %q, want hooktsabxxxxxxxx (caller-supplied)", env.SourceID)
 	}
 
-	persisted, err := d.GetToolCall("hookts01")
+	persisted, err := d.GetToolCall("hooktsabxxxxxxxx")
 	if err != nil {
 		t.Fatalf("GetToolCall: %v", err)
 	}
@@ -625,7 +625,7 @@ func TestHook_PopulatedFieldsUseCallerValues(t *testing.T) {
 	hookChdirTemp(t)
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 
-	payload := `{"id":"callerID1","tool":"bash","input":"echo","output":"hello\n","content_hash":"","timestamp":"2026-07-01T12:00:00Z"}`
+	payload := `{"id":"calleridbxxxxxxx","tool":"bash","input":"echo","output":"hello\n","content_hash":"","timestamp":"2026-07-01T12:00:00Z"}`
 
 	var stdout, stderr bytes.Buffer
 	_, err := hookLogic(strings.NewReader(payload), d, &stdout, &stderr)
@@ -637,11 +637,11 @@ func TestHook_PopulatedFieldsUseCallerValues(t *testing.T) {
 	if err := json.Unmarshal(stdout.Bytes(), &env); err != nil {
 		t.Fatalf("parse envelope: %v\nstdout=%s", err, stdout.String())
 	}
-	if env.SourceID != "callerID1" {
-		t.Errorf("source_id = %q, want callerID1 (caller-supplied)", env.SourceID)
+	if env.SourceID != "calleridbxxxxxxx" {
+		t.Errorf("source_id = %q, want calleridbxxxxxxx (caller-supplied)", env.SourceID)
 	}
 
-	persisted, err := d.GetToolCall("callerID1")
+	persisted, err := d.GetToolCall("calleridbxxxxxxx")
 	if err != nil {
 		t.Fatalf("GetToolCall: %v", err)
 	}
@@ -660,7 +660,7 @@ stages = ["head:2"]
 recover_footer = false
 `)
 
-	payload := `{"id":"hookrev001","tool":"bash","input":"echo","output":"line 1\nline 2\nline 3\nline 4\n","content_hash":"","timestamp":"2026-07-01T12:00:00Z"}`
+	payload := `{"id":"hookrevaabxxxxxx","tool":"bash","input":"echo","output":"line 1\nline 2\nline 3\nline 4\n","content_hash":"","timestamp":"2026-07-01T12:00:00Z"}`
 
 	var stdout, stderr bytes.Buffer
 	_, err := hookLogic(strings.NewReader(payload), d, &stdout, &stderr)
@@ -676,7 +676,7 @@ recover_footer = false
 		t.Fatal("compressed_id is null")
 	}
 
-	source, _ := d.GetToolCall("hookrev001")
+	source, _ := d.GetToolCall("hookrevaabxxxxxx")
 	if source.Output != "line 1\nline 2\nline 3\nline 4\n" {
 		t.Errorf("original = %q, want full 4 lines", source.Output)
 	}
@@ -1114,7 +1114,7 @@ recover_footer = false
 
 		original := buildVerboseOutput()
 		tc := dbpkg.ToolCall{
-			ID:        "e2eac1",
+			ID:        "eceacbxxxxxxxxxx",
 			Tool:      "bash",
 			Input:     "build",
 			Output:    original,
@@ -1170,7 +1170,7 @@ recover_footer = false
 			t.Errorf("decompress(source) = %q, want original verbatim (reversibility)", sourceOutput)
 		}
 		// The persisted source equals the input (append-only).
-		source, err := d.GetToolCall("e2eac1")
+		source, err := d.GetToolCall("eceacbxxxxxxxxxx")
 		if err != nil {
 			t.Fatalf("GetToolCall: %v", err)
 		}
@@ -1191,7 +1191,7 @@ recover_footer = false
 		// smaller than input) → no compressed row.
 		short := "all good: one line, no noise\n"
 		tc := dbpkg.ToolCall{
-			ID:        "e2eac3",
+			ID:        "eceacdxxxxxxxxxx",
 			Tool:      "bash",
 			Input:     "echo",
 			Output:    short,
@@ -1224,7 +1224,7 @@ recover_footer = false
 		errOutput := "\x1b[31mError: build failed with 47 errors\x1b[0m\nsee log for details\n"
 		isErr := true
 		tc := dbpkg.ToolCall{
-			ID:        "e2eac4",
+			ID:        "eceacexxxxxxxxxx",
 			Tool:      "bash",
 			Input:     "make",
 			Output:    errOutput,
@@ -1386,7 +1386,7 @@ func TestHook_NoRuntime_FlatDeserialisation(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 
 	// No runtime field: flat tool_call shape, backward compatible.
-	payload := `{"id":"ocext005","tool":"bash","input":"echo hello","output":"hello\n","content_hash":"","timestamp":"2026-07-11T12:00:00Z"}`
+	payload := `{"id":"ocextaafxxxxxxxx","tool":"bash","input":"echo hello","output":"hello\n","content_hash":"","timestamp":"2026-07-11T12:00:00Z"}`
 
 	var stdout, stderr bytes.Buffer
 	_, err := hookLogic(strings.NewReader(payload), d, &stdout, &stderr)
@@ -1394,7 +1394,7 @@ func TestHook_NoRuntime_FlatDeserialisation(t *testing.T) {
 		t.Fatalf("hookLogic: %v", err)
 	}
 
-	persisted, err := d.GetToolCall("ocext005")
+	persisted, err := d.GetToolCall("ocextaafxxxxxxxx")
 	if err != nil {
 		t.Fatalf("GetToolCall: %v", err)
 	}
@@ -1419,7 +1419,7 @@ func TestHook_UnrecognisedRuntime_FlatDeserialisation(t *testing.T) {
 
 	// Unrecognised runtime value: falls back to flat tool_call
 	// deserialisation (backward compatible).
-	payload := `{"runtime":"cli-tool","id":"ocext006","tool":"bash","input":"echo hello","output":"hello\n","timestamp":"2026-07-11T12:00:00Z"}`
+	payload := `{"runtime":"cli-tool","id":"ocextaagxxxxxxxx","tool":"bash","input":"echo hello","output":"hello\n","timestamp":"2026-07-11T12:00:00Z"}`
 
 	var stdout, stderr bytes.Buffer
 	_, err := hookLogic(strings.NewReader(payload), d, &stdout, &stderr)
@@ -1427,7 +1427,7 @@ func TestHook_UnrecognisedRuntime_FlatDeserialisation(t *testing.T) {
 		t.Fatalf("hookLogic: %v", err)
 	}
 
-	persisted, err := d.GetToolCall("ocext006")
+	persisted, err := d.GetToolCall("ocextaagxxxxxxxx")
 	if err != nil {
 		t.Fatalf("GetToolCall: %v", err)
 	}
@@ -1755,7 +1755,7 @@ func TestHook_Codex_BackwardCompat_Flat(t *testing.T) {
 
 	// Flat tool_call payload (no hook_event_name, no runtime)
 	// uses flat deserialisation (backward compat).
-	payload := `{"id":"flatcompat01","tool":"bash","input":"echo hello","output":"hello\n","content_hash":"","timestamp":"2026-07-11T12:00:00Z"}`
+	payload := `{"id":"flatcompatabxxxx","tool":"bash","input":"echo hello","output":"hello\n","content_hash":"","timestamp":"2026-07-11T12:00:00Z"}`
 
 	var stdout, stderr bytes.Buffer
 	_, err := hookLogic(strings.NewReader(payload), d, &stdout, &stderr)
@@ -1763,7 +1763,7 @@ func TestHook_Codex_BackwardCompat_Flat(t *testing.T) {
 		t.Fatalf("hookLogic: %v", err)
 	}
 
-	persisted, err := d.GetToolCall("flatcompat01")
+	persisted, err := d.GetToolCall("flatcompatabxxxx")
 	if err != nil {
 		t.Fatalf("GetToolCall: %v", err)
 	}
@@ -1899,7 +1899,7 @@ func TestHook_Codex_EmptyEventNameFallsBack(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 
 	// Flat tool_call shape with an explicit empty hook_event_name.
-	payload := `{"hook_event_name":"","id":"emptyev01","tool":"bash","input":"echo hi","output":"hello\n","timestamp":"2026-07-16T12:00:00Z"}`
+	payload := `{"hook_event_name":"","id":"emptyevabxxxxxxx","tool":"bash","input":"echo hi","output":"hello\n","timestamp":"2026-07-16T12:00:00Z"}`
 
 	var stdout, stderr bytes.Buffer
 	_, err := hookLogic(strings.NewReader(payload), d, &stdout, &stderr)
@@ -1907,7 +1907,7 @@ func TestHook_Codex_EmptyEventNameFallsBack(t *testing.T) {
 		t.Fatalf("hookLogic: %v (empty hook_event_name should fall back to flat, not error)", err)
 	}
 
-	persisted, err := d.GetToolCall("emptyev01")
+	persisted, err := d.GetToolCall("emptyevabxxxxxxx")
 	if err != nil {
 		t.Fatalf("GetToolCall: %v", err)
 	}
@@ -2172,12 +2172,12 @@ func TestHook_Codex_RuntimeLabelDoesNotTrustFlatPayload(t *testing.T) {
 	hookChdirTemp(t)
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 
-	payload := `{"id":"flatcodex01","runtime":"codex","tool":"Bash","input":"echo","output":"ok","tool_response":{"success":true}}`
+	payload := `{"id":"flatcodexabxxxxx","runtime":"codex","tool":"Bash","input":"echo","output":"ok","tool_response":{"success":true}}`
 	var stdout, stderr bytes.Buffer
 	if _, err := hookLogic(strings.NewReader(payload), d, &stdout, &stderr); err != nil {
 		t.Fatalf("hookLogic: %v (stderr=%q)", err, stderr.String())
 	}
-	persisted, err := d.GetToolCall("flatcodex01")
+	persisted, err := d.GetToolCall("flatcodexabxxxxx")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2817,7 +2817,7 @@ func TestHook_SessionIDGuard(t *testing.T) {
 		hookChdirTemp(t)
 		t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 
-		payload := `{"id":"sess-02","tool":"bash","input":"echo hi","output":"hi\n","content_hash":"","timestamp":"2026-07-01T12:00:00Z"}`
+		payload := `{"id":"sessacxxxxxxxxxx","tool":"bash","input":"echo hi","output":"hi\n","content_hash":"","timestamp":"2026-07-01T12:00:00Z"}`
 		var stdout, stderr bytes.Buffer
 
 		_, err := hookLogic(strings.NewReader(payload), d, &stdout, &stderr)
@@ -2834,7 +2834,7 @@ func TestHook_SessionIDGuard(t *testing.T) {
 		if env.Output != "hi\n" {
 			t.Errorf("output = %q, want %q (passthrough)", env.Output, "hi\n")
 		}
-		if env.SourceID != "sess-02" {
+		if env.SourceID != "sessacxxxxxxxxxx" {
 			t.Errorf("source_id = %q, want sess-02", env.SourceID)
 		}
 		if env.CompressedID != nil {

@@ -98,20 +98,20 @@ func TestRefetchTextsUsesFirstArtifact(t *testing.T) {
 	}
 }
 
-func TestRefetchBatchSizeBoundsText(t *testing.T) {
+func TestTextBatchSizeBoundsText(t *testing.T) {
 	call := func(bytes int64) RefetchCall { return RefetchCall{outputBytes: bytes} }
-	small := make([]RefetchCall, refetchBatchCalls+1)
+	small := make([]RefetchCall, textBatchCalls+1)
 	for _, test := range []struct {
 		name  string
 		calls []RefetchCall
 		want  int
 	}{
-		{"call limit", small, refetchBatchCalls},
-		{"byte limit", []RefetchCall{call(refetchBatchBytes - 1), call(1), call(1)}, 2},
-		{"one oversized call", []RefetchCall{call(refetchBatchBytes * 3), call(1)}, 1},
-		{"artifact counts too", []RefetchCall{{outputBytes: refetchBatchBytes / 2, deliveredBytes: refetchBatchBytes / 2, artifactOutput: true}, call(1)}, 1},
+		{"call limit", small, textBatchCalls},
+		{"byte limit", []RefetchCall{call(textBatchBytes - 1), call(1), call(1)}, 2},
+		{"one oversized call", []RefetchCall{call(textBatchBytes * 3), call(1)}, 1},
+		{"artifact counts too", []RefetchCall{{outputBytes: textBatchBytes / 2, deliveredBytes: textBatchBytes / 2, artifactOutput: true}, call(1)}, 1},
 	} {
-		if got := refetchBatchSize(test.calls); got != test.want {
+		if got := textBatchSize(test.calls, RefetchCall.textBytes); got != test.want {
 			t.Errorf("%s: batch size = %d, want %d", test.name, got, test.want)
 		}
 	}
@@ -127,8 +127,8 @@ func TestRefetchReadsLetWritersInBetweenTurns(t *testing.T) {
 	}
 	from := time.Date(2026, 8, 20, 0, 0, 0, 0, time.UTC)
 	seedSessionAndCalls(t, owner, []callFixture{
-		{id: "firstlargecallss", tool: "bash", output: strings.Repeat("a", refetchBatchBytes), timestamp: from.Format(time.RFC3339Nano)},
-		{id: "secondlargecalls", tool: "bash", output: strings.Repeat("b", refetchBatchBytes), timestamp: from.Add(time.Second).Format(time.RFC3339Nano)},
+		{id: "firstlargecallss", tool: "bash", output: strings.Repeat("a", textBatchBytes), timestamp: from.Format(time.RFC3339Nano)},
+		{id: "secondlargecalls", tool: "bash", output: strings.Repeat("b", textBatchBytes), timestamp: from.Add(time.Second).Format(time.RFC3339Nano)},
 	})
 	if err := owner.Close(); err != nil {
 		t.Fatal(err)

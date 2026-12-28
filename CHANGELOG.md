@@ -24,6 +24,7 @@
 - Help points to `ktx db path`. It named `ktx db --path`, which fails without a value.
 - `ktx stats`, `ktx stats summary` and `ktx stats breakdown` no longer keep hooks waiting until the whole report is done. On a large database a hook could wait more than a second during a 7-day breakdown, and close to its 10-second limit during `ktx stats`. The reports now let waiting hooks in between short reads. Their figures and formats are unchanged, and each report still describes one state of the database.
 - Errors in `ktx.toml` no longer point at line 0. They name the line when ktx knows it, and otherwise only the file and the setting or route. A value of the wrong type in one of several `[[route]]` or `[[plugin]]` blocks could name a line in another block; it now names no line.
+- `ktx db report` and `ktx list` no longer keep hooks waiting either. On a large database, hooks failed after their 10-second limit while a report ran, so those tool calls were neither compressed nor recorded, and `ktx list` could delay them by several seconds. Both commands now read the database in short turns. Their output is unchanged, and a report is about ten times faster. `ktx list` takes somewhat longer on a large database.
 
 ## [0.3.0] - 2026-12-28
 

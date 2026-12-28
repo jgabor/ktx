@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- ktx compiles for Windows, which failed in every earlier release. This fixes the build only: ktx still supports Linux only, and the Windows build has not been tested on Windows. `ktx bench compare` and `ktx bench rank` return an error there, because they need Unix process groups to stop a timed-out command.
+
 ## [0.3.0] - 2026-12-28
 
 ### Added

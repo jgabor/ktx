@@ -31,8 +31,11 @@ type CommandExecutor interface {
 	Run(context.Context, Command) (CommandResult, error)
 }
 
+var errProcessGroupUnsupported = errors.New("running benchmark commands requires Unix process groups")
+
 // OSExecutor runs each command in its own process group. On timeout it sends
-// SIGTERM to the group, waits for Grace, then sends SIGKILL.
+// SIGTERM to the group, waits for Grace, then sends SIGKILL. Without Unix
+// process groups it returns an error and starts nothing.
 type OSExecutor struct{}
 
 func (OSExecutor) Run(ctx context.Context, command Command) (CommandResult, error) {
@@ -54,7 +57,9 @@ func (OSExecutor) Run(ctx context.Context, command Command) (CommandResult, erro
 	cmd := exec.Command(command.Args[0], command.Args[1:]...)
 	cmd.Dir, cmd.Env = command.Dir, command.Env
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = command.Stdin, command.Stdout, command.Stderr
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := configureProcessGroup(cmd); err != nil {
+		return CommandResult{}, err
+	}
 	// A descendant can retain a copied-output pipe after its leader exits.
 	cmd.WaitDelay = grace
 	if err := cmd.Start(); err != nil {
@@ -78,14 +83,6 @@ func (OSExecutor) Run(ctx context.Context, command Command) (CommandResult, erro
 		<-wait //nolint:errcheck // the killed group's wait error only restates the timeout
 		return CommandResult{ExitCode: 124, TimedOut: true}, errors.Join(termErr, killErr)
 	}
-}
-
-func killProcessGroup(pid int, signal syscall.Signal) error {
-	err := syscall.Kill(-pid, signal)
-	if errors.Is(err, syscall.ESRCH) {
-		return nil
-	}
-	return err
 }
 
 func processResult(err error, timedOut bool) (CommandResult, error) {

@@ -345,6 +345,12 @@ Should the command surface move to three symmetric pairs: text read and write, c
 
 → TODO discussion task **Command surface pairs** (`gzwgisdpzn`).
 
+### Hook time limit and commits
+
+Should one time limit cover a whole hook, including process start, stdin, configuration loading, waiting for the database, and disk syncs, or should each step keep its own? If one limit applies, what happens to the call when it runs out? May a hook accept source, artifact, and disposition in fewer commits, so that a slow disk delays waiting hooks less, and which durability and retry guarantees must stay?
+
+→ TODO discussion task **Hook time limit and commits** (`wkqvhlzbnd`).
+
 ---
 
 ## Document maintenance

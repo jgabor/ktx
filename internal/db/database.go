@@ -45,8 +45,10 @@ import (
 	"context"
 	"database/sql"
 	"database/sql/driver"
+	"encoding/binary"
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -322,14 +324,42 @@ func migrateWithCoordinator(ctx context.Context, writer *writerCoordinator, data
 // OpenHook opens a current-schema database without creation, migration, or
 // exclusive coordination. Missing and older supported databases fall back to
 // Open, which rechecks and updates the schema under exclusive coordination.
+//
+// SQLite refuses to read while another hook commits, which on a slow disk can
+// take longer than the startup budget. When the file header already names the
+// current schema, OpenHook therefore leaves the first SQLite read to
+// WithHookPreflight, which waits its turn among the other ktx processes.
 func OpenHook(path string) (*DB, error) {
-	started := time.Now()
 	if path == "" {
 		return nil, errors.New("db: open hook: path is empty")
 	}
 	if err := auditDatabaseAccess("open", path); err != nil {
 		return nil, err
 	}
+	if version, ok := headerSchemaVersion(path); ok && version == schemaVersion {
+		dsn, err := hookDSN(path)
+		if err != nil {
+			return nil, err
+		}
+		writer, err := newWriterCoordinator(path)
+		if err != nil {
+			return nil, fmt.Errorf("db: open hook: coordinate %q: %w", path, err)
+		}
+		// sql.Open does not touch the file.
+		database, err := sql.Open(sqliteDriver, dsn)
+		if err != nil {
+			return nil, fmt.Errorf("db: open hook %q: %w", path, err)
+		}
+		database.SetMaxOpenConns(processLocalMaxOpenConns)
+		return &DB{db: database, writer: writer, unconfirmedPath: path}, nil
+	}
+	return openHookChecked(path)
+}
+
+// openHookChecked is OpenHook without the header shortcut: it reads the schema
+// version through SQLite and creates or migrates the database when needed.
+func openHookChecked(path string) (*DB, error) {
+	started := time.Now()
 	if _, err := os.Stat(path); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return Open(path)
@@ -337,15 +367,14 @@ func OpenHook(path string) (*DB, error) {
 		return nil, fmt.Errorf("db: inspect hook target %q: %w", path, err)
 	}
 
-	absolute, err := filepath.Abs(path)
+	dsn, err := hookDSN(path)
 	if err != nil {
-		return nil, fmt.Errorf("db: open hook: canonicalize %q: %w", path, err)
+		return nil, err
 	}
 	writer, err := newWriterCoordinator(path)
 	if err != nil {
 		return nil, fmt.Errorf("db: open hook: coordinate %q: %w", path, err)
 	}
-	dsn := (&url.URL{Scheme: "file", Path: absolute}).String() + fmt.Sprintf("?mode=rw&_pragma=foreign_keys(1)&_pragma=busy_timeout(%d)&_pragma=synchronous(NORMAL)&_txlock=immediate", sqliteBusyTimeoutMS)
 	database, err := openSQLiteWithRetry(dsn, processLocalMaxOpenConns, startupLockRetryPolicy())
 	if err != nil {
 		if _, statErr := os.Stat(path); errors.Is(statErr, os.ErrNotExist) {
@@ -370,6 +399,30 @@ func OpenHook(path string) (*DB, error) {
 		return nil, newerSchemaError(version)
 	}
 	return Open(path)
+}
+
+func hookDSN(path string) (string, error) {
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return "", fmt.Errorf("db: open hook: canonicalize %q: %w", path, err)
+	}
+	return (&url.URL{Scheme: "file", Path: absolute}).String() + fmt.Sprintf("?mode=rw&_pragma=foreign_keys(1)&_pragma=busy_timeout(%d)&_pragma=synchronous(NORMAL)&_txlock=immediate", sqliteBusyTimeoutMS), nil
+}
+
+// headerSchemaVersion reads user_version from the SQLite file header, without a
+// lock. The value can be out of date or belong to an unfinished migration, so
+// it only decides how to open the database, never whether to write to it.
+func headerSchemaVersion(path string) (int, bool) {
+	file, err := os.Open(path)
+	if err != nil {
+		return 0, false
+	}
+	defer file.Close()
+	var header [100]byte
+	if _, err := io.ReadFull(file, header[:]); err != nil || string(header[:16]) != "SQLite format 3\x00" {
+		return 0, false
+	}
+	return int(int32(binary.BigEndian.Uint32(header[60:64]))), true
 }
 
 // OpenReadOnly opens an existing SQLite database with a single connection.
@@ -670,6 +723,8 @@ type DB struct {
 	db     *sql.DB
 	writer *writerCoordinator
 	lease  *coordinationLease
+	// unconfirmedPath is set while only the file header vouches for the schema.
+	unconfirmedPath string
 	// queryPath is the file behind a query handle, set by OpenQuery so that a
 	// long report can reopen it between reads.
 	queryPath string
@@ -686,14 +741,18 @@ type DB struct {
 type HookWriter struct{ db *DB }
 
 // WithHookPreflight runs the hook's read-only retry inspection under shared
-// coordination, so it cannot overlap a supported writer's SQLite commit.
+// coordination, so it cannot overlap a supported writer's SQLite commit. The
+// first call also confirms a schema that OpenHook took from the file header. If
+// SQLite does not agree, for example because a killed migration left a journal
+// to roll back, the database is opened again with the full check, which
+// migrates it.
 func (d *DB) WithHookPreflight(fn func() error) (err error) {
 	if d.writer == nil {
 		return fn()
 	}
 	ctx, cancel := writeContext()
 	defer cancel()
-	lease, err := d.writer.acquire(ctx, false, coordinationShared)
+	lease, err := d.acquireHookPreflight(ctx)
 	if err != nil {
 		return err
 	}
@@ -703,6 +762,35 @@ func (d *DB) WithHookPreflight(fn func() error) (err error) {
 		}
 	}()
 	return fn()
+}
+
+func (d *DB) acquireHookPreflight(ctx context.Context) (*coordinationLease, error) {
+	lease, err := d.writer.acquire(ctx, false, coordinationShared)
+	if d.unconfirmedPath == "" || errors.Is(err, errCoordinationUnavailable) {
+		return lease, err
+	}
+	if err == nil {
+		// Another SQLite client can still hold the file.
+		var version int
+		version, err = readSchemaVersionWithRetry(d.db, startupLockRetryPolicy())
+		if err == nil && version == schemaVersion {
+			d.unconfirmedPath = ""
+			return lease, nil
+		}
+		if closeErr := lease.Close(); closeErr != nil || isSQLiteLockError(err) {
+			return nil, errors.Join(err, closeErr)
+		}
+	}
+	checked, err := openHookChecked(d.unconfirmedPath)
+	if err != nil {
+		return nil, err
+	}
+	closeErr := d.db.Close()
+	d.db, d.writer, d.unconfirmedPath = checked.db, checked.writer, ""
+	if closeErr != nil {
+		return nil, fmt.Errorf("db: close unconfirmed hook database: %w", closeErr)
+	}
+	return d.writer.acquire(ctx, false, coordinationShared)
 }
 
 // WithHookWriter validates the schema and runs fn while holding one exclusive

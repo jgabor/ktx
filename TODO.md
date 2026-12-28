@@ -37,6 +37,7 @@ Open tasks follow their first appearance in the previous backlog. Pending gates 
 - [ ] [id:dvqkupvazl] [feature] Show recovery cost next to savings in `ktx stats`
 - [ ] [id:gzwgisdpzn] [discussion] Command surface pairs — Run a structured discussion and record whether ktx moves to text, pipe and JSON command pairs, how each pair behaves, and how existing callers migrate. → [Question](ARCHITECTURE.md#command-surface-pairs)
 - [ ] [id:qdqmzwhpqh] [feature] Record recovery attempts for every hook runtime
+- [ ] [id:wkqvhlzbnd] [discussion] Hook time limit and commits — Run a structured discussion and record whether a hook gets one overall time limit, what happens to the call when it runs out, and whether a hook stores a call with fewer commits. → [Question](ARCHITECTURE.md#hook-time-limit-and-commits)
 
 ## ✓ Resolved
 

@@ -262,6 +262,28 @@ evidence. Pre-source rejection and a fully satisfied exact retry use bounded
 reads without exclusive coordination or a write transaction. Database creation
 and stale-schema migration retain their lifecycle ownership.
 
+SQLite refuses every read while another hook commits. A hook therefore takes the
+schema version from the database file header first, which needs no lock. If the
+header names the current schema, the hook's first SQLite read waits in the shared
+coordination queue, confirms the version there, and opens the database again with
+the full check when SQLite disagrees, for example after a migration was killed
+during its commit. If the header cannot be read or names any other version, the
+full check runs at once.
+
+There is no limit for a hook as a whole. These steps have their own limits:
+
+| Step                                                       | Limit                                         |
+| ---------------------------------------------------------- | --------------------------------------------- |
+| Full check when opening                                    | 2 seconds, in at most two attempts            |
+| Reading earlier evidence, including the wait for the queue | 10 seconds                                    |
+| Pipeline                                                   | the profile's `timeout`, 2 seconds by default |
+| Writing evidence, including the wait for the queue         | 10 seconds                                    |
+
+A final SQLite wait can add up to a second to a step. Process start, reading
+stdin, loading configuration, and a disk sync that is already running have no
+limit. A very slow disk can therefore still delay a hook, and a hook that cannot
+get its turn within a limit fails with `database-unavailable`.
+
 | Acceptance             | Commit and ownership                                                                                                                                                               | Required delivery behavior                                                                                                                                                                                                  |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Source acceptance      | The source tool-call row and its session roll-up commit. This is the first acceptance point.                                                                                       | A pre-source failure is unaccepted. No source, artifact, or disposition is claimed, and the adapter preserves the original tool output.                                                                                     |

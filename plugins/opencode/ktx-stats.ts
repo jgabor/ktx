@@ -537,7 +537,7 @@ export async function readKtxVersion(
 }
 
 /** The oldest ktx release this package runs against. */
-export const minimumKtxVersion = "v0.1.1";
+export const minimumKtxVersion = "v0.3.0";
 
 /**
  * Returns [major, minor, patch] for an exact release version such as v1.2.3,

@@ -15,8 +15,8 @@ const theme = new Proxy(
   {
     text: color,
     textMuted: color,
-    secondary: color,
-    backgroundElement: color,
+    primary: color,
+    track: color,
   },
   { get: (target, key: string) => target[key as keyof typeof target] ?? color },
 );

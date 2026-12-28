@@ -32,7 +32,7 @@ func TestReadDescriptionGeneratedHook(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "ast.json"), ast, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	plugin := strings.ReplaceAll(testjs.OpenCodeServer(t), benchcontract.ReadDescriptionDir, filepath.ToSlash(dir)) + "\nexport { benchmarkReadDescription }\n"
+	plugin := strings.ReplaceAll(testjs.OpenCode1Server(t), benchcontract.ReadDescriptionDir, filepath.ToSlash(dir)) + "\nexport { benchmarkReadDescription }\n"
 	if err := os.WriteFile(filepath.Join(dir, "plugin.ts"), []byte(plugin), 0o600); err != nil {
 		t.Fatal(err)
 	}

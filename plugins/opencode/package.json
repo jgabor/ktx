@@ -33,23 +33,24 @@
     "access": "public"
   },
   "engines": {
-    "opencode": ">=1.18.5 <2"
+    "opencode": ">=2.5.1 <3"
   },
   "peerDependencies": {
-    "@opentui/core": "^0.4.5 || ^0.5.12",
-    "@opentui/solid": "^0.4.5 || ^0.5.12",
+    "@opentui/core": ">=0.8.0",
+    "@opentui/solid": ">=0.8.0",
     "solid-js": "^1.9.12"
   },
   "devDependencies": {
     "@babel/core": "7.29.13",
     "@babel/preset-typescript": "7.27.1",
-    "@opencode-ai/plugin": "1.18.5",
-    "@opentui/core": "0.5.12",
-    "@opentui/solid": "0.5.12",
+    "@opencode/plugin": "2.6.7",
+    "@opencode/theme": "2.6.7",
+    "@opentui/core": "0.9.18",
+    "@opentui/solid": "0.9.18",
     "@types/bun": "^1.4.2",
     "@types/node": "^25.0.0",
     "babel-preset-solid": "1.9.12",
-    "solid-js": "1.9.12",
+    "solid-js": "1.9.17",
     "typescript": "^5.8.2"
   },
   "scripts": {

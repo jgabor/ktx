@@ -441,16 +441,16 @@ if (JSON.stringify(args) === ${JSON.stringify(JSON.stringify(summaryArgs))}) {
 });
 
 test("turns statistics off only for a release below the minimum", () => {
-  assert.equal(minimumKtxVersion, "v0.1.1");
+  assert.equal(minimumKtxVersion, "v0.3.0");
   for (const found of ["v0.1.0", "v0.0.9", "v0.1.0\n"])
     assert.equal(
       outdatedLine(found),
-      `ktx ${found.trim()} is older than v0.1.1; upgrade ktx`,
+      `ktx ${found.trim()} is older than v0.3.0; upgrade ktx`,
     );
   for (const found of [
-    "v0.1.1",
-    "v0.1.2",
-    "v0.2.0",
+    "v0.3.0",
+    "v0.3.1",
+    "v0.4.0",
     "v1.0.0",
     "dev",
     "v0.1.1-0.20261022200737-5c06df354e8c+dirty",
@@ -515,7 +515,7 @@ test("start keeps statistics off when ktx is an older release", async () => {
   await store.start();
   assert.equal(
     store.getState().outdated,
-    "ktx v0.1.0 is older than v0.1.1; upgrade ktx",
+    "ktx v0.1.0 is older than v0.3.0; upgrade ktx",
   );
   assert.equal(store.getState().loading, false);
   await store.refresh();
@@ -528,7 +528,7 @@ test("start keeps statistics off when ktx is an older release", async () => {
 
 test("start polls when the version passes or cannot be read", async () => {
   for (const readVersion of [
-    async () => "v0.1.1",
+    async () => "v0.3.0",
     async () => "dev",
     async () => {
       throw new Error("ktx was not found on PATH.");
@@ -559,7 +559,7 @@ test("a window change during the version check cannot bring statistics back", as
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.equal(
     store.getState().outdated,
-    "ktx v0.1.0 is older than v0.1.1; upgrade ktx",
+    "ktx v0.1.0 is older than v0.3.0; upgrade ktx",
   );
   assert.equal(store.getState().data, null);
   assert.deepEqual(calls, { reads: 0, intervals: 0 });
@@ -575,7 +575,7 @@ test("a window change during a passing version check refreshes that window once"
   );
   const started = store.start();
   await store.setWindow(60);
-  resolveVersion("v0.1.1");
+  resolveVersion("v0.3.0");
   await started;
   await store.refresh();
   assert.equal(store.getState().outdated, null);

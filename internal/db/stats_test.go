@@ -308,7 +308,7 @@ func TestStatsSummaryCacheRows(t *testing.T) {
 	persist("runtime", sessionID, from.Format(time.RFC3339Nano), "other-runtime", runtimeVersion, measured(1), measured(1), measured(1))
 	persist("version", sessionID, from.Format(time.RFC3339Nano), runtime, "1.18.4", measured(1), measured(1), measured(1))
 
-	rows, err := d.StatsSummaryCacheRows(from, to, runtime, runtimeVersion)
+	rows, err := d.StatsSummaryCacheRows(from, to, runtime, func(version string) bool { return version == runtimeVersion })
 	if err != nil {
 		t.Fatalf("StatsSummaryCacheRows: %v", err)
 	}

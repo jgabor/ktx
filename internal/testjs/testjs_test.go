@@ -69,7 +69,7 @@ func TestSupportedNode(t *testing.T) {
 
 func TestOpenCodeServerReadsThePackageFromTheModuleRoot(t *testing.T) {
 	fromPackage := OpenCodeServer(t)
-	if !strings.Contains(fromPackage, "tool.execute.after") {
+	if !strings.Contains(fromPackage, `ctx.tool.hook("execute.after"`) {
 		t.Fatal("the OpenCode package server target lacks its tool hook")
 	}
 	// A compiled test binary may run from the repository root, or from a

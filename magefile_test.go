@@ -319,7 +319,7 @@ func opencodePackFixture(t *testing.T, manifest string) string {
 		"package.json": manifest,
 		"README.md":    "# readme\n",
 		"LICENSE":      "MIT\n",
-		"server.ts":    "import type { Plugin } from \"@opencode-ai/plugin\"\nimport os from \"node:os\"\nexport default {}\n",
+		"server.ts":    "import type { Plugin } from \"@opencode/plugin\"\nimport os from \"node:os\"\nexport default {}\n",
 		"tui.js":       "import { a } from \"./ktx-stats.ts\";\nimport { createPressInteraction } from \"./mouse.ts\";\nexport default {};\n",
 		"ktx-stats.ts": "export const a = 1;\n",
 		"mouse.ts":     "export const createPressInteraction = () => {};\n",

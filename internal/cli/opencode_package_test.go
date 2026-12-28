@@ -18,10 +18,10 @@ import (
 	"github.com/jgabor/ktx/internal/testjs"
 )
 
-// The OpenCode package in plugins/opencode is the only plugin source, and the
-// binary carries no copy of it. These checks keep the binary free of the
-// package, and keep the values the package shares with the binary equal on
-// both sides.
+// The OpenCode package lives in plugins/opencode, the benchmarks keep their own
+// OpenCode 1 copy, and the binary carries neither. These checks keep the binary
+// free of them, and keep the values they share with the binary equal on both
+// sides.
 
 const (
 	benchmarkPluginServerPath   = "../../" + benchcontract.PluginSourceDir + "/server.ts"
@@ -77,9 +77,9 @@ func checkBinaryCarriesNoPlugins(root string, packageDirs []string) error {
 // opencodePluginOnlyMarkers are lines of the OpenCode package's server target
 // that no ktx Go source needs.
 var opencodePluginOnlyMarkers = []string{
-	"output.output = envelope.output",
-	"benchmarkReadDescription",
+	"emittedSchemaKeys",
 	"runOrdinaryProcess",
+	"requiredEnvelope",
 }
 
 // checkSourcesCarryNoPlugin reports a source or embedded file of the binary
@@ -148,15 +148,16 @@ func TestBinaryCarriesNoOpencodePlugin(t *testing.T) {
 
 	// The markers must stay in the plugin, and the plugin pasted into a source
 	// as a string must fail.
-	server := testjs.OpenCodeServer(t)
-	for _, marker := range opencodePluginOnlyMarkers {
-		if !strings.Contains(server, marker) {
-			t.Fatalf("the OpenCode package server target no longer contains %q", marker)
+	for name, server := range map[string]string{"package": testjs.OpenCodeServer(t), "benchmark": testjs.OpenCode1Server(t)} {
+		for _, marker := range opencodePluginOnlyMarkers {
+			if !strings.Contains(server, marker) {
+				t.Fatalf("the %s OpenCode server target no longer contains %q", name, marker)
+			}
 		}
-	}
-	pasted := "package cli\n\nvar opencodePlugin = " + strconv.Quote(server) + "\n"
-	if err := checkSourcesCarryNoPlugin(map[string]string{"pasted.go": pasted}); err == nil {
-		t.Fatal("a source carrying the OpenCode plugin as a string was accepted")
+		pasted := "package cli\n\nvar opencodePlugin = " + strconv.Quote(server) + "\n"
+		if err := checkSourcesCarryNoPlugin(map[string]string{"pasted.go": pasted}); err == nil {
+			t.Fatalf("a source carrying the %s OpenCode plugin as a string was accepted", name)
+		}
 	}
 }
 
@@ -188,8 +189,8 @@ func TestBenchmarkPluginSharedValuesMatchBinary(t *testing.T) {
 }
 
 // checkOpencodePackageEngines requires the package to claim exactly the
-// OpenCode 1.x line whose plugin contract ktx supports, and to depend on no
-// package from OpenCode's later plugin SDK.
+// OpenCode 2 releases ktx supports, and to depend on no package from the
+// OpenCode 1 plugin SDK.
 func checkOpencodePackageEngines(manifest []byte) error {
 	var pkg struct {
 		Engines              map[string]string `json:"engines"`
@@ -202,12 +203,12 @@ func checkOpencodePackageEngines(manifest []byte) error {
 		return err
 	}
 	var problems []error
-	if got, want := pkg.Engines["opencode"], ">="+opencode.RuntimeVersion+" <2"; got != want {
+	if got, want := pkg.Engines["opencode"], ">="+opencode.MinimumVersion2+" <3"; got != want {
 		problems = append(problems, fmt.Errorf("engines.opencode = %q, want %q", got, want))
 	}
 	for _, deps := range []map[string]string{pkg.Dependencies, pkg.DevDependencies, pkg.PeerDependencies, pkg.OptionalDependencies} {
 		for name := range deps {
-			if strings.HasPrefix(name, "@opencode/") {
+			if strings.HasPrefix(name, "@opencode-ai/") {
 				problems = append(problems, fmt.Errorf("package depends on %s", name))
 			}
 		}
@@ -224,9 +225,9 @@ func TestOpencodePackageClaimsOnlyTheSupportedLine(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, test := range []struct{ name, from, to string }{
-		{"later major line", ` <2"`, ` <2 || >=2.0.20 <3"`},
-		{"later plugin SDK", `"devDependencies": {`, `"devDependencies": {"@opencode/plugin": "2.0.20",`},
-		{"other lower bound", `">=` + opencode.RuntimeVersion, `">=1.17.11`},
+		{"later major line", ` <3"`, ` <4"`},
+		{"OpenCode 1 plugin SDK", `"devDependencies": {`, `"devDependencies": {"@opencode-ai/plugin": "1.18.5",`},
+		{"other lower bound", `">=` + opencode.MinimumVersion2, `">=2.0.0`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			if !bytes.Contains(manifest, []byte(test.from)) {
@@ -237,5 +238,19 @@ func TestOpencodePackageClaimsOnlyTheSupportedLine(t *testing.T) {
 				t.Fatal("a manifest claiming more than the supported line was accepted")
 			}
 		})
+	}
+}
+
+// The package labels nothing itself: it sends OpenCode's version and requires
+// ktx to acknowledge the same one.
+func TestOpencodePackageSharesTheTelemetryContract(t *testing.T) {
+	source := testjs.OpenCodeServer(t)
+	for _, want := range []string{
+		`ack?.schema !== "` + telemetryAckSchema + `"`,
+		`observation.runtime !== "` + opencode.Runtime + `" || observation.runtime_version !== expected.opencode_version`,
+	} {
+		if strings.Count(source, want) != 1 {
+			t.Errorf("OpenCode package source lacks %q", want)
+		}
 	}
 }

@@ -40,7 +40,7 @@ func TestGeneratedPluginMarkers(t *testing.T) {
 		path string
 		want bool
 	}{
-		"the package server target":  {filepath.Join("..", "..", "plugins", "opencode", "server.ts"), true},
+		"the OpenCode 1 plugin":      {filepath.Join("..", "..", "tools", "bench", "opencode-plugin", "server.ts"), true},
 		"the first generated plugin": {filepath.Join(dir, "first.ts"), true},
 		"someone else's ktx.ts":      {filepath.Join(dir, "user.ts"), false},
 		"absent":                     {filepath.Join(dir, "absent.ts"), false},

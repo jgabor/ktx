@@ -16,6 +16,7 @@ import (
 	"github.com/jgabor/ktx/internal/evidence"
 	"github.com/jgabor/ktx/internal/pipeline"
 	"github.com/jgabor/ktx/internal/router"
+	telemetryopencode "github.com/jgabor/ktx/internal/telemetry/opencode"
 )
 
 // hookEnvelope is the JSON response written by `ktx hook` to stdout.
@@ -752,6 +753,12 @@ func runHook(stdin io.Reader, db *dbpkg.DB, stdout, stderr io.Writer, runtime st
 			return nil, usageError("ktx hook: parse JSON: %v", err)
 		}
 		tool, input, output, sessionID, callID := extractOpenCodeFields(inputRaw, outputRaw)
+		// Only the OpenCode 2 plugin names its runtime version.
+		var opencodeVersion string
+		_ = json.Unmarshal(raw["opencode_version"], &opencodeVersion)
+		if opencodeVersion != "" {
+			tool = telemetryopencode.ToolName(tool)
+		}
 		runtimeSessionID, runtimeCallID = sessionID, callID
 		tc.Tool = tool
 		tc.Input = input

@@ -42,6 +42,9 @@ type telemetryRecordInput struct {
 	} `json:"tokens"`
 	Provider *string `json:"provider"`
 	Model    *string `json:"model"`
+	// OpencodeVersion is the OpenCode version that produced the step. Absent
+	// means OpenCode 1, whose plugin sends none.
+	OpencodeVersion *string `json:"opencode_version"`
 }
 
 type telemetryListResult struct {
@@ -361,6 +364,12 @@ func recordTelemetry(args []string, stdin io.Reader, db *dbpkg.DB, stdout, stder
 	observation, err := input.observation()
 	if err != nil {
 		return usageError("ktx telemetry record: %v", err)
+	}
+	if input.OpencodeVersion != nil {
+		if !opencode.SupportedVersion(*input.OpencodeVersion) {
+			return usageError("ktx telemetry record: OpenCode %q is not supported; want %s, or a stable 2.x from %s", *input.OpencodeVersion, opencode.RuntimeVersion, opencode.MinimumVersion2)
+		}
+		observation.RuntimeVersion = *input.OpencodeVersion
 	}
 	if err := telemetry.ValidateObservation(observation); err != nil {
 		detail := strings.TrimPrefix(err.Error(), telemetry.ErrInvalid.Error())

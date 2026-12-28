@@ -29,9 +29,9 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/jgabor/ktx/internal/cache/reuse/sequence"
 	dbpkg "github.com/jgabor/ktx/internal/db"
 	"github.com/jgabor/ktx/internal/router"
+	"github.com/jgabor/ktx/internal/telemetry/opencode"
 )
 
 // statsDefaultLimit is the default maximum number of groups
@@ -383,7 +383,7 @@ func statsSummaryLogic(args []string, format string, window time.Duration, now t
 	if err != nil {
 		return nil, internalError("ktx stats summary: %v", err)
 	}
-	cacheRows, err := db.StatsSummaryCacheRows(from, now, sequence.RequiredRuntime, sequence.RequiredRuntimeVersion)
+	cacheRows, err := db.StatsSummaryCacheRows(from, now, opencode.Runtime, opencode.SupportedVersion)
 	if err != nil {
 		return nil, internalError("ktx stats summary: %v", err)
 	}

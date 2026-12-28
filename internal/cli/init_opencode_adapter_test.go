@@ -50,7 +50,7 @@ func TestInitAndTelemetryHelpDocumentOpenCodeIntegration(t *testing.T) {
 }
 
 func TestGeneratedOpenCodeAdapterDoesNotKillCallbacks(t *testing.T) {
-	plugin := testjs.OpenCodeServer(t)
+	plugin := testjs.OpenCode1Server(t)
 	for _, forbidden := range []string{"proc.kill()", "ktx command timed out", "Promise.race"} {
 		if strings.Contains(plugin, forbidden) {
 			t.Errorf("OpenCode plugin contains external callback timeout mechanism %q", forbidden)
@@ -90,7 +90,7 @@ func TestOpencodeGeneratedAdapterEventAndToolIntegration(t *testing.T) {
 	dir := t.TempDir()
 	testjs.WriteModulePackage(t, dir)
 	pluginPath := filepath.Join(dir, "ktx.ts")
-	if err := os.WriteFile(pluginPath, []byte(testjs.OpenCodeServer(t)), 0o644); err != nil {
+	if err := os.WriteFile(pluginPath, []byte(testjs.OpenCode1Server(t)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	binDir := filepath.Join(dir, "bin")

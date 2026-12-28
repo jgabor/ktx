@@ -14,6 +14,7 @@ import (
 	"time"
 
 	dbpkg "github.com/jgabor/ktx/internal/db"
+	"github.com/jgabor/ktx/internal/telemetry/opencode"
 )
 
 // NativeCorrelation carries the runtime-native identity tuple fields that
@@ -241,6 +242,11 @@ func parseToolEvent(line []byte) (*parsedEvent, bool) {
 		ev := &parsedEvent{}
 		_ = json.Unmarshal(part["tool"], &ev.Tool)
 		_ = json.Unmarshal(part["callID"], &ev.ID)
+		// OpenCode 2 names the call ID "id" and the part's own ID "partID".
+		if ev.ID == "" && len(part["partID"]) > 0 {
+			_ = json.Unmarshal(part["id"], &ev.ID)
+			ev.Tool = opencode.ToolName(ev.Tool)
+		}
 		// A legacy/display part ID is not a native tool-call identifier.
 		nativeCallID := ev.ID
 		if ev.ID == "" {

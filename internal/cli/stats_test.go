@@ -698,6 +698,41 @@ func TestStatsWindowLogic(t *testing.T) {
 		}
 	})
 
+	t.Run("pools OpenCode 1 and 2 steps and leaves out unsupported versions", func(t *testing.T) {
+		db := openMemoryDB(t)
+		sid := seedSession(t, db)
+		value := func(v int64) telemetry.IntegerMeasurement {
+			return telemetry.IntegerMeasurement{State: telemetry.MeasurementMeasured, Value: &v}
+		}
+		zero := 0.0
+		for index, step := range []struct {
+			version     string
+			input, read int64
+		}{{"1.18.5", 20, 80}, {"2.6.7", 30, 70}, {"2.5.0", 1000, 0}, {"3.0.0", 1000, 0}} {
+			observation := &telemetry.Observation{
+				Key:     telemetry.Key{SessionID: "ses", MessageID: fmt.Sprintf("msg_%d", index), PartID: "prt"},
+				Ordinal: uint64(index + 1), Reason: "stop", Runtime: "opencode", RuntimeVersion: step.version, Source: telemetry.SourceEventHook,
+				Cost:   telemetry.CostMeasurement{State: telemetry.MeasurementMeasured, Value: &zero},
+				Tokens: telemetry.Tokens{Input: value(step.input), Output: value(1), Reasoning: value(0), CacheRead: value(step.read), CacheWrite: value(0)},
+			}
+			if _, err := db.PersistSessionTelemetry(sid, now.Add(-time.Minute).Format(time.RFC3339Nano), observation); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var buf bytes.Buffer
+		if _, err := statsSummaryLogic(nil, FormatJSON, 30*time.Minute, now, db, &buf); err != nil {
+			t.Fatal(err)
+		}
+		var got statsSummary
+		if err := json.Unmarshal(buf.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		hitRate := got.PromptCacheTokenHitRatePct
+		if hitRate.Value == nil || math.Abs(*hitRate.Value-75) > 1e-12 || hitRate.ContributingModelSteps != 2 {
+			t.Errorf("prompt_cache_token_hit_rate_pct = %+v, want 75 across two steps", hitRate)
+		}
+	})
+
 	t.Run("zero cache read remains a measured percentage", func(t *testing.T) {
 		db := openMemoryDB(t)
 		sid := seedSession(t, db)

@@ -554,7 +554,7 @@ func teeAndParseRuntimeCollection(r io.Reader, stdout io.Writer, db *dbpkg.DB, s
 	var persisted int
 	var telemetryCollector *telemetryopencode.Collector
 	if runtimeName == telemetryopencode.Runtime {
-		telemetryCollector = telemetryopencode.NewCollector()
+		telemetryCollector = telemetryopencode.NewCollector(telemetryopencode.RuntimeVersion)
 	}
 	for {
 		line, oversized, err := forwardAgentLine(reader, stdout)

@@ -81,24 +81,39 @@ func WriteModulePackage(t testing.TB, dir string) {
 	}
 }
 
-// openCodeServerPath is the OpenCode 1 server target the benchmarks load,
-// relative to the module root.
-var openCodeServerPath = filepath.Join("tools", "bench", "opencode-plugin", "server.ts")
+// The server targets, relative to the module root: the OpenCode package's, and
+// the OpenCode 1 one the benchmarks load.
+var (
+	openCodeServerPath  = filepath.Join("plugins", "opencode", "server.ts")
+	openCode1ServerPath = filepath.Join("tools", "bench", "opencode-plugin", "server.ts")
+)
 
-// OpenCodeServer returns the server target written for OpenCode 1, the plugin
-// the benchmark image loads, read from the repository. The repository is found
-// from this source file's compiled path, so a compiled test binary works from
-// any working directory; when that path is unavailable, as in a -trimpath
-// build, the nearest go.mod at or above the working directory is used.
+// OpenCodeServer returns the server target of the OpenCode package, read from
+// the repository. The repository is found from this source file's compiled
+// path, so a compiled test binary works from any working directory; when that
+// path is unavailable, as in a -trimpath build, the nearest go.mod at or above
+// the working directory is used.
 func OpenCodeServer(t testing.TB) string {
+	t.Helper()
+	return readRepositoryFile(t, openCodeServerPath)
+}
+
+// OpenCode1Server returns the server target written for OpenCode 1, which the
+// benchmark image loads.
+func OpenCode1Server(t testing.TB) string {
+	t.Helper()
+	return readRepositoryFile(t, openCode1ServerPath)
+}
+
+func readRepositoryFile(t testing.TB, path string) string {
 	t.Helper()
 	root, err := repositoryRoot()
 	if err != nil {
-		t.Fatalf("locate the OpenCode package server target: %v", err)
+		t.Fatalf("locate %s: %v", path, err)
 	}
-	data, err := os.ReadFile(filepath.Join(root, openCodeServerPath))
+	data, err := os.ReadFile(filepath.Join(root, path))
 	if err != nil {
-		t.Fatalf("read the OpenCode package server target: %v", err)
+		t.Fatalf("read %s: %v", path, err)
 	}
 	return string(data)
 }

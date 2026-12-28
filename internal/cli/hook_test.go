@@ -409,6 +409,17 @@ recover_footer = true
 	if owner != interval.ID || cue != envelope.SourceID || state != "succeeded" || !exact {
 		t.Fatalf("owner=%q cue=%q state=%q exact=%v", owner, cue, state, exact)
 	}
+	recovery, _ = json.Marshal(map[string]any{"runtime": "opencode", "input": map[string]any{"tool": "bash", "sessionID": "ses_recovery", "callID": "call_changed", "args": map[string]any{"command": "ktx read " + envelope.SourceID}}, "output": map[string]any{"output": original + "changed", "metadata": map[string]any{"exit": 0}}})
+	if _, err := hookLogic(bytes.NewReader(recovery), d, &hookOut, &hookErr); err != nil {
+		t.Fatal(err)
+	}
+	var linked, inexact int
+	if err := d.DB().QueryRow(`SELECT count(*),sum(byte_exact=0) FROM recovery_attempts WHERE collection_id=? AND cue_source_id=?`, interval.ID, envelope.SourceID).Scan(&linked, &inexact); err != nil {
+		t.Fatal(err)
+	}
+	if linked != 2 || inexact != 1 {
+		t.Fatalf("linked attempts=%d inexact=%d, want one exact and one inexact", linked, inexact)
+	}
 }
 
 func TestHook_FailureGate(t *testing.T) {

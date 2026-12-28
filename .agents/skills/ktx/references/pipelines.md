@@ -7,22 +7,22 @@ configuration is opt-in at `$XDG_CONFIG_HOME/ktx/ktx.toml`. With no
 configuration, the `default` profile exists with no stages and output passes
 through unchanged.
 
-Use the CLI for configured stage lists and a partial route projection:
+Use the CLI for configured stage lists and routes:
 
 ```bash
 ktx config show --format json
 ktx plugin list --json
 ```
 
-`config show` does not report the loaded path, timeout, recovery-footer values,
-or route subcommands; text mode omits routes. It rejects an invalid configuration
+`config show` lists routes in match order with every selector, in JSON and text.
+It does not report the loaded path, timeout, or recovery-footer values. It rejects an invalid configuration
 rather than showing a partial projection. Inspect the selected `ktx.toml`
 directly for those safety-relevant fields and treat `config show` as partial, not
 proof of the complete resolved configuration.
 
 Use `ktx doctor --format json` or `--format text` for static pipeline diagnostics
 alongside database health. It shows the active config path and distinguishes
-absent, valid, invalid, and inaccessible configuration; routes include all four
+absent, valid, invalid, and inaccessible configuration; routes include all five
 predicates in first-match order, target stages, and default fallback. Empty
 pipelines and absent config are valid passthrough. Unknown stages, invalid
 built-in arguments, built-in shadowing, and duplicate plugin names are warnings;
@@ -154,13 +154,17 @@ Supported selectors:
 
 - `tool`: exact tool name.
 - `command_prefix`: raw command prefix.
+- `command_regex`: Go RE2 pattern, unanchored, over the whole command string.
+  Prefer it for passthrough routes, such as keeping `AGENTS.md` whole. ktx
+  v0.3.0 and older reject a configuration that contains it.
 - `subcommand`: first non-flag token after the executable.
 - `exit_status`: documented values are `success`, `failure`, or `any`.
 - `profile`: required target profile.
 
 Empty selector fields are wildcards. Put specific routes before broad routes.
 Empty `exit_status` normalizes to `any`. The loader rejects every other
-non-empty exit-status value, including misspellings and case variants.
+non-empty exit-status value, including misspellings and case variants, and any
+`command_regex` that does not compile.
 
 ```toml
 [pipeline.default]

@@ -254,6 +254,12 @@ profile = "json-compact"
 #   tool            Tool name to match (e.g. "bash"). Empty = any tool.
 #   command_prefix  Prefix match on the command string (e.g. "git"
 #                   matches "git status"). Empty = any command.
+#   command_regex   Pattern match anywhere in the command string, in Go's
+#                   RE2 syntax, case-sensitive and unanchored (e.g.
+#                   'AGENTS\.md' matches "cd x && cat AGENTS.md"). Shell
+#                   syntax is not parsed, so quoted text matches too.
+#                   Empty = any command. Needs a ktx newer than v0.3.0;
+#                   older versions reject the whole file.
 #   subcommand      Exact match on the first non-flag token after the
 #                   binary name (e.g. "status" for "git status", or
 #                   "log" for "git --no-pager log"). Empty = any.
@@ -269,15 +275,16 @@ profile = "json-compact"
 #                   name an existing profile or config load fails.
 #
 # The router applies valid rules at runtime. At config-load time, the
-# loader validates profile references and requires each non-empty
-# exit_status to be exactly "success", "failure", or "any". Typos,
-# case variants, and surrounding whitespace reject the configuration.
+# loader validates profile references, rejects an invalid command_regex,
+# and requires each non-empty exit_status to be exactly "success",
+# "failure", or "any". Typos, case variants, and surrounding whitespace
+# reject the configuration.
 #
 # Matching: rules are evaluated in file order and the first rule whose
 # conditions all match wins. Put specific rules before broad ones.
 # An empty field is a wildcard — empty tool = any tool, empty
-# command_prefix = any command, empty subcommand = any subcommand,
-# empty or "any" exit_status = success, failure, or unknown.
+# command_prefix or command_regex = any command, empty subcommand = any
+# subcommand, empty or "any" exit_status = success, failure, or unknown.
 #
 # Outcome authority is ingress-specific. The OpenCode 1.18.5 and 2.x wrapper
 # uses terminal error, then supported shell exit, then completed result, else
@@ -309,6 +316,17 @@ profile = "json-compact"
 #
 # [pipeline.logs]
 # stages = ["strip-ansi", "dedup-blank", "normalize", "head:50"]
+#
+# Keep instruction files whole wherever they appear in a command. Prefer
+# command_regex for passthrough routes like this one: a false match only
+# leaves one output untrimmed. Put it before broader routes:
+#
+# [pipeline.full]
+# stages = []
+#
+# [[route]]
+# command_regex = '(AGENTS|CLAUDE|SKILL)\.md'
+# profile = "full"
 #
 # Then route git commands that succeeded to the logs profile:
 #

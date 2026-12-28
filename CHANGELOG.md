@@ -5,6 +5,11 @@
 ### Added
 
 - `ktx stats refetch` estimates how much cut output agents fetched again, with any command, and what the savings are after that. For each compressed call it looks for the cut lines in the next 15 recorded outputs of the same session and reports gross savings, re-fetched text, and estimated net savings in total, by profile, and by command, as text or JSON (schema 1). Calls it cannot check are reported apart, never as zero. It works on past data. The figures are estimates and real net savings are probably lower: on Claude Code, text read again with the Read tool is not seen, and extra model turns are not counted. The [pipeline guide](docs/guides/pipelines.md#re-fetched-output-and-net-savings) describes the method and its limits.
+- `[[route]]` rules accept `command_regex`, a Go regular expression matched anywhere in the command, so a route can cover commands like `cd x && cat AGENTS.md`. It combines with the other route fields, and an invalid pattern rejects the configuration. Use it for passthrough routes first, for example to keep instruction files whole. ktx v0.3.0 and older reject a configuration that contains this key, so upgrade ktx on every machine before you add it. The [pipelines guide](docs/guides/pipelines.md#matching-anywhere-in-a-command) has an example.
+
+### Fixed
+
+- `ktx config show` now prints each route's `subcommand`. Text output, which left routes out, lists them in match order with every match field.
 
 ## [0.3.0] - 2026-12-28
 

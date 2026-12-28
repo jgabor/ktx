@@ -134,6 +134,7 @@ exit_status = "success"
 profile = "zeta"
 [[route]]
 tool = "bash"
+command_regex = 'log|diff\.txt'
 exit_status = "failure"
 profile = "alpha"
 [[route]]
@@ -179,9 +180,9 @@ command = %q
 		}
 	}
 	wantRoutes := []string{
-		`route 1 (first match wins): tool="bash" command_prefix="git " subcommand="status" exit_status="success" -> profile="zeta" stages=["head:abc" "unknown" "grep:[" "strip-ansi:ignored" "keep-ends:2:3" "replace:a::b" "external:a:b"]`,
-		`route 2 (first match wins): tool="bash" command_prefix="" subcommand="" exit_status="failure" -> profile="alpha" stages=[] (passthrough)`,
-		`route 3 (first match wins): tool="" command_prefix="" subcommand="" exit_status="any" -> profile="default" stages=["truncate:12" "head" "token-budget:bad"]`,
+		`route 1 (first match wins): tool="bash" command_prefix="git " command_regex="" subcommand="status" exit_status="success" -> profile="zeta" stages=["head:abc" "unknown" "grep:[" "strip-ansi:ignored" "keep-ends:2:3" "replace:a::b" "external:a:b"]`,
+		`route 2 (first match wins): tool="bash" command_prefix="" command_regex="log|diff\\.txt" subcommand="" exit_status="failure" -> profile="alpha" stages=[] (passthrough)`,
+		`route 3 (first match wins): tool="" command_prefix="" command_regex="" subcommand="" exit_status="any" -> profile="default" stages=["truncate:12" "head" "token-budget:bad"]`,
 	}
 	if !reflect.DeepEqual(routes, wantRoutes) {
 		t.Fatalf("routes=%q", routes)

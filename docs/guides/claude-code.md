@@ -68,6 +68,9 @@ Only Bash calls, and only their standard output. ktx stores the original,
 runs your pipeline, and hands Claude a copy of the tool result with `stdout`
 replaced. Every other field stays as Claude Code sent it. Routes in
 `ktx.toml` match these calls with `tool = "Bash"`, which is case-sensitive.
+To keep instruction files whole when Claude reads them with a command such as
+`cd x && cat AGENTS.md`, add a
+[`command_regex` route](pipelines.md#matching-anywhere-in-a-command).
 
 ktx leaves a call unchanged and records it as passthrough when it can't
 replace the output exactly: a background command, an image result, an

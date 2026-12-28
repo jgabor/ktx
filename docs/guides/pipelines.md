@@ -64,8 +64,8 @@ proposals, 8 KiB per case, 64 KiB per config, 16 profiles/routes, 32 stages/prof
 and numeric stage arguments at most 1,048,576. Production failure-passthrough,
 anti-worsening, structure, and recovery-cue gates plus fact-preservation assertions
 apply. Controlled cases exercise default fallback and tool-only `any` rules for
-bash/read/view_image. Command-prefix, subcommand, and other-tool routes are
-admitted unchanged only while no generated case or the qualification command
+bash/read/view_image. Command-prefix, command-regex, subcommand, and other-tool
+routes are admitted unchanged only while no generated case or the qualification command
 (`cat tools/bench/corpus/qualification.txt`) selects them; otherwise screening
 blocks with `route_shadows_controlled_case`. Live qualification rechecks every
 retained agent tool call before each further launch, during apply, and at the
@@ -259,7 +259,7 @@ The existing `checks` array includes `pipeline_config`, `pipeline_route`,
 `pipeline_fallback`, `pipeline_plugin`, `pipeline_profile`, and
 `pipeline_stage` findings as applicable, each with `name`, `status`, and
 `detail`. Routes appear in configuration order, with every predicate (`tool`,
-`command_prefix`, `subcommand`, `exit_status`), the target profile, and its
+`command_prefix`, `command_regex`, `subcommand`, `exit_status`), the target profile, and its
 ordered stage tokens. Empty string predicates are unrestricted; an omitted
 `exit_status` is shown as `any`. The first matching route wins, with the
 `default` profile as fallback when none matches. Profiles are listed by name
@@ -405,19 +405,21 @@ back to the `default` profile when none match.
 
 ### Signals
 
-Each route rule can match on up to four signals, combined with AND
+Each route rule can match on up to five signals, combined with AND
 semantics. Every non-empty condition must hold:
 
 | Signal         | Field            | Meaning                                                                                                                                                                                                                                                                             |
 | -------------- | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Tool name      | `tool`           | Exact tool name (e.g. `"bash"`, `"read"`). Empty matches any tool.                                                                                                                                                                                                                  |
 | Command prefix | `command_prefix` | Prefix match on the command string (e.g. `"git"` matches `"git status"`). Empty matches any command. Only applies to tools whose input carries a `command` field; a rule with a command prefix never matches a tool call without one.                                               |
+| Command regex  | `command_regex`  | Pattern match anywhere in the command string (e.g. `'AGENTS\.md'` matches `"cd x && cat AGENTS.md"`). Empty matches any command. Same `command`-field requirement as `command_prefix`. See [Matching anywhere in a command](#matching-anywhere-in-a-command).                       |
 | Subcommand     | `subcommand`     | Exact match on the first non-flag token after the binary name in the command string (e.g. `"status"` for `git status`, `"log"` for `git --no-pager log`). Tokens starting with `-` are skipped. Empty matches any subcommand. Same `command`-field requirement as `command_prefix`. |
 | Outcome        | `exit_status`    | `"success"` requires persisted `is_error=false`; `"failure"` requires `is_error=true`; `"any"` (the default when empty or absent) also matches unknown.                                                                                                                             |
 
 `profile` names the target `[pipeline.<name>]` table and is required.
-Profile references and non-empty `exit_status` values are validated at
-config-load time. Every `profile =` value must name an existing profile, and
+Profile references, `command_regex` patterns, and non-empty `exit_status` values
+are validated at config-load time. Every `profile =` value must name an existing
+profile, an invalid pattern rejects the configuration, and
 `exit_status` must be exactly `success`, `failure`, or `any`; case variants,
 surrounding whitespace, and misspellings reject the configuration instead of
 acting as wildcard routes. Empty or absent `exit_status` normalizes to `any`.
@@ -492,6 +494,42 @@ profiles even when flags move around (`git --no-pager log` still routes
 as `log`). Use `command_prefix` when the routing signal is the binary
 itself (`ls`, `find`, `make`), or for commands whose first token after
 the binary is usually a flag or path rather than a stable verb.
+
+### Matching anywhere in a command
+
+`command_prefix` and `subcommand` look only at the start of the command, so they
+miss `cd x && cat AGENTS.md`. `command_regex` searches the whole command string.
+Use it to keep files an agent must read in full, such as instruction files,
+out of trimming profiles:
+
+```toml
+[pipeline.full]
+stages = []
+
+[[route]]
+command_regex = '(AGENTS|CLAUDE|SKILL)\.md'
+profile = "full"
+```
+
+Put this rule before broader ones, because the first match wins.
+
+- Patterns use Go's [RE2 syntax](https://pkg.go.dev/regexp/syntax), which has no
+  lookaround or backreferences. Write them in single quotes, so TOML leaves
+  backslashes alone.
+- Matching is case-sensitive and unanchored, and covers every line of the
+  command. `^` and `$` mean the start and end of the whole command; start the
+  pattern with `(?m)` to make them match at each line, or `(?i)` to ignore case.
+- ktx does not parse shell syntax. A pattern also matches text inside quotes,
+  comments, and heredocs, so `echo "see AGENTS.md"` takes the route above.
+
+Prefer `command_regex` for passthrough routes like this one. There a false match
+only leaves one output untrimmed. On a route that trims, a false match can cut
+output you did not mean to touch.
+
+ktx v0.3.0 and older do not know `command_regex` and reject any configuration
+that contains it: `ktx hook` then fails on every call, and output reaches the
+agent untrimmed. Upgrade ktx on every machine that shares the file before you add
+the key.
 
 ### First-match-wins
 
@@ -2193,5 +2231,5 @@ golden test and must remain consistent with every task TOML file.
 - LLM-as-judge scoring
 - P-values, significance claims, causal claims, or other inferential claims
 - Automatic exclusion of outliers
-- Content-type taxonomy routing (a separate follow-up). Command-aware routing by tool name, command prefix, subcommand, and exit status is available; see [Command-aware routing](#command-aware-routing).
+- Content-type taxonomy routing (a separate follow-up). Command-aware routing by tool name, command prefix, command regex, subcommand, and exit status is available; see [Command-aware routing](#command-aware-routing).
 - Changing the product default pipeline (still opt-in empty/passthrough)

@@ -35,8 +35,8 @@ func doctorPipelineChecks() []doctorCheck {
 	for i, route := range cfg.Routes {
 		checks = append(checks, doctorCheck{
 			Name: "pipeline_route", Status: doctorStatusOK,
-			Detail: fmt.Sprintf("route %d (first match wins): tool=%q command_prefix=%q subcommand=%q exit_status=%q -> profile=%q stages=%s",
-				i+1, route.Tool, route.CommandPrefix, route.Subcommand, route.ExitStatus, route.Profile,
+			Detail: fmt.Sprintf("route %d (first match wins): %s -> profile=%q stages=%s",
+				i+1, routePredicates(route), route.Profile,
 				doctorStageList(cfg.Profiles[route.Profile].Stages)),
 		})
 	}

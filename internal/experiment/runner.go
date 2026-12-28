@@ -673,7 +673,7 @@ func (runner *Runner) preflightPrepared(ctx context.Context, options CompareOpti
 			return report, benchmarkRuntime{}, err
 		}
 		if options.Binary != nil {
-			err = fmt.Errorf("%w; %s", err, options.Binary.imageHelp(options.Image))
+			err = fmt.Errorf("%w. %s", err, options.Binary.imageHelp(options.Image))
 		}
 		report.fail("image_capability_unavailable", err)
 		return report, benchmarkRuntime{}, nil
@@ -682,12 +682,15 @@ func (runner *Runner) preflightPrepared(ctx context.Context, options CompareOpti
 	report.KTXCommit, report.PluginSHA256 = capabilities.KTXCommit, capabilities.PluginSHA256
 	if reason := validateBenchmarkCapabilities(capabilities); reason != "" {
 		report.Reasons = append(report.Reasons, reason)
+		if options.Binary != nil {
+			report.cause = fmt.Errorf("the image does not suit this ktx. %s", options.Binary.imageHelp(options.Image))
+		}
 		return report, runtime, nil
 	}
 	if options.Binary != nil {
 		if reasons := options.Binary.mismatches(source, capabilities); len(reasons) > 0 {
 			report.Reasons = append(report.Reasons, reasons...)
-			report.cause = fmt.Errorf("the image reports ktx %s from commit %s, modified %t; %s", capabilities.KTXVersion, capabilities.KTXCommit, capabilities.KTXCommitModified, options.Binary.imageHelp(options.Image))
+			report.cause = fmt.Errorf("the image reports ktx %s from commit %s, modified %t. %s", capabilities.KTXVersion, capabilities.KTXCommit, capabilities.KTXCommitModified, options.Binary.imageHelp(options.Image))
 			return report, runtime, nil
 		}
 	} else if reasons := source.mismatches(capabilities); len(reasons) > 0 {

@@ -53,6 +53,7 @@ func TestPreflightComparesImageWithBinary(t *testing.T) {
 		{"commit", version.Source{Commit: testCommit}, nil, "", ""},
 		{"other release", version.Source{Release: release}, func(f *fakeExecutor) { f.imageVersion = "v1.2.4" }, "ktx_release_mismatch", "the image reports ktx v1.2.4"},
 		{"other commit", version.Source{Commit: testCommit}, func(f *fakeExecutor) { f.imageCommit = strings.Repeat("b", 40) }, "plugin_commit_mismatch", testCommit},
+		{"incompatible image", version.Source{Release: release}, func(f *fakeExecutor) { f.opencodeIdentity = "1.0.0" }, "runtime_or_event_contract_mismatch", "--branch v1.2.3"},
 		{"other plugin", version.Source{Release: release}, func(f *fakeExecutor) { f.imagePluginSHA256 = strings.Repeat("b", 64) }, "plugin_hash_mismatch", "--branch v1.2.3"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -63,6 +64,9 @@ func TestPreflightComparesImageWithBinary(t *testing.T) {
 			report, _, err := (&Runner{Executor: withoutGit(fake)}).preflightPrepared(context.Background(), CompareOptions{RepoRoot: t.TempDir(), Image: "image", DockerBin: "docker", Binary: binary})
 			if err != nil || report.Eligible != (tc.reasons == "") || strings.Join(report.Reasons, ",") != tc.reasons || !strings.Contains(report.failure(), tc.cause) {
 				t.Fatalf("report=%+v failure=%q err=%v", report, report.failure(), err)
+			}
+			if tc.reasons != "" && !strings.Contains(report.failure(), "run this command again") {
+				t.Fatalf("failure has no next step: %q", report.failure())
 			}
 		})
 	}

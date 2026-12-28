@@ -36,12 +36,12 @@ func (binary *BinarySource) checkedAgainst() string {
 }
 
 func (binary *BinarySource) pluginSource() (pluginSource, error) {
-	const rebuild = "install a release with `go install github.com/jgabor/ktx/cmd/ktx@latest`, or run `go install ./cmd/ktx` in a ktx checkout without changes"
+	const rebuild = "Install a release with `go install github.com/jgabor/ktx/cmd/ktx@latest`, or run `go install ./cmd/ktx` in a ktx checkout without changes. Then run this command again; it says how to build the matching image if you need one"
 	if binary.Release == "" && !validCommit(binary.Commit) {
-		return pluginSource{}, errors.New("this ktx records no release or commit to compare the image with (`mage build` and `mage install` leave it out); " + rebuild)
+		return pluginSource{}, errors.New("this ktx records no release or commit to compare the image with (`mage build` and `mage install` leave it out). " + rebuild)
 	}
 	if binary.Release == "" && binary.Modified {
-		return pluginSource{}, fmt.Errorf("this ktx was built from commit %s with changes, so no image can match it; %s", binary.Commit, rebuild)
+		return pluginSource{}, fmt.Errorf("this ktx was built from commit %s with changes, so no image can match it. %s", binary.Commit, rebuild)
 	}
 	digests := make(map[string]string, len(binary.PluginFiles))
 	for name, data := range binary.PluginFiles {
@@ -76,7 +76,7 @@ func (binary *BinarySource) mismatches(source pluginSource, capabilities benchma
 // imageHelp says how to build an image that matches the binary.
 func (binary *BinarySource) imageHelp(image string) string {
 	if binary.Release != "" {
-		return fmt.Sprintf("this ktx is %[1]s; build a matching image with `git clone --depth 1 --branch %[1]s https://github.com/jgabor/ktx ktx-%[1]s && docker build -f ktx-%[1]s/Dockerfile.benchmark -t %[2]s ktx-%[1]s`", binary.Release, image)
+		return fmt.Sprintf("This ktx is %[1]s. Build the matching image, then run this command again: `git clone --depth 1 --branch %[1]s https://github.com/jgabor/ktx ktx-%[1]s && docker build -f ktx-%[1]s/Dockerfile.benchmark -t %[2]s ktx-%[1]s`", binary.Release, image)
 	}
-	return fmt.Sprintf("this ktx was built from commit %s; check it out without changes and build a matching image with `docker build -f Dockerfile.benchmark -t %s .`", binary.Commit, image)
+	return fmt.Sprintf("This ktx was built from commit %s. In a ktx checkout of that commit without changes, build the matching image with `docker build -f Dockerfile.benchmark -t %s .`, then run this command again", binary.Commit, image)
 }

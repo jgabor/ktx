@@ -131,6 +131,18 @@ func TestHookStartupLockFailureRendersDatabaseUnavailable(t *testing.T) {
 	waitForHookStartupFile(t, ready, 5*time.Second)
 
 	t.Setenv("KTX_DB", path)
+	input := filepath.Join(root, "input.json")
+	if err := os.WriteFile(input, []byte(`{"tool":"bash","input":"true","output":"ok"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stdin, err := os.Open(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stdin.Close()
+	previous := os.Stdin
+	os.Stdin = stdin
+	defer func() { os.Stdin = previous }()
 	var stdout, stderr bytes.Buffer
 	if code := runWith([]string{"hook"}, &stdout, &stderr); code != ExitInternal {
 		t.Fatalf("hook exit code = %d, want %d; stdout=%q stderr=%q", code, ExitInternal, stdout.String(), stderr.String())

@@ -575,7 +575,17 @@ func runHook(stdin io.Reader, db *dbpkg.DB, stdout, stderr io.Writer, runtime st
 	if benchmarkErr != nil {
 		return nil, usageError("ktx hook: %v", benchmarkErr)
 	}
-	collectionID, ownerSessionID, ownerPresent, ownerErr := recoveryEvidenceOwner(db)
+	var collectionID, ownerSessionID string
+	var ownerPresent bool
+	var ownerErr error
+	if explicitCollectionID != "" || benchmarkPresent {
+		if err := db.WithHookPreflight(func() error {
+			collectionID, ownerSessionID, ownerPresent, ownerErr = recoveryEvidenceOwner(db)
+			return nil
+		}); err != nil {
+			return nil, err
+		}
+	}
 	if ownerErr != nil {
 		return nil, usageError("ktx hook: collection ownership mismatch: %v", ownerErr)
 	}

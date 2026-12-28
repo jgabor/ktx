@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** `ktx read <tool-call-id>` prints the stored original output verbatim instead of the record as JSON, so an agent that follows the recovery hint needs no parser. `ktx read <session-id>` is now a usage error (exit 1) that names `ktx get <id>`. Scripts that parse the JSON should call `ktx get <id>`, which still prints the same record. `ktx decompress` and the hint are unchanged. The OpenCode recovery-attempt check now compares the printed text with the stored original.
+
+### Fixed
+
+- `ktx hook` no longer compresses recovery output. On OpenCode, Claude Code, Codex, and flat input, a shell call whose whole command is `ktx read <id>`, `ktx get <id>`, or `ktx decompress <id>`, optionally followed by `2>&1`, skips the pipeline and is recorded as intentional passthrough. Pipes, command lists, other redirections, and substitutions compress as before.
+
 ## [0.3.0] - 2026-12-28
 
 ### Added

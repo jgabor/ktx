@@ -137,6 +137,10 @@ evidence remains unknown.
 `ktx read <source-id>` cue only when compression occurred. A second gate requires
 compressed content plus footer to remain smaller than the original.
 
+`ktx read` prints the original output as text. A direct `ktx read <id>`,
+`ktx get <id>`, or `ktx decompress <id>` call, optionally with `2>&1`, skips the
+pipeline on every hook runtime. Compound commands that contain one do not.
+
 The persisted compressed artifact never contains the footer. The footer controls
 only the delivered envelope and footer-aware gate; it does not select routes or
 decide whether stages run.

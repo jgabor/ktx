@@ -378,8 +378,18 @@ inputs retain the existing conservative behavior.
 
 `recover_footer` controls only the agent-visible `ktx read <source_id>` cue and
 the footer-aware gate that accounts for that cue's bytes. It does not control
-routing, stage execution, compression, or artifact persistence. A dedicated
-semantic-preserving JSON profile can therefore suppress the cue:
+routing, stage execution, compression, or artifact persistence.
+
+`ktx read <source_id>` prints the original output verbatim, and `ktx hook` never
+compresses direct recovery calls. On every hook runtime, a shell call whose
+whole command is `ktx read <id>`, `ktx get <id>`, or `ktx decompress <id>`,
+optionally followed by `2>&1`, skips the pipeline and is recorded as intentional
+passthrough with no profile or route. The command must start with `ktx` itself.
+Pipes, command lists, other redirections, substitutions, and environment
+prefixes are not direct calls, so `ktx read <id> | head` compresses like any
+other command.
+
+A dedicated semantic-preserving JSON profile can suppress the cue:
 
 ```toml
 [pipeline.json-compact]
@@ -876,8 +886,9 @@ disposition because a fallback profile can still persist an artifact.
 
 Disposition values are `artifact_persisted`, `intentional_passthrough`,
 `anti_worsening_rejected`, and report-only `unobserved`.
-`intentional_passthrough` includes configured passthrough and conservative raw
-delivery when processing cannot safely produce an artifact. Pipeline and
+`intentional_passthrough` includes configured passthrough, direct recovery
+calls, and conservative raw delivery when processing cannot safely produce an
+artifact. Pipeline and
 recovery-footer size-gate rejections are `anti_worsening_rejected`. Raw output
 size bands use character counts: `empty` (0), `1-1k` (1-1024), `1k-10k`
 (1025-10240), `10k-100k` (10241-102400), and `100k+` (102401 or more).

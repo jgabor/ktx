@@ -102,6 +102,8 @@ target. It uses the median run center and `1.4826 * MAD / baseline_center` for
 normalized baseline noise. All other component measurements remain diagnostic.
 New reports use comparison schema 2 and policy `read-lease-v2`. Existing schema-1
 `read-lease-v1` reports remain historical evidence and are not reinterpreted.
+Compare only binaries that print the same `ktx read` output: versions that
+printed the record as JSON do more work per read than versions that print text.
 
 The policy permits 5 percent practical regression for focused-read latency,
 one-shot hook concurrency-1 p50, and concurrency-32 throughput; it permits 10

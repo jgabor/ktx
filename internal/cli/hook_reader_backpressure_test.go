@@ -40,6 +40,7 @@ func TestBackpressuredReadReleasesDatabaseBeforeExactOutputCompletes(t *testing.
 		readerSessionID = "stalledreadsessa"
 		original        = "original hook output"
 	)
+	expectedOutput := strings.Repeat("x", 2*1024*1024)
 
 	path := filepath.Join(t.TempDir(), "reader-backpressure.db")
 	database, err := dbpkg.Open(path)
@@ -55,22 +56,12 @@ func TestBackpressuredReadReleasesDatabaseBeforeExactOutputCompletes(t *testing.
 		SessionID:   readerSessionID,
 		Tool:        "bash",
 		Input:       "true",
-		Output:      strings.Repeat("x", 2*1024*1024),
-		ContentHash: dbpkg.ContentHash(strings.Repeat("x", 2*1024*1024)),
+		Output:      expectedOutput,
+		ContentHash: dbpkg.ContentHash(expectedOutput),
 		Timestamp:   "2026-08-09T00:00:00Z",
 	}); err != nil {
 		t.Fatal(err)
 	}
-	readerRecord, err := database.GetToolCall(readerSourceID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	expectedOutput, err := json.Marshal(readerRecord)
-	if err != nil {
-		t.Fatal(err)
-	}
-	expectedOutput = append(expectedOutput, '\n')
-
 	configHome := t.TempDir()
 	runtimeDir := t.TempDir()
 	reader := hookReaderBackpressureCommand("read", path, configHome, runtimeDir, readerSourceID)
@@ -164,7 +155,7 @@ func TestBackpressuredReadReleasesDatabaseBeforeExactOutputCompletes(t *testing.
 	case <-time.After(2 * time.Second):
 		t.Fatal("supported reader did not release coordination ownership")
 	}
-	if !bytes.Equal(actualOutput.Bytes(), expectedOutput) {
+	if actualOutput.String() != expectedOutput {
 		t.Fatalf("read output differs: got %d bytes, want %d", actualOutput.Len(), len(expectedOutput))
 	}
 }

@@ -96,7 +96,8 @@ The harness also runs bounded scenarios for:
 
 It separately records a real-process `blocked_reader_target`. A 2 MiB `ktx
 read` output is deliberately backpressured after its first byte, then a
-one-shot hook runs before that output is released. The target records the
+one-shot hook runs before that output is released. The released text must equal
+the stored original, or the run fails. The target records the
 blocked-reader outcome and hook latency independently, plus its exact
 reconciliation result. It does not make a timing claim.
 

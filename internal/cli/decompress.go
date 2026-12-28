@@ -187,7 +187,7 @@ func printDecompressHelp(w io.Writer) {
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Related commands:")
 	fmt.Fprintln(w, "  ktx compress  compress a tool_call's output (reversible via this verb)")
-	fmt.Fprintln(w, "  ktx read      fetch any persisted record by ID (raw JSON)")
+	fmt.Fprintln(w, "  ktx read      print a tool call's original output by its own ID")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Run 'ktx --help' for the top-level command list.")
 }

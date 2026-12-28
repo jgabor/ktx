@@ -338,12 +338,13 @@ ktx list --format text
 ktx list --format json
 ktx get <id> --format json
 ktx get <id> --format text
-ktx read <id>
+ktx read <tool-call-id>
 ```
 
-`get` and `read` resolve tool calls first, then sessions. They do not address
-compressed rows. `get` is formatted; `read` emits raw stored JSON. Not found is
-normally exit `2`.
+`get` prints the record of a tool call or, failing that, a session. `read`
+prints only a tool call's original output, verbatim; a session ID is a usage
+error (exit `1`) that names `ktx get <id>`. Neither addresses compressed rows.
+Not found is normally exit `2`.
 
 ## Sidecar Input
 
@@ -395,8 +396,11 @@ ktx read <source-id>
 
 - `compress` prints a new compressed ID as raw JSON.
 - `decompress` writes the source tool call's original output bytes verbatim.
-- `read` returns the stored source record as raw JSON and is the recovery command
-  used in hook footers.
+- `read` prints the source tool call's original output verbatim and is the
+  recovery command used in hook footers.
+- `ktx hook` never compresses a shell call whose whole command is `ktx read <id>`,
+  `ktx get <id>`, or `ktx decompress <id>`, optionally followed by `2>&1`. Pipes,
+  command lists, other redirections, and substitutions compress as usual.
 - No stage inverse runs. Reversibility comes from the retained original.
 
 ## Stats and Telemetry

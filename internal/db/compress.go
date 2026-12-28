@@ -51,7 +51,7 @@ import (
 // compressed to an empty string), and the pipeline/timestamp fields
 // are contractual (the runner always records what ran; the
 // compressor always records when). Matches the ToolCall / Session
-// convention used by ktx read / ktx get.
+// convention used by ktx get.
 //
 // SourceID references tool_calls.id; InsertCompressed enforces the FK
 // (foreign_keys=1). Output is the compressed bytes as a string (the

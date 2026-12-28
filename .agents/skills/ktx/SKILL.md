@@ -152,7 +152,7 @@ without separate authorization.
 ```bash
 ktx list --format json
 ktx get <tool-call-or-session-id> --format json
-ktx read <tool-call-or-session-id>
+ktx read <tool-call-id>
 ktx telemetry list --session <session-id> --limit 1000 --format json
 ```
 
@@ -192,8 +192,11 @@ ktx decompress "$compressed_id"
 ```
 
 `decompress` returns the original source output bytes, not the compressed bytes.
-For in-context recovery from a hook footer, use the footer's
-`ktx read <source-id>` command.
+For in-context recovery from a hook footer, run the footer's
+`ktx read <source-id>` command exactly as printed. It prints the original text,
+so it needs no parser. Run on its own, it is never compressed; inside a pipe or
+command list, the result is compressed again. For the JSON record, use
+`ktx get <id>`.
 
 ## Non-Negotiable Safety
 

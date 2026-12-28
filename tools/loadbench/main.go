@@ -1516,10 +1516,10 @@ func runBlockedReaderTarget(root string, runner processRunner, hookFixture, read
 		}
 	}()
 
+	var printed bytes.Buffer
 	firstByte := make(chan error, 1)
 	go func() {
-		var first [1]byte
-		_, err := io.ReadFull(readerStdout, first[:])
+		_, err := io.CopyN(&printed, readerStdout, 1)
 		firstByte <- err
 	}()
 	select {
@@ -1538,8 +1538,11 @@ func runBlockedReaderTarget(root string, runner processRunner, hookFixture, read
 	}
 
 	hook := runner.hook(environment.env, hookPayload(stableID(500001), hookFixture))
-	if _, err := io.Copy(io.Discard, readerStdout); err != nil {
+	if _, err := io.Copy(&printed, readerStdout); err != nil {
 		return blockedReaderTarget{}, fmt.Errorf("release blocked reader: %w", err)
+	}
+	if !bytes.Equal(printed.Bytes(), readerFixture.data) {
+		return blockedReaderTarget{}, fmt.Errorf("blocked reader printed %d bytes that differ from the %d-byte original", printed.Len(), len(readerFixture.data))
 	}
 	select {
 	case err := <-readerDone:

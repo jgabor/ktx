@@ -72,7 +72,8 @@ type RegisterOptions struct {
 	NeedsStdin bool
 
 	// PassthroughStdout signals that the verb writes its own raw
-	// output (raw JSON without an envelope for ktx read / ktx write;
+	// output (stored bytes for ktx read / ktx decompress; raw JSON
+	// without an envelope for ktx write / ktx compress;
 	// ktx run is a transparent proxy).
 	// The dispatcher still renders errors to stderr but does not
 	// impose any envelope on stdout.

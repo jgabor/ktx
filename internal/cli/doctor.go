@@ -187,11 +187,15 @@ func doctorLogic(args []string, format string, stdout, stderr io.Writer) (any, i
 	}
 
 	if report.Status == doctorStatusError {
-		// A failing check maps to ExitInternal (4). The choice between
-		// ExitInternal (4) and ExitUsage (1) is between "the system
-		// is broken" and "the user typed something wrong"; a failing
-		// check represents a system failure, not invalid user input.
-		return nil, ExitInternal
+		// The diagnosis itself worked, so a failing check is a negative
+		// result and not an error of this command.
+		var failed []string
+		for _, check := range report.Checks {
+			if check.Status == doctorStatusError {
+				failed = append(failed, check.Name)
+			}
+		}
+		return nil, reportNegativeResult(stderr, "doctor", "failed checks: "+strings.Join(failed, ", "), "read each check's detail in the report")
 	}
 	// "ok" and "degraded" both exit 0. Degraded means diagnosis completed
 	// and an actionable soft warning, such as a required supported upgrade,
@@ -217,21 +221,10 @@ func doctorLogic(args []string, format string, stdout, stderr io.Writer) (any, i
 // because doctor must inspect a database that may not yet exist
 // (the database_exists check is stat-only).
 func doctorCommandFunc(ctx *DispatchContext) (any, error) {
-	_, code := doctorLogic(ctx.Args, ctx.Format, ctx.Stdout, ctx.Stderr)
-	switch code {
-	case ExitOK:
-		return nil, nil
-	case ExitUsage:
-		return nil, exitWith(ExitUsage)
-	case ExitConflict:
-		return nil, exitWith(ExitConflict)
-	case ExitInternal:
-		return nil, exitWith(ExitInternal)
-	case ExitSchemaIncompatible:
-		return nil, exitWith(ExitSchemaIncompatible)
-	default:
-		return nil, internalError("ktx doctor: exit code %d", code)
+	if _, code := doctorLogic(ctx.Args, ctx.Format, ctx.Stdout, ctx.Stderr); code != ExitOK {
+		return nil, exitWith(code)
 	}
+	return nil, nil
 }
 
 // init registers `ktx doctor` with the dispatch module. After init
@@ -253,7 +246,7 @@ func init() {
 // inspect, so the report returns early with a single error check.
 //
 // Top-level status precedence (most severe wins):
-//  1. any check "error"    → top-level "error"    (exit ExitInternal)
+//  1. any check "error"    → top-level "error"    (exit 6, with a line on stderr naming the checks)
 //  2. any check "warning"  → top-level "degraded" (exit ExitOK — action may be required)
 //  3. all checks "ok"      → top-level "ok"       (exit ExitOK)
 //
@@ -645,6 +638,8 @@ func printDoctorHelp(w io.Writer) {
 	fmt.Fprintln(w, "  json (default)  structured report on stdout with status + per-check detail")
 	fmt.Fprintln(w, "  text            one-line-per-check summary suitable for terminals")
 	fmt.Fprintln(w)
+	fmt.Fprintln(w, "Use --format text when you only need to read the result; it is usually shorter.")
+	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Status values:")
 	fmt.Fprintln(w, "  ok        all checks passed")
 	fmt.Fprintln(w, "  degraded  one or more checks are warnings; post-readiness diagnosis completed")
@@ -655,8 +650,9 @@ func printDoctorHelp(w io.Writer) {
 	fmt.Fprintln(w, "  0  status: ok or degraded (post-readiness read-only diagnosis completed)")
 	fmt.Fprintln(w, "  1  usage error (invalid flag, unexpected argument)")
 	fmt.Fprintln(w, "  3  ambient runtime proof is missing or mismatched")
-	fmt.Fprintln(w, "  4  status: error, database unavailable, or KTX-owned deadline exhausted")
+	fmt.Fprintln(w, "  4  database unavailable, or KTX-owned deadline exhausted")
 	fmt.Fprintln(w, "  5  database schema is newer than this binary")
+	fmt.Fprintln(w, "  6  check completed, result negative: a check failed (status: error)")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Database path: KTX_DB env or $XDG_DATA_HOME/ktx/ktx.db (see 'ktx db path').")
 	fmt.Fprintln(w)

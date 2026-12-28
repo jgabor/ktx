@@ -68,7 +68,7 @@ func TestRemainingOwnedArguments(t *testing.T) {
 				{"plugin description then format", []string{"plugin", "add", "owned-test", "cat", "--description", "--format", "--format", "json"}, 0, "owned-test", ""},
 				{"plugin escaped", []string{"plugin", "add", "--", "owned-test", "--help"}, 0, "owned-test", ""},
 				{"plugin false help", []string{"plugin", "list", "--help=false"}, 0, "builtin", ""},
-				{"plugin unknown", []string{"plugin", "list", "--wat"}, 1, "", "unknown argument"},
+				{"plugin unknown", []string{"plugin", "list", "--wat"}, 1, "", "unexpected argument"},
 				{"format empty", []string{"stats", "--format="}, 1, "", "invalid --format"},
 				{"global format precedence", []string{"--format", "text", "stats"}, 0, "", ""},
 				{"local format precedence", []string{"--format", "text", "stats", "--format", "json"}, 0, "[]", ""},

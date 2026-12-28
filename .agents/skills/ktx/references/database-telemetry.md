@@ -140,7 +140,7 @@ savings are therefore probably lower. Compare `omitted_lines` with
 future-only explicit-collection evidence. It applies exact half-open UTC bounds
 in Go, uses wrapper-observed bytes only after byte-for-byte reconciliation with
 hook-owned source and artifact evidence, counts distinct followed cues, and
-requires closed run and continuity authority. Blocked evidence exits 3 after
+requires closed run and continuity authority. Blocked evidence exits 6 after
 emitting the complete report. Readiness can prepare a supported older schema;
 the query itself is read-only afterward.
 

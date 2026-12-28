@@ -73,7 +73,8 @@ func runListWith(args []string, opts Options, stdout, stderr io.Writer) int {
 //  2. If --help, render printListHelp and return.
 //  3. Validate --format is json or text.
 //  4. Reject trailing positionals.
-//  5. db.ListSessions() + db.SessionCostsRollups().
+//  5. Copy the database without text; ListSessions() + SessionCostsRollups()
+//     on the copy.
 //  6. Switch on format: text → printListText, default → json envelope.
 func listLogic(args []string, format string, db *dbpkg.DB, stdout io.Writer) (any, error) {
 	var showHelp bool
@@ -96,6 +97,16 @@ func listLogic(args []string, format string, db *dbpkg.DB, stdout io.Writer) (an
 		return nil, usageError("ktx list: unexpected argument %q", fs.Arg(0))
 	}
 
+	// Rolling up costs reads every recorded call. Work on a copy so that hooks
+	// do not wait for it. Errors stay wrapped so the dispatcher can still
+	// recognize a busy or newer database.
+	db, err := db.CopyWithoutText(dbpkg.TextFreeCopy{Tables: []dbpkg.CopiedTable{{
+		Name: "tool_calls", Columns: []string{"session_id", "tokens_in", "tokens_out", "cost", "model"},
+	}}})
+	if err != nil {
+		return nil, fmt.Errorf("ktx list: %w", err)
+	}
+	defer db.Close()
 	sessions, err := db.ListSessions()
 	if err != nil {
 		return nil, internalError("ktx list: list sessions: %v", err)

@@ -1,6 +1,5 @@
 // `ktx db` — the database namespace.
 //
-//	ktx db                    -> ktx db path (print current database path)
 //	ktx db path               -> print current database path
 //	ktx db --path <file> path -> print <file> (per-invocation override)
 //	ktx db migrate            -> migrate an existing database
@@ -147,9 +146,8 @@ func dbReportLogic(pathOverride string, args []string, stdout io.Writer) (any, e
 
 // dbPathLogic resolves the database path (precedence:
 // --path flag > KTX_DB env > $XDG_DATA_HOME/ktx/ktx.db) and prints it
-// on stdout. Output is the bare path so it pipes cleanly; the format
-// flag does not apply to I/O commands (ktx db path
-// reports the path, not a record).
+// on stdout. Output is the bare path so it pipes cleanly; --format is
+// rejected.
 func dbPathLogic(pathOverride string, stdout io.Writer) (any, error) {
 	path, err := dbpkg.ResolvePath(pathOverride)
 	if err != nil {
@@ -171,15 +169,14 @@ func dbCommandFunc(ctx *DispatchContext) (any, error) {
 	if !ok {
 		return nil, internalError("ktx db: command arguments were not parsed")
 	}
-	sub := "path"
-	rest := ctx.Args
-	if len(rest) > 0 {
-		sub, rest = rest[0], rest[1:]
-	}
+	sub, rest := ctx.Args[0], ctx.Args[1:]
 	switch sub {
 	case "path":
 		if len(rest) != 0 {
 			return nil, usageError("ktx db path: unexpected argument %q", rest[0])
+		}
+		if ctx.FormatSet {
+			return nil, rawOutputError("ktx db path")
 		}
 		return dbPathLogic(parsed.pathOverride, ctx.Stdout)
 	case "report":
@@ -252,7 +249,7 @@ func printDBHelp(w io.Writer) {
 	fmt.Fprintln(w, "Path precedence: --path flag > KTX_DB env > $XDG_DATA_HOME/ktx/ktx.db")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Subcommands:")
-	fmt.Fprintln(w, "  path    print the current database path (default when no subcommand given)")
+	fmt.Fprintln(w, "  path    print the current database path")
 	fmt.Fprintln(w, "  report  emit a read-only evidence report (--output <path>|-)")
 	fmt.Fprintln(w, "          output must not alias the source database by path, symlink, or hard link")
 	fmt.Fprintln(w, "          JSON report schema 3; outcome population is all tool calls")

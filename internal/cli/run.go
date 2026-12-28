@@ -441,6 +441,7 @@ func runCommandFunc(ctx *DispatchContext) (any, error) {
 // executeRun because its session lifetime is coupled to the child process.
 func init() {
 	Register("run", RegisterOptions{
+		ForwardsArgs:      true,
 		Description:       "wrap an agent invocation and record the session",
 		PassthroughStdout: true,
 		ParseArgs:         parseRunDispatchArgs,

@@ -33,13 +33,15 @@ type StatsRow struct {
 // and ID is authoritative. Calls whose output the runtime replaced are left
 // out because their delivered size is unknown.
 func (d *DB) StatsRows() ([]StatsRow, error) {
+	calls, err := d.readStatsCalls(nil)
+	if err != nil {
+		return nil, fmt.Errorf("db: stats: %w", err)
+	}
 	var result []StatsRow
-	if err := d.readStatsCalls(`TRUE`, nil, func(call statsCall) {
+	for _, call := range calls {
 		if row := call.row; !row.ReplacedByRuntime {
 			result = append(result, StatsRow{Tool: row.Tool, Input: row.Input, RawBytes: row.RawChars, DeliveredBytes: row.DeliveredChars})
 		}
-	}); err != nil {
-		return nil, fmt.Errorf("db: stats: %w", err)
 	}
 	return result, nil
 }
@@ -81,10 +83,8 @@ type StatsSummaryCacheRow struct {
 // most one artifact: earliest compressed timestamp, then smallest ID. A missing
 // artifact (or an anomalous artifact with NULL output) delivers the raw output.
 func (d *DB) StatsSummaryRows(from, to time.Time) ([]StatsSummaryRow, error) {
-	var calls []statsCall
-	if err := d.readStatsCalls(`tc.timestamp_unix_nano BETWEEN ? AND ?`, []any{from.UTC().UnixNano(), to.UTC().UnixNano()}, func(call statsCall) {
-		calls = append(calls, call)
-	}); err != nil {
+	calls, err := d.readStatsCalls(&statsRange{from: from.UTC().UnixNano(), to: to.UTC().UnixNano()})
+	if err != nil {
 		return nil, fmt.Errorf("db: stats summary: %w", err)
 	}
 	sort.Slice(calls, func(i, j int) bool { return calls[i].id < calls[j].id })

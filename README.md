@@ -129,7 +129,7 @@ Copy [`ktx.example.toml`](ktx.example.toml) to
 `$XDG_CONFIG_HOME/ktx/ktx.toml`, then check what is active:
 
 ```bash
-ktx config show --json
+ktx config show --format text
 ```
 
 After each tool call, the adapter hands the output to ktx. ktx saves the

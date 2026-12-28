@@ -7,7 +7,7 @@
 // m2_columns, bench_runs_table, id_format.
 //
 // Coverage:
-//   - missing DB → status=error, exit 4
+//   - missing DB → status=error, exit 6
 //   - healthy DB (fully migrated) → status=ok, exit 0
 //   - text mode → tabwriter-style summary, exit 0
 //   - unexpected positional arg → exit 1
@@ -106,7 +106,7 @@ func TestRunDoctorWith_HealthCheck(t *testing.T) {
 		}
 	})
 
-	t.Run("missing DB → status=error, exit 4", func(t *testing.T) {
+	t.Run("missing DB → status=error, exit 6", func(t *testing.T) {
 		// KTX_DB points at a path that does not exist; the
 		// parent directory is created lazily only when
 		// dbpkg.Open runs (which doctor does NOT do — the
@@ -116,8 +116,8 @@ func TestRunDoctorWith_HealthCheck(t *testing.T) {
 
 		var stdout, stderr bytes.Buffer
 		code := runDoctorWith(nil, Options{Format: FormatJSON}, &stdout, &stderr)
-		if code != ExitInternal {
-			t.Fatalf("exit code = %d, want %d (stderr=%q)", code, ExitInternal, stderr.String())
+		if code != ExitNegativeResult {
+			t.Fatalf("exit code = %d, want %d (stderr=%q)", code, ExitNegativeResult, stderr.String())
 		}
 		if !strings.Contains(stdout.String(), `"status":"error"`) {
 			t.Errorf("stdout missing status=error: %q", stdout.String())
@@ -216,7 +216,7 @@ func TestDoctorReadOnlySchemaMatrix(t *testing.T) {
 				})
 			},
 			wantStatus:  doctorStatusError,
-			wantCode:    ExitInternal,
+			wantCode:    ExitNegativeResult,
 			checkName:   "database_openable",
 			checkStatus: doctorStatusError,
 			detail:      "timestamp_unix_nano",
@@ -243,7 +243,7 @@ func TestDoctorReadOnlySchemaMatrix(t *testing.T) {
 				})
 			},
 			wantStatus:  doctorStatusError,
-			wantCode:    ExitInternal,
+			wantCode:    ExitNegativeResult,
 			checkName:   "database_openable",
 			checkStatus: doctorStatusError,
 			detail:      "tool",
@@ -256,7 +256,7 @@ func TestDoctorReadOnlySchemaMatrix(t *testing.T) {
 				}
 			},
 			wantStatus:  doctorStatusError,
-			wantCode:    ExitInternal,
+			wantCode:    ExitNegativeResult,
 			checkName:   "database_openable",
 			checkStatus: doctorStatusError,
 			detail:      "open",
@@ -323,8 +323,8 @@ func TestDoctorMissingDisposableDefaultIsNotCreated(t *testing.T) {
 	wantPath := filepath.Join(root, "data", "ktx", "ktx.db")
 	var stdout, stderr bytes.Buffer
 	code := runDoctorWith(nil, Options{Format: FormatJSON}, &stdout, &stderr)
-	if code != ExitInternal {
-		t.Fatalf("exit code = %d, want %d (stderr=%q)", code, ExitInternal, stderr.String())
+	if code != ExitNegativeResult {
+		t.Fatalf("exit code = %d, want %d (stderr=%q)", code, ExitNegativeResult, stderr.String())
 	}
 	report := decodeDoctorReport(t, stdout.Bytes())
 	if report.Path != wantPath {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"time"
 
 	"github.com/jgabor/ktx/internal/config"
@@ -280,8 +281,14 @@ func runBenchReplayImpl(db *dbpkg.DB, sessionID string, stdout, stderr io.Writer
 	}
 
 	if consistency == "FAIL" {
-		printError(stderr, internalError("ktx bench run --replay: consistency=FAIL (integrity=%v, parser_regression=%v)", integrityPass, parserRegressionPass), format)
-		return ExitInternal
+		var failed []string
+		if !integrityPass {
+			failed = append(failed, "the stream does not match its stored hash")
+		}
+		if !parserRegressionPass {
+			failed = append(failed, "the replayed tool call count differs from the recorded one")
+		}
+		return reportNegativeResult(stderr, "bench run", "replay FAIL: "+strings.Join(failed, "; "), "")
 	}
 	return ExitOK
 }

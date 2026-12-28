@@ -106,7 +106,7 @@ func getLogic(args []string, format string, db *dbpkg.DB, stdout io.Writer) (any
 	record, err := db.GetRecord(id)
 	if err != nil {
 		if errors.Is(err, dbpkg.ErrNotFound) {
-			return nil, notFoundError("ktx get: record %q not found", id)
+			return nil, missingIDError("ktx get", db, id, "tool call or session")
 		}
 		return nil, internalError("ktx get: get record: %v", err)
 	}

@@ -321,14 +321,14 @@ func TestRunBenchReportImpl_NonEmpty(t *testing.T) {
 // (above) and the runBenchRun flow (out of scope here —
 // bench run requires a published methodology and an agent binary).
 func TestRunBenchWith_Dispatch(t *testing.T) {
-	t.Run("no args prints help and exits 0", func(t *testing.T) {
+	t.Run("no args prints help on stderr and exits 1", func(t *testing.T) {
 		var stdout, stderr bytes.Buffer
 		code := runBenchWith(nil, Options{Format: FormatJSON}, &stdout, &stderr)
-		if code != ExitOK {
-			t.Fatalf("exit code = %d, want %d (stderr=%q)", code, ExitOK, stderr.String())
+		if code != ExitUsage {
+			t.Fatalf("exit code = %d, want %d (stderr=%q)", code, ExitUsage, stderr.String())
 		}
-		if !strings.Contains(stdout.String(), "ktx bench") {
-			t.Errorf("stdout missing ktx bench header: %q", stdout.String())
+		if stdout.Len() != 0 || !strings.Contains(stderr.String(), "ktx bench") {
+			t.Errorf("stdout = %q, stderr = %q, want help on stderr only", stdout.String(), stderr.String())
 		}
 	})
 

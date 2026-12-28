@@ -91,9 +91,10 @@ func TestStatsLiveValidationBlockedReportIsReadOnly(t *testing.T) {
 	}
 	var stdout, stderr bytes.Buffer
 	code := runDispatch("stats", []string{"live-validation", "--from", "2026-08-01T00:00:00Z", "--to", "2026-08-01T01:00:00Z", "--collection", "collectionabcdef", "--ingress", "run", "--candidate", "keep-ends:73:1", "--matrix", "../../tools/bench/evidence/targeted-residual-evidence-matrix.json", "--receipt", "../../tools/bench/evidence/targeted-residual-controlled-comparison.json"}, false, &stdout, &stderr)
-	if code != ExitConflict {
+	if code != ExitNegativeResult {
 		t.Fatalf("code=%d stdout=%s stderr=%s", code, stdout.String(), stderr.String())
 	}
+	assertNegativeResultLine(t, stderr.String(), "stats live-validation", "blocked by")
 	var report liveValidationReport
 	if err := json.Unmarshal(stdout.Bytes(), &report); err != nil {
 		t.Fatal(err)
@@ -136,7 +137,7 @@ func TestStatsLiveValidationReceiptMismatchBlocksRequiredFacts(t *testing.T) {
 	}
 	var stdout, stderr bytes.Buffer
 	code := runDispatch("stats", []string{"live-validation", "--from", "2026-08-01T00:00:00Z", "--to", "2026-08-01T01:00:00Z", "--collection", "collectionabcdef", "--ingress", "run", "--candidate", "keep-ends:73:1", "--matrix", "../../tools/bench/evidence/targeted-residual-evidence-matrix.json", "--receipt", path}, false, &stdout, &stderr)
-	if code != ExitConflict {
+	if code != ExitNegativeResult {
 		t.Fatalf("code=%d stderr=%s", code, stderr.String())
 	}
 	var report liveValidationReport
@@ -169,7 +170,7 @@ func TestStatsLiveValidationHelpIsDedicatedAndDBFree(t *testing.T) {
 	if code != ExitOK || stderr.Len() != 0 {
 		t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
 	}
-	for _, want := range []string{"ktx stats live-validation —", "Required flags:", "inclusive RFC3339 UTC bound", "exclusive RFC3339 UTC bound", "259200 seconds", "Controlled artifacts:", "--matrix PATH", "--receipt PATH", "exact pinned retained bytes", "qualified status", "blocked report", "byte-exact attempt rates", "  0  help shown", "  3  structured report", "  5  database schema"} {
+	for _, want := range []string{"ktx stats live-validation —", "Required flags:", "inclusive RFC3339 UTC bound", "exclusive RFC3339 UTC bound", "259200 seconds", "Controlled artifacts:", "--matrix PATH", "--receipt PATH", "exact pinned retained bytes", "qualified status", "blocked report", "byte-exact attempt rates", "  0  help shown", "  5  database schema", "  6  check completed, result negative"} {
 		if !strings.Contains(stdout.String(), want) {
 			t.Errorf("help missing %q: %s", want, stdout.String())
 		}
@@ -179,14 +180,6 @@ func TestStatsLiveValidationHelpIsDedicatedAndDBFree(t *testing.T) {
 	}
 	if _, err := os.Stat(dbPath); !os.IsNotExist(err) {
 		t.Fatalf("help created database: %v", err)
-	}
-}
-
-func TestStatsTopHelpDocumentsBlockedExit(t *testing.T) {
-	var out bytes.Buffer
-	printStatsHelp(&out)
-	if !strings.Contains(out.String(), "  3  structured live-validation report is blocked") {
-		t.Fatalf("top help missing blocked exit: %s", out.String())
 	}
 }
 

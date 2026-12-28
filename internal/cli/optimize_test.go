@@ -65,12 +65,17 @@ func optimizeInvoke(t *testing.T, args ...string) (int, string, string) {
 func optimizeRun(t *testing.T, args ...string) optimizeResult {
 	t.Helper()
 	code, out, stderr := optimizeInvoke(t, args...)
-	if code != ExitOK {
-		t.Fatalf("exit %d: %s", code, stderr)
-	}
 	var r optimizeResult
 	if err := json.Unmarshal([]byte(out), &r); err != nil {
-		t.Fatal(err)
+		t.Fatalf("exit %d: %v: %s", code, err, stderr)
+	}
+	want := ExitOK
+	if args := strings.Join(args, " "); !strings.HasPrefix(args, "show") && (r.Outcome == "blocked" || r.Outcome == "incomplete") {
+		want = ExitNegativeResult
+		assertNegativeResultLine(t, stderr, "optimize", r.Outcome)
+	}
+	if code != want {
+		t.Fatalf("exit %d, want %d for outcome %s: %s", code, want, r.Outcome, stderr)
 	}
 	if r.ApplyEligible || r.Outcome == "ready" || r.Scope.WorkloadEvidence || r.Cost.State != "unavailable" || r.RuntimeTokens.State != "unavailable" || r.Bounds.ProviderAttempts != 0 {
 		t.Fatalf("offline claim: %+v", r)

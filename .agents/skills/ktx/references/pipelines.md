@@ -11,7 +11,7 @@ Use the CLI for configured stage lists and routes:
 
 ```bash
 ktx config show --format json
-ktx plugin list --json
+ktx plugin list --format text
 ```
 
 `config show` lists routes in match order with every selector, in JSON and text.
@@ -30,7 +30,7 @@ plugin findings identify the effective last-writer-wins registration without
 showing command contents. Overrides own argument handling. No stage or plugin
 probe executes, no config directories are created, and valid config is not
 proof of plugin viability or observed traffic. Invalid/inaccessible config is
-an error finding (exit 4); warnings alone yield degraded (exit 0). Ordinary
+an error finding (exit 6); warnings alone yield degraded (exit 0). Ordinary
 missing-database findings do not hide config findings, but classified
 security/readiness errors retain their single error envelope and precedence.
 Doctor is read-only for current schemas, prepares supported older schemas, and
@@ -226,7 +226,7 @@ Before tightening a route, inspect representative retained originals and verify:
 
 ```bash
 ktx plugin add myfilter /absolute/path/to/filter --description "purpose"
-ktx plugin list --json
+ktx plugin list --format text
 ktx plugin remove myfilter
 ```
 
@@ -238,7 +238,7 @@ guards still apply, but they are not a sandbox or secret-redaction boundary.
 
 Plugin registration is last-writer-wins after built-ins. A user plugin named
 `head`, for example, shadows the built-in `head` stage until removed. Prefer
-unique names and inspect `ktx plugin list --json` for collisions before trusting
+unique names and inspect `ktx plugin list --format text` for collisions before trusting
 a familiar stage token.
 
 ## Identity and Retry Semantics

@@ -48,7 +48,7 @@ func TestOptimizeAbsentDefaultNextCommandExecutes(t *testing.T) {
 	}
 	var stdout, stderr bytes.Buffer
 	code := runWith(args, &stdout, &stderr)
-	if code != ExitOK {
+	if code != ExitNegativeResult {
 		t.Fatalf("generated command: %d %s", code, stderr.String())
 	}
 	var follow optimizeResult

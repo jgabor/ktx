@@ -307,8 +307,8 @@ ktx bench run --replay-file replay-v1.json
 ```
 
 Exit codes: cost or cache drift is informational and exits 0, an integrity or
-parser failure exits 4, and a missing session exits 2. File replay uses only
-the fixture and a controlled built-in pipeline; any divergence fails. Fixtures
+parser failure exits 6, and a missing session exits 2. File replay uses only
+the fixture and a controlled built-in pipeline; any divergence exits 6. Fixtures
 contain raw recorded stream data, so check them for secrets and personal data
 before sharing. The fixture format and refresh steps are in the
 [pipelines guide](guides/pipelines.md#portable-offline-replay).

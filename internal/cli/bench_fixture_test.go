@@ -352,10 +352,10 @@ func TestRunBenchReplayFileStrictVerificationEmitsEveryDivergence(t *testing.T) 
 			}
 			var stdout, stderr bytes.Buffer
 			code := runBenchReplayFile(path, &stdout, &stderr, FormatJSON)
-			if code != ExitInternal || !strings.Contains(stdout.String(), `"consistency":"FAIL"`) || !strings.Contains(stdout.String(), tt.field) ||
-				!strings.Contains(stderr.String(), `"failure_class":"replay-fixture-verification-failed"`) {
+			if code != ExitNegativeResult || !strings.Contains(stdout.String(), `"consistency":"FAIL"`) || !strings.Contains(stdout.String(), tt.field) {
 				t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
 			}
+			assertNegativeResultLine(t, stderr.String(), "bench run", "the fixture does not match its expected")
 		})
 	}
 }
@@ -441,7 +441,7 @@ func TestRetainedReplayFixtureGate(t *testing.T) {
 				t.Fatal(err)
 			}
 			code, evidence, diagnostics := runFixture(t, path)
-			if code == ExitOK {
+			if code != ExitNegativeResult {
 				t.Fatalf("strict fixture verification accepted %s divergence: %s", tt.name, evidence)
 			}
 			var envelope map[string]any
@@ -452,9 +452,7 @@ func TestRetainedReplayFixtureGate(t *testing.T) {
 			if envelope["consistency"] != "FAIL" || !ok || section[tt.field] != tt.want {
 				t.Fatalf("%s divergence evidence did not identify strict failure: stdout=%s stderr=%s", tt.name, evidence, diagnostics)
 			}
-			if !bytes.Contains(diagnostics, []byte(`"failure_class":"replay-fixture-verification-failed"`)) {
-				t.Fatalf("%s divergence diagnostics lack failure class: %s", tt.name, diagnostics)
-			}
+			assertNegativeResultLine(t, string(diagnostics), "bench run", "the fixture does not match its expected")
 		})
 	}
 
@@ -513,7 +511,7 @@ func TestRetainedReplayFixtureGate(t *testing.T) {
 			t.Fatal(err)
 		}
 		code, evidence, _ := runFixture(t, path)
-		if code != ExitInternal || !bytes.Contains(evidence, []byte(`"consistency":"FAIL"`)) {
+		if code != ExitNegativeResult || !bytes.Contains(evidence, []byte(`"consistency":"FAIL"`)) {
 			t.Fatalf("portable gate accepted drift that database replay treats informationally: code=%d evidence=%s", code, evidence)
 		}
 	})

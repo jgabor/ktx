@@ -37,7 +37,12 @@ establish native qualification. The terminal-only capability floor is below.
      `ktx db --path "$KTX_OWNED_DB" <subcommand>`.
 3. Prefer structured, bounded output:
    - Use `--format json` for automation and exact analysis.
-   - Use `--format text` for human inspection.
+   - When you only need to read a result, use `--format text` for `stats`,
+     `stats breakdown`, `stats refetch`, `doctor`, `config show`, and
+     `plugin list`; it is usually shorter. Keep JSON for `stats summary` and for
+     anything a program parses.
+   - Exit `6` means a check ran and answered no; stderr says why. It is not a
+     command error. See [exit codes](references/cli.md#exit-codes).
    - Raw I/O verbs such as `read`, `write`, `compress`, and `decompress` have
      command-specific output and do not accept a normal format flag.
 4. Use `ktx <command> --help` for documented public syntax not covered here.
@@ -148,7 +153,7 @@ runtime contract by token volume rather than averaging their percentages.
 OpenCode collection and half-open UTC window. It validates the pinned controlled
 candidate artifacts and fails closed on missing delivery, disposition, recovery,
 run closure, latency, or continuity authority. A blocked report is still emitted
-and exits 3. Do not run the explicit collection or migrate an operator database
+and exits 6. Do not run the explicit collection or migrate an operator database
 without separate authorization.
 
 ### Inspect records and model telemetry
@@ -164,10 +169,10 @@ ktx telemetry list --session <session-id> --limit 1000 --format json
 
 ```bash
 ktx db path
-ktx doctor --format json
+ktx doctor --format text
 ktx db report --output -
-ktx config show --format json
-ktx plugin list --json
+ktx config show --format text
+ktx plugin list --format text
 ```
 
 ### Optimize configuration

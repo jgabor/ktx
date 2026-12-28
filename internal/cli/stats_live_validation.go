@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 
 	dbpkg "github.com/jgabor/ktx/internal/db"
@@ -180,7 +181,7 @@ func parseStatsLiveArgs(args []string) (statsLiveArgs, error) {
 	return statsLiveArgs{from, to, collection, ingress, candidate, matrixPath, receiptPath}, nil
 }
 
-func statsLiveValidationLogic(args []string, format string, db *dbpkg.DB, stdout io.Writer) error {
+func statsLiveValidationLogic(args []string, format string, db *dbpkg.DB, stdout, stderr io.Writer) error {
 	parsed, err := parseStatsLiveArgs(args)
 	if err != nil {
 		return err
@@ -219,9 +220,39 @@ func statsLiveValidationLogic(args []string, format string, db *dbpkg.DB, stdout
 		_ = json.NewEncoder(stdout).Encode(r)
 	}
 	if r.Status == "blocked" {
-		return exitWith(ExitConflict)
+		return exitWith(reportNegativeResult(stderr, "stats live-validation", "blocked by "+strings.Join(r.blockedBy(), ", "), ""))
 	}
 	return nil
+}
+
+// blockedBy names the parts of a blocked report that block it.
+func (r liveValidationReport) blockedBy() []string {
+	var blocked []string
+	for _, part := range []struct {
+		name, state string
+		reasons     []string
+	}{
+		{"required facts", r.RequiredFacts.State, r.RequiredFacts.Reasons},
+		{"delivery", r.Delivery.Gate.State, r.Delivery.Gate.Reasons},
+		{"disposition", r.Disposition.Gate.State, r.Disposition.Gate.Reasons},
+		{"outcomes", r.Outcomes.State, r.Outcomes.Reasons},
+		{"recovery", r.Recovery.Gate.State, r.Recovery.Gate.Reasons},
+		{"tool call inflation", r.ToolCallInflation.Gate.State, r.ToolCallInflation.Gate.Reasons},
+		{"latency", r.Latency.Gate.State, r.Latency.Gate.Reasons},
+		{"continuity", r.Continuity.Gate.State, r.Continuity.Gate.Reasons},
+	} {
+		if part.state != "blocked" {
+			continue
+		}
+		if len(part.reasons) > 0 {
+			part.name += " (" + strings.Join(part.reasons, ", ") + ")"
+		}
+		blocked = append(blocked, part.name)
+	}
+	if len(blocked) == 0 {
+		blocked = append(blocked, "the window or artifacts in the report")
+	}
+	return blocked
 }
 
 func loadLiveMatrix(path string) (liveMatrix, liveValidationArtifact, error) {

@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-28
+
 ### Added
 
 - ktx supports OpenCode 2, from 2.5.1 on. The `@jgabor/ktx` package compresses tool output, records model steps and shows the statistics sidebar there, and one entry in OpenCode's `plugins` list loads both parts. The shell tool, which OpenCode 2 renamed to `shell`, is still recorded as `bash`, so `tool = "bash"` routes keep working. OpenCode's own notices, such as `Exit code: 1`, reach the model unchanged. Failed calls and calls from inside Code Mode are left alone. The [OpenCode guide](docs/guides/opencode-telemetry.md) describes what is recorded.

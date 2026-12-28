@@ -40,8 +40,6 @@ Open tasks follow their first appearance in the previous backlog. Pending gates 
 - [ ] [id:dvqkupvazl] [feature] Show recovery cost next to savings in `ktx stats`
 - [ ] [id:gzwgisdpzn] [discussion] Command surface pairs — Run a structured discussion and record whether ktx moves to text, pipe and JSON command pairs, how each pair behaves, and how existing callers migrate. → [Question](ARCHITECTURE.md#command-surface-pairs)
 - [ ] [id:qdqmzwhpqh] [feature] Record recovery attempts for every hook runtime
-- [ ] [id:zrssvfarjn] [task] Follow text recovery output in benchmark recovery checks
-- [ ] [id:fijdklqciz] [bug] Leave direct recovery calls out of offline savings estimates
 
 ## ✓ Resolved
 
@@ -107,3 +105,5 @@ Open tasks follow their first appearance in the previous backlog. Pending gates 
 - [x] [id:ydsocvbrqg] [feature] Leave runtime-replaced calls out of the saved share
 - [x] [id:gptamngdur] [bug] Never compress direct recovery command output
 - [x] [id:vtcfquhqxb] [feature] Print the raw output from `ktx read`
+- [x] [id:fijdklqciz] [bug] Leave direct recovery calls out of offline savings estimates
+- [x] [id:zrssvfarjn] [task] Follow text recovery output in benchmark recovery checks

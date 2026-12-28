@@ -6,6 +6,7 @@ record:
   title: Leave direct recovery calls out of offline savings estimates
   requirements:
     - "`ktx hook` never compresses a shell call whose whole command is `ktx read <id>`, `ktx get <id>` or `ktx decompress <id>`, but the offline paths that estimate its savings still run the pipeline on those calls. `ktx optimize`, `ktx bench run --replay` and `ktx bench screen` can therefore count savings the hook no longer makes."
+    - Portable fixture replay (`ktx bench run --replay-file`) keeps its frozen version 1 rule, which has no exception for recovery calls.
     - Give those paths the hook's rule from one shared check, and count such calls as intentional passthrough. `ktx compress <id>` keeps compressing whatever it is given, because the caller asked for it.
     - Retained archives, populations and optimization results stay valid as recorded. Use a new version of a report or methodology only if the meaning of its figures changes.
   acceptance:
@@ -22,12 +23,16 @@ record:
     gate: null
     queue_rank: 43
     order_reason: Follows the direct recovery exemption in the hook, before new replay or optimization evidence is collected.
-  status: open
+  status: resolved
   reconciliation:
     schema_version: agentera.todoReconciliation.v1
     public:
       present: true
       description: "[bug] Leave direct recovery calls out of offline savings estimates"
       severity: normal
-      status: open
-      order: 27
+      status: resolved
+      order: 61
+  lifecycle:
+    operation: resolve
+    reason: ktx hook, ktx optimize, ktx bench run --replay and ktx bench screen share one function that passes direct recovery calls through. Replay counts them in its byte totals and leaves them out of pipeline_runs, so no schema changed. Portable fixture version 1 and the retained-route check in optimize keep their rules, because changing them would alter retained results. Focused tests cover direct and compound calls on all three paths, mage check passed, and 14 local benchmark archives gave the same validation results before and after.
+    date: 2026-12-28

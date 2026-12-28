@@ -6,6 +6,10 @@
 
 - `[[route]]` rules accept `command_regex`, a Go regular expression matched anywhere in the command, so a route can cover commands like `cd x && cat AGENTS.md`. It combines with the other route fields, and an invalid pattern rejects the configuration. Use it for passthrough routes first, for example to keep instruction files whole. ktx v0.3.0 and older reject a configuration that contains this key, so upgrade ktx on every machine before you add it. The [pipelines guide](docs/guides/pipelines.md#matching-anywhere-in-a-command) has an example.
 
+### Fixed
+
+- `ktx config show` now prints each route's `subcommand`. Text output, which left routes out, lists them in match order with every match field.
+
 ## [0.3.0] - 2026-12-28
 
 ### Added

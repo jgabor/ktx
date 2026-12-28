@@ -33,14 +33,10 @@ func doctorPipelineChecks() []doctorCheck {
 		Detail: fmt.Sprintf("%s: %q; static configuration only, not observed traffic or plugin viability", state, path),
 	}}
 	for i, route := range cfg.Routes {
-		commandRegex := ""
-		if route.CommandRegex != nil {
-			commandRegex = route.CommandRegex.String()
-		}
 		checks = append(checks, doctorCheck{
 			Name: "pipeline_route", Status: doctorStatusOK,
-			Detail: fmt.Sprintf("route %d (first match wins): tool=%q command_prefix=%q command_regex=%q subcommand=%q exit_status=%q -> profile=%q stages=%s",
-				i+1, route.Tool, route.CommandPrefix, commandRegex, route.Subcommand, route.ExitStatus, route.Profile,
+			Detail: fmt.Sprintf("route %d (first match wins): %s -> profile=%q stages=%s",
+				i+1, routePredicates(route), route.Profile,
 				doctorStageList(cfg.Profiles[route.Profile].Stages)),
 		})
 	}

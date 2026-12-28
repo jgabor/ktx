@@ -7,15 +7,15 @@ configuration is opt-in at `$XDG_CONFIG_HOME/ktx/ktx.toml`. With no
 configuration, the `default` profile exists with no stages and output passes
 through unchanged.
 
-Use the CLI for configured stage lists and a partial route projection:
+Use the CLI for configured stage lists and routes:
 
 ```bash
 ktx config show --format json
 ktx plugin list --json
 ```
 
-`config show` does not report the loaded path, timeout, recovery-footer values,
-or route subcommands; text mode omits routes. It rejects an invalid configuration
+`config show` lists routes in match order with every selector, in JSON and text.
+It does not report the loaded path, timeout, or recovery-footer values. It rejects an invalid configuration
 rather than showing a partial projection. Inspect the selected `ktx.toml`
 directly for those safety-relevant fields and treat `config show` as partial, not
 proof of the complete resolved configuration.

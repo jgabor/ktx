@@ -152,14 +152,21 @@ func TestBenchCompareAndRankCheckTheCheckout(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, args := range [][]string{{"init", "-q"}, {"add", "."}, {"-c", "user.name=test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false", "commit", "-qm", "fixture"}} {
-		if output, err := exec.Command("git", append([]string{"-C", root}, args...)...).CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v %s", args, err, output)
-		}
+	digest, err := benchcontract.PluginFilesSHA256(filepath.Join(root, filepath.FromSlash(benchcontract.PluginSourceDir)), benchcontract.PluginFiles)
+	if err != nil {
+		t.Fatal(err)
 	}
+	// A real git would follow the GIT_DIR that a git hook exports to the
+	// repository being pushed, so the commands get a fake one.
+	commit := strings.Repeat("a", 40)
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\ncase \"$*\" in *' rev-parse '*) echo "+commit+";; *' status '*) ;; *) exit 99;; esac\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	// The fake image passes preflight and fails every agent launch.
 	docker := filepath.Join(t.TempDir(), "docker")
-	capabilities := `{"ktx_version":"v1.2.3","opencode_version":"` + benchcontract.RuntimeVersion + `",` + checkoutPluginCapabilities(t, root) + `,"event_collector_contract":"` + benchcontract.ContractVersion + `","explicit_session_ownership":true,"serialized_callbacks":true,"complete_interval_lifecycle":true,"epoch_tracking":true,"strict_acknowledgements":true,"exact_model_step_identity":true,"retained_duplicate_callbacks":true,"accepted_model_step_projection":true,"callback_queue_continuation":true,"fail_closed_interval_validation":true,"preflight_before_auth":true,"normalized_kinds":["collector_open","model_step","retry","compaction","interruption","other"]}`
+	capabilities := `{"ktx_version":"v1.2.3","opencode_version":"` + benchcontract.RuntimeVersion + `",` + pluginCapabilities(commit, digest) + `,"event_collector_contract":"` + benchcontract.ContractVersion + `","explicit_session_ownership":true,"serialized_callbacks":true,"complete_interval_lifecycle":true,"epoch_tracking":true,"strict_acknowledgements":true,"exact_model_step_identity":true,"retained_duplicate_callbacks":true,"accepted_model_step_projection":true,"callback_queue_continuation":true,"fail_closed_interval_validation":true,"preflight_before_auth":true,"normalized_kinds":["collector_open","model_step","retry","compaction","interruption","other"]}`
 	script := "#!/bin/sh\ncase \"$1\" in\nimage) echo sha256:" + strings.Repeat("a", 64) + ";;\nrm) exit 0;;\nrun) case \" $* \" in *' --capabilities '*) echo '" + capabilities + "';; *) exit 99;; esac;;\nesac\n"
 	if err := os.WriteFile(docker, []byte(script), 0o700); err != nil {
 		t.Fatal(err)

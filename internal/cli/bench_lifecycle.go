@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"text/tabwriter"
 
 	"github.com/jgabor/ktx/internal/experiment"
 )
@@ -104,12 +105,23 @@ func resolveExperiment(id string) (string, error) {
 	matches := paths[id]
 	switch len(matches) {
 	case 0:
-		return "", fmt.Errorf("experiment id not found: %s", id)
+		return "", fmt.Errorf("%w: %s", errExperimentNotFound, id)
 	case 1:
 		return matches[0], nil
 	default:
 		return "", fmt.Errorf("duplicate experiment id: %s", id)
 	}
+}
+
+var errExperimentNotFound = errors.New("experiment id not found")
+
+// experimentLookupError reports an unknown experiment ID as not found, like
+// every other ID, and any other lookup failure as a usage error.
+func experimentLookupError(command string, err error) *Error {
+	if errors.Is(err, errExperimentNotFound) {
+		return notFoundError("%s: %v", command, err)
+	}
+	return usageError("%s: %v", command, err)
 }
 
 func runBenchList(args []string, opts Options, stdout, stderr io.Writer) int {
@@ -122,6 +134,17 @@ func runBenchList(args []string, opts Options, stdout, stderr io.Writer) int {
 		printError(stderr, internalError("ktx bench list: %v", err), opts.Format)
 		return ExitInternal
 	}
+	if opts.Format == FormatText {
+		w := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
+		fmt.Fprintln(w, "ID\tSTATUS\tDETAIL")
+		for _, entry := range entries {
+			fmt.Fprintf(w, "%s\t%s\t%s\n", entry.ID, entry.Status, textCell(entry.Detail))
+		}
+		if err := w.Flush(); err != nil {
+			return ExitInternal
+		}
+		return ExitOK
+	}
 	return encodeExperimentJSON(stdout, entries)
 }
 
@@ -133,10 +156,15 @@ func runBenchShow(args []string, opts Options, stdout, stderr io.Writer) int {
 		printError(stderr, usageError("ktx bench show: usage: ktx bench show <id>"), opts.Format)
 		return ExitUsage
 	}
+	if opts.Format == FormatText && !*currentCost {
+		printError(stderr, jsonOnlyError("ktx bench show without --current-cost"), opts.Format)
+		return ExitUsage
+	}
 	dir, err := resolveExperiment(fs.Arg(0))
 	if err != nil {
-		printError(stderr, usageError("ktx bench show: %v", err), opts.Format)
-		return ExitUsage
+		lookupErr := experimentLookupError("ktx bench show", err)
+		printError(stderr, lookupErr, opts.Format)
+		return exitCodeOf(lookupErr)
 	}
 	manifest, err := readManifest(filepath.Join(dir, "manifest.json"))
 	if err != nil {
@@ -188,8 +216,9 @@ func runBenchSummarize(args []string, opts Options, stdout, stderr io.Writer) in
 	}
 	dir, err := resolveExperiment(args[0])
 	if err != nil {
-		printError(stderr, usageError("ktx bench summarize: %v", err), opts.Format)
-		return ExitUsage
+		lookupErr := experimentLookupError("ktx bench summarize", err)
+		printError(stderr, lookupErr, opts.Format)
+		return exitCodeOf(lookupErr)
 	}
 	regeneration, err := experiment.RegenerateSummary(dir)
 	if err != nil {

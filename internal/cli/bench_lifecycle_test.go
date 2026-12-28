@@ -66,14 +66,15 @@ func TestBenchLifecycleListsMalformedAndDuplicateManifests(t *testing.T) {
 	for _, test := range []struct {
 		id      string
 		message string
+		exit    int
 	}{
-		{id: "missing", message: "not found"},
-		{id: "../outside", message: "invalid experiment id"},
-		{id: "duplicate", message: "duplicate experiment id"},
+		{id: "missing", message: "not found", exit: ExitNotFound},
+		{id: "../outside", message: "invalid experiment id", exit: ExitUsage},
+		{id: "duplicate", message: "duplicate experiment id", exit: ExitUsage},
 	} {
 		stdout.Reset()
 		stderr.Reset()
-		if code := runBenchShow([]string{test.id}, Options{Format: FormatJSON}, &stdout, &stderr); code != ExitUsage {
+		if code := runBenchShow([]string{test.id}, Options{Format: FormatJSON}, &stdout, &stderr); code != test.exit {
 			t.Fatalf("show %q exit = %d, stderr = %s", test.id, code, stderr.String())
 		}
 		if !strings.Contains(stderr.String(), test.message) {

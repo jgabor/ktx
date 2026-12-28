@@ -85,7 +85,7 @@ recover_footer = true
 
 	original := "\x1b[31mError\x1b[0m: build started\nsee log for details\ncheck config\nrun tests\n"
 	tc := dbpkg.ToolCall{
-		ID:        "footsup01",
+		ID:        "footsupabxxxxxxx",
 		Tool:      "bash",
 		Input:     "make",
 		Output:    original,
@@ -122,7 +122,7 @@ func TestHook_ConfiguredEmptyInputCreatesNoArtifact(t *testing.T) {
 stages = ["json-compact"]
 recover_footer = true
 `)
-	tc := dbpkg.ToolCall{ID: "emptygate1", Tool: "read", Output: "", Timestamp: "2026-08-23T12:00:00Z"}
+	tc := dbpkg.ToolCall{ID: "emptygatebxxxxxx", Tool: "read", Output: "", Timestamp: "2026-08-23T12:00:00Z"}
 	payload, _ := json.Marshal(tc)
 	var stdout, stderr bytes.Buffer
 	if _, err := hookLogic(bytes.NewReader(payload), d, &stdout, &stderr); err != nil {
@@ -156,7 +156,7 @@ recover_footer = true
 	original := sb.String()
 
 	tc := dbpkg.ToolCall{
-		ID:        "footkeep01",
+		ID:        "footkeepabxxxxxx",
 		Tool:      "bash",
 		Input:     "build",
 		Output:    original,
@@ -196,7 +196,7 @@ recover_footer = true
 		t.Errorf("envelope output should start with the DB row content")
 	}
 
-	source, _ := d.GetToolCall("footkeep01")
+	source, _ := d.GetToolCall("footkeepabxxxxxx")
 	if source.Output != original {
 		t.Errorf("persisted original does not match input (reversibility)")
 	}
@@ -238,7 +238,7 @@ func TestHook_StructuredFallbackOmitsRecoveryFooter(t *testing.T) {
 	}{
 		{
 			name:     "flat",
-			idPrefix: "guardflat",
+			idPrefix: "guardflatxxxxxx",
 			payload: func(id, output string) []byte {
 				payload, err := json.Marshal(dbpkg.ToolCall{
 					ID: id, Tool: "read", Output: output, Timestamp: "2026-08-06T23:00:00Z",
@@ -277,7 +277,7 @@ stages = [%q]
 recover_footer = true
 `, shape.stages))
 
-				id := fmt.Sprintf("%s%04d", delivery.idPrefix, shapeIndex)
+				id := fmt.Sprintf("%s%c", delivery.idPrefix, 'a'+shapeIndex)
 				var stdout, stderr bytes.Buffer
 				if _, err := hookLogic(bytes.NewReader(delivery.payload(id, shape.input)), d, &stdout, &stderr); err != nil {
 					t.Fatalf("hookLogic: %v (stderr=%q)", err, stderr.String())
@@ -561,7 +561,7 @@ recover_footer = false
 	original := sb.String()
 
 	tc := dbpkg.ToolCall{
-		ID:        "footdis01",
+		ID:        "footdisabxxxxxxx",
 		Tool:      "bash",
 		Input:     "build",
 		Output:    original,
@@ -605,7 +605,7 @@ recover_footer = true
 
 	original := "hello\nline 2\nline 3\n"
 	tc := dbpkg.ToolCall{
-		ID:        "footnotrans01",
+		ID:        "footnotransabxxx",
 		Tool:      "bash",
 		Input:     "echo",
 		Output:    original,
@@ -653,7 +653,7 @@ recover_footer = true
 	original := sb.String()
 
 	tc := dbpkg.ToolCall{
-		ID:        "footorder01",
+		ID:        "footorderabxxxxx",
 		Tool:      "bash",
 		Input:     "build",
 		Output:    original,

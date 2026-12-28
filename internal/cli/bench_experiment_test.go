@@ -117,12 +117,13 @@ func TestBenchComparePreflightRejectsUnregisteredSelectorsBeforeEffects(t *testi
 	tests := []struct {
 		name string
 		args []string
+		exit int
 	}{
-		{"missing spec", []string{"--task", "crossfile-nav"}},
-		{"versioned spec", []string{"--spec", "exact-match-v1", "--task", "crossfile-nav"}},
-		{"path task", []string{"--spec", "exact-match", "--task", "tools/bench/tasks/crossfile-nav.toml"}},
-		{"unknown baseline", []string{"--spec", "exact-match", "--task", "crossfile-nav", "--baseline", "missing"}},
-		{"path candidate", []string{"--spec", "exact-match", "--task", "crossfile-nav", "--candidate", "tools/bench/pipelines/conservative-a.toml"}},
+		{"missing spec", []string{"--task", "crossfile-nav"}, ExitUsage},
+		{"versioned spec", []string{"--spec", "exact-match-v1", "--task", "crossfile-nav"}, ExitUsage},
+		{"path task", []string{"--spec", "exact-match", "--task", "tools/bench/tasks/crossfile-nav.toml"}, ExitUsage},
+		{"unknown baseline", []string{"--spec", "exact-match", "--task", "crossfile-nav", "--baseline", "missing"}, ExitNotFound},
+		{"path candidate", []string{"--spec", "exact-match", "--task", "crossfile-nav", "--candidate", "tools/bench/pipelines/conservative-a.toml"}, ExitUsage},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -132,7 +133,7 @@ func TestBenchComparePreflightRejectsUnregisteredSelectorsBeforeEffects(t *testi
 			var stdout, stderr bytes.Buffer
 			args := append([]string{"--preflight", "--repo-root", root}, test.args...)
 			code := runBenchCompare(args, Options{Format: FormatJSON}, &stdout, &stderr)
-			if code != ExitUsage {
+			if code != test.exit {
 				t.Fatalf("code = %d, stderr = %s", code, stderr.String())
 			}
 			if _, err := os.Stat(databasePath); !os.IsNotExist(err) {

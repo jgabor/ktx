@@ -1,0 +1,33 @@
+id: fijdklqciz
+artifact: todo
+record:
+  kind: bug
+  target_version: null
+  title: Leave direct recovery calls out of offline savings estimates
+  requirements:
+    - "`ktx hook` never compresses a shell call whose whole command is `ktx read <id>`, `ktx get <id>` or `ktx decompress <id>`, but the offline paths that estimate its savings still run the pipeline on those calls. `ktx optimize`, `ktx bench run --replay` and `ktx bench screen` can therefore count savings the hook no longer makes."
+    - Give those paths the hook's rule from one shared check, and count such calls as intentional passthrough. `ktx compress <id>` keeps compressing whatever it is given, because the caller asked for it.
+    - Retained archives, populations and optimization results stay valid as recorded. Use a new version of a report or methodology only if the meaning of its figures changes.
+  acceptance:
+    - Focused tests show that a direct recovery call adds equal baseline and compressed bytes in a replay and counts as intentional passthrough in a screen and in optimization, while a compound command that contains one still compresses.
+    - Retained archives give the same validation results before and after the change.
+    - Run focused tests and `mage check` with ambient KTX_DB unset; retain verification evidence.
+  release_blocker: false
+  severity: normal
+  readiness:
+    capability: build
+    reason: The hook rule is decided and shipped; the estimates only need to follow it.
+    dependencies: []
+    blocked: null
+    gate: null
+    queue_rank: 43
+    order_reason: Follows the direct recovery exemption in the hook, before new replay or optimization evidence is collected.
+  status: open
+  reconciliation:
+    schema_version: agentera.todoReconciliation.v1
+    public:
+      present: true
+      description: "[bug] Leave direct recovery calls out of offline savings estimates"
+      severity: normal
+      status: open
+      order: 27

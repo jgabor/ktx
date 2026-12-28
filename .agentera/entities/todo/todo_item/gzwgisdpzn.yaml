@@ -9,6 +9,11 @@ record:
     - Decide what `ktx write` accepts and records, whether a `ktx set` takes over the JSON sidecar ingress, and what `ktx read` does for session IDs in the final surface.
     - Decide whether compress and decompress read stdin, whether piped compression stores the original, and what the compressed JSON carries so decompress can resolve it.
     - Decide whether a `ktx prime` command is needed beside the bundled skill, and for which runtimes.
+    - "Meet the maintainer's rule of 2026-12-28: every ktx command is consistent in what it takes and what it prints, with no exception that requires knowing how ktx works inside. Record any exception that stays, and why."
+    - "Decide how commands treat the kinds of ID. Tool-call, session and compressed IDs look alike, but `ktx read` and `ktx compress` take a tool-call ID, `ktx decompress` takes a compressed ID, `ktx get` takes a tool-call or session ID, and the wrong kind usually reports only not found."
+    - "Decide whether recovery output may depend on how the command is typed. `ktx hook` leaves `ktx read <id>` alone and compresses `ktx read <id> | head`, and the recovery footer does not say so. Options include having the footer say to run the command on its own. A change here revisits the firm [recovery path decision](.agentera/entities/decisions/decision/hsgbnahzew.yaml), including its fixed footer text."
+    - "Decide what a command group does without a subcommand. `ktx db` prints a path, `ktx prices` fetches and rewrites the price cache, `ktx bench` prints help, and `ktx config`, `ktx plugin` and `ktx telemetry` exit with a usage error."
+    - "Decide one rule for output formats: which commands default to JSON, whether `ktx db path` and `ktx prices path` stay plain text, whether `--json` exists (only `ktx config show` and `ktx plugin list` accept it), and what `--format` does on commands that print stored bytes or an ID, which reject it after the command and ignore it before."
     - Decide how existing callers, docs and benchmarks migrate without manual steps, given the vision's promise of a stable command surface.
   acceptance:
     - The user concludes the discussion; the choice is recorded as a decision, the architectural question is removed, and only the selected follow-up work is added.

@@ -235,10 +235,21 @@ func runBenchReplayFile(path string, stdout, stderr io.Writer, format string) in
 		return ExitInternal
 	}
 	if evidence["consistency"] != "PASS" {
-		err := internalError("ktx bench run --replay-file: strict fixture verification failed")
-		err.Extra = map[string]any{"failure_class": "replay-fixture-verification-failed"}
-		printError(stderr, err, format)
-		return ExitInternal
+		var failed []string
+		for _, check := range []struct {
+			name string
+			pass bool
+		}{
+			{"integrity", evidence["integrity"].(map[string]any)["pass"].(bool)},
+			{"parser", evidence["parser_regression"].(map[string]any)["pass"].(bool)},
+			{"usage", !evidence["cost_drift"].(map[string]any)["detected"].(bool)},
+			{"compression", evidence["compression"].(map[string]any)["pass"].(bool)},
+		} {
+			if !check.pass {
+				failed = append(failed, check.name)
+			}
+		}
+		return reportNegativeResult(stderr, "bench run", "the fixture does not match its expected "+strings.Join(failed, ", "), "")
 	}
 	return ExitOK
 }

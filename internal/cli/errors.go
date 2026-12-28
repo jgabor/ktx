@@ -17,6 +17,7 @@ import (
 //	3 = conflict
 //	4 = internal
 //	5 = schema-incompatible
+//	6 = completed, negative result (not an error; see reportNegativeResult)
 const (
 	ExitOK                 = 0
 	ExitUsage              = 1
@@ -24,6 +25,7 @@ const (
 	ExitConflict           = 3
 	ExitInternal           = 4
 	ExitSchemaIncompatible = 5
+	ExitNegativeResult     = 6
 )
 
 // ErrorCode is the machine-readable failure class carried in the error

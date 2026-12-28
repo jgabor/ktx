@@ -27,20 +27,13 @@ import (
 // configCommandFunc is the dispatch entry point.
 func configCommandFunc(ctx *DispatchContext) (any, error) {
 	args := ctx.Args
-	if len(args) == 0 {
-		return nil, usageError("ktx config: missing subcommand; run 'ktx config --help'")
-	}
 	sub := args[0]
 	switch sub {
 	case "show":
-		format := ctx.Format
-		for _, arg := range args[1:] {
-			if arg != "--json" {
-				return nil, usageError("ktx config show: unexpected argument %q", arg)
-			}
-			format = FormatJSON
+		if len(args) > 1 {
+			return nil, unexpectedOrJSONFlagError("ktx config show", args[1])
 		}
-		return configShow(format, ctx.Stdout)
+		return configShow(ctx.Format, ctx.Stdout)
 	default:
 		return nil, usageError("ktx config: unknown subcommand %q; run 'ktx config --help'", sub)
 	}
@@ -203,6 +196,8 @@ func printConfigHelp(w io.Writer) {
 	fmt.Fprintln(w, "Format:")
 	fmt.Fprintln(w, "  json   {profiles:{default:{stages:[...], timeout, recover_footer}, ...}, routes:[...]}")
 	fmt.Fprintln(w, "  text   profile rows, then route rows in match order")
+	fmt.Fprintln(w)
+	fmt.Fprintln(w, "Use --format text when you only need to read the result; it is usually shorter.")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Example:")
 	fmt.Fprintln(w, "  ktx config show --format json")

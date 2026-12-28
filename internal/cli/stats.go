@@ -184,6 +184,7 @@ func validateStatsDispatchArgs(args []string, parsed statsParsedArgs) error {
 func init() {
 	Register("stats", RegisterOptions{
 		Subcommands:    []string{"breakdown", "live-validation", "refetch", "summary"},
+		RunsBare:       true,
 		Description:    "per-tool-call statistics ranked by delivered tokens",
 		DatabaseAccess: DatabaseReadOnly,
 		FormatDefault:  FormatJSON,
@@ -220,7 +221,7 @@ func statsCommandFunc(ctx *DispatchContext) (any, error) {
 				if parsed.LimitSet || parsed.WindowSet {
 					return nil, usageError("ktx stats live-validation: --limit and --window are not supported")
 				}
-				if err := statsLiveValidationLogic(ctx.Args[1:], ctx.Format, ctx.DB, ctx.Stdout); err != nil {
+				if err := statsLiveValidationLogic(ctx.Args[1:], ctx.Format, ctx.DB, ctx.Stdout, ctx.Stderr); err != nil {
 					return nil, err
 				}
 				return nil, nil
@@ -1079,10 +1080,11 @@ func printStatsHelp(w io.Writer) {
 	fmt.Fprintln(w, "  json (default)  structured JSON on stdout")
 	fmt.Fprintln(w, "  text            tab-aligned output")
 	fmt.Fprintln(w)
+	fmt.Fprintln(w, "Use --format text when you only need to read the result; it is usually shorter.")
+	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Exit codes:")
 	fmt.Fprintln(w, "  0  stats listed (may be empty)")
 	fmt.Fprintln(w, "  1  usage error (unknown flag, invalid --limit or --window)")
-	fmt.Fprintln(w, "  3  structured live-validation report is blocked")
 	fmt.Fprintln(w, "  4  internal error (database failure)")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Database path: KTX_DB env or $XDG_DATA_HOME/ktx/ktx.db (see 'ktx db path').")
@@ -1112,16 +1114,16 @@ func printStatsLiveValidationHelp(w io.Writer) {
 	fmt.Fprintln(w, "  --receipt PATH  default tools/bench/evidence/targeted-residual-controlled-comparison.json")
 	fmt.Fprintln(w, "Overrides select locations for the exact pinned retained bytes; hash mismatches block qualification.")
 	fmt.Fprintln(w)
-	fmt.Fprintln(w, "Every hard gate must pass for qualified status. Otherwise the complete structured blocked report is emitted before exit 3.")
+	fmt.Fprintln(w, "Every hard gate must pass for qualified status. Otherwise the complete structured blocked report is emitted before exit 6, and stderr names what blocks it.")
 	fmt.Fprintln(w, "Recovery reports identity coverage, distinct cue-follow, and authoritative byte-exact attempt rates separately.")
 	fmt.Fprintln(w, "After automatic readiness, the command is read-only and does not create or update persistent state.")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Exit codes:")
 	fmt.Fprintln(w, "  0  help shown or report qualified")
 	fmt.Fprintln(w, "  1  invalid flags, bounds, ingress, candidate, or artifact input")
-	fmt.Fprintln(w, "  3  structured report emitted with blocked qualification")
 	fmt.Fprintln(w, "  4  database or report failure")
 	fmt.Fprintln(w, "  5  database schema is newer than this binary")
+	fmt.Fprintln(w, "  6  check completed, result negative: the report is blocked")
 }
 
 func printStatsSummaryHelp(w io.Writer) {
@@ -1190,4 +1192,6 @@ func printStatsBreakdownHelp(w io.Writer) {
 	fmt.Fprintln(w, "  text            same current headline fields plus groups; no separate schema version")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Database path: KTX_DB env or $XDG_DATA_HOME/ktx/ktx.db (see 'ktx db path').")
+	fmt.Fprintln(w)
+	fmt.Fprintln(w, "Use --format text when you only need to read the result; it is usually shorter.")
 }

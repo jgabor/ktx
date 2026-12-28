@@ -71,15 +71,10 @@ func pricesLogic(args []string, format string, stdout, stderr io.Writer) (any, e
 	}
 
 	rest := fs.Args()
-	// Default subcommand is `update`. The namespace exists primarily
-	// to host the manual refresh hook; defaulting to update means
-	// `ktx prices` and `ktx prices update` are interchangeable, which
-	// matches the "no flag-only intent" pattern (subcommands,
-	// not flags).
-	sub := "update"
-	if len(rest) > 0 {
-		sub = rest[0]
+	if len(rest) == 0 {
+		return nil, usageError("ktx prices: missing subcommand; run 'ktx prices --help'")
 	}
+	sub := rest[0]
 
 	if len(rest) > 1 {
 		return nil, usageError("ktx prices %s: unexpected argument %q", sub, rest[1])
@@ -165,6 +160,9 @@ func pricesPathLogic(stdout io.Writer) (any, error) {
 // pricesCommandFunc applies the resolved output format to price-cache
 // operations. Price commands do not use the ktx database.
 func pricesCommandFunc(ctx *DispatchContext) (any, error) {
+	if ctx.FormatSet && ctx.Args[0] == "path" {
+		return nil, rawOutputError("ktx prices path")
+	}
 	return pricesLogic(ctx.Args, ctx.Format, ctx.Stdout, ctx.Stderr)
 }
 
@@ -208,7 +206,7 @@ func printPricesHelp(w io.Writer) {
 	fmt.Fprintln(w, "  1  usage error (invalid flag, unexpected argument)")
 	fmt.Fprintln(w, "  4  fetch failure (network error, non-2xx response, malformed JSON)")
 	fmt.Fprintln(w)
-	fmt.Fprintln(w, "Output format: json (default), text (--format text).")
+	fmt.Fprintln(w, "Output format of update: json (default), text (--format text). path prints the\npath as is and takes no --format.")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Run 'ktx --help' for the top-level command list.")
 }

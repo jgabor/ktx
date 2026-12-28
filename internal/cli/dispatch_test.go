@@ -158,7 +158,7 @@ func TestPublicDispatchContracts(t *testing.T) {
 			args []string
 			want int
 		}{
-			{name: "json", args: []string{"list", "--json"}, want: ExitOK},
+			{name: "json", args: []string{"list", "--json"}, want: ExitUsage},
 			{name: "unknown", args: []string{"list", "--typo"}, want: ExitUsage},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
@@ -501,8 +501,8 @@ func TestDispatch_FormatExtraction(t *testing.T) {
 	// asserts the fix (skip extractFormat when PassthroughStdout=true).
 	t.Run("PassthroughStdout preserves --format in ctx.Args", func(t *testing.T) {
 		var captured *DispatchContext
-		registerFor(t, "fmt_passthrough", RegisterOptions{PassthroughStdout: true},
-			captureVerb(t, "fmt_passthrough", RegisterOptions{PassthroughStdout: true}, &captured))
+		registerFor(t, "fmt_passthrough", RegisterOptions{PassthroughStdout: true, ForwardsArgs: true},
+			captureVerb(t, "fmt_passthrough", RegisterOptions{PassthroughStdout: true, ForwardsArgs: true}, &captured))
 		var stdout, stderr bytes.Buffer
 		args := []string{"opencode", "run", "--format", "json", "-m", "neuralwatt/glm-5.2-short-fast-flex", "What is 2+2?"}
 		code := runDispatch("fmt_passthrough", args, false, &stdout, &stderr)

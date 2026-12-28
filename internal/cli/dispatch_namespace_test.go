@@ -713,8 +713,8 @@ func TestRunWith_NamespaceRegistries(t *testing.T) {
 		{
 			var stdout, stderr bytes.Buffer
 			code := runWith([]string{"doctor"}, &stdout, &stderr)
-			if code != ExitInternal {
-				t.Errorf("ktx doctor (no DB): exit %d, want %d", code, ExitInternal)
+			if code != ExitNegativeResult {
+				t.Errorf("ktx doctor (no DB): exit %d, want %d", code, ExitNegativeResult)
 			}
 		}
 		// init: --help exits 0 with help on stdout.

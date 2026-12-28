@@ -102,7 +102,7 @@ func decompressLogic(args []string, db *dbpkg.DB, stdout io.Writer) (any, error)
 	comp, err := db.GetCompressed(compressedID)
 	if err != nil {
 		if errors.Is(err, dbpkg.ErrNotFound) {
-			return nil, notFoundError("ktx decompress: compressed %q not found", compressedID)
+			return nil, missingIDError("ktx decompress", db, compressedID, "compressed output")
 		}
 		return nil, internalError("ktx decompress: get compressed: %v", err)
 	}

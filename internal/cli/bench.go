@@ -63,15 +63,6 @@ func runBenchWith(args []string, opts Options, stdout, stderr io.Writer) int {
 // Subcommands render their own diagnostics and return their status through
 // benchSubToExit.
 func benchCommandFunc(ctx *DispatchContext) (any, error) {
-	if len(ctx.Args) == 1 && (ctx.Args[0] == "--help" || ctx.Args[0] == "-h") {
-		printBenchHelp(ctx.Stdout)
-		return nil, nil
-	}
-	if len(ctx.Args) == 0 {
-		printBenchHelp(ctx.Stdout)
-		return nil, nil
-	}
-
 	sub := ctx.Args[0]
 	tail := ctx.Args[1:]
 	if sub == "rank" && (strings.Join(tail, " ") == "--current-cost --help" || strings.Join(tail, " ") == "--help --current-cost" || strings.Join(tail, " ") == "--current-cost -h" || strings.Join(tail, " ") == "-h --current-cost") {
@@ -157,7 +148,7 @@ func printBenchHelp(w io.Writer) {
 	fmt.Fprintln(w, "      consistency headline comparing replay-derived metrics to the")
 	fmt.Fprintln(w, "      original bench_runs row when present. Parentless streams remain")
 	fmt.Fprintln(w, "      supported with comparison unavailable. PASS and informational")
-	fmt.Fprintln(w, "      usage/cost/cache DRIFT exit 0; integrity or parser FAIL exits 4.")
+	fmt.Fprintln(w, "      usage/cost/cache DRIFT exit 0; integrity or parser FAIL exits 6.")
 	fmt.Fprintln(w, "      Zero agent calls. A path-like value remains a session-id.")
 	fmt.Fprintln(w, "  run --replay-file <path>")
 	fmt.Fprintln(w, "      Strictly verify a portable fixture offline by explicit path. Version 1")
@@ -165,8 +156,8 @@ func printBenchHelp(w io.Writer) {
 	fmt.Fprintln(w, "      nullable usage, cost, and cache fields (absent differs from zero); and")
 	fmt.Fprintln(w, "      controlled built-in compression expectations. Malformed contracts exit 1")
 	fmt.Fprintln(w, "      with failure_class=invalid-replay-fixture and a correction. Expectation")
-	fmt.Fprintln(w, "      drift emits evidence and exits 4 with")
-	fmt.Fprintln(w, "      failure_class=replay-fixture-verification-failed. File replay never reads")
+	fmt.Fprintln(w, "      drift emits evidence and exits 6; stderr names")
+	fmt.Fprintln(w, "      the checks that failed. File replay never reads")
 	fmt.Fprintln(w, "      the database, user configuration, or plugins.")
 	fmt.Fprintln(w, "      The SHA-256 detects accidental content drift; it is not a defense")
 	fmt.Fprintln(w, "      against a committer changing both content and expectations.")
@@ -244,12 +235,13 @@ func printBenchHelp(w io.Writer) {
 	fmt.Fprintln(w, "Exit codes:")
 	fmt.Fprintln(w, "  0  success; database replay DRIFT is informational")
 	fmt.Fprintln(w, "  1  usage/contract error (wrong args, invalid format or fixture/source)")
-	fmt.Fprintln(w, "     or a completed validate, compare, rank or preflight whose target was not met")
 	fmt.Fprintln(w, "  2  not found (unknown spec, task, pipeline, experiment, campaign, report or")
 	fmt.Fprintln(w, "     recorded session ID)")
 	fmt.Fprintln(w, "  3  conflict (experiment or campaign ID already in use)")
 	fmt.Fprintln(w, "  4  internal/verification failure (Docker, image, auth, database, output,")
-	fmt.Fprintln(w, "     replay FAIL or fixture drift)")
+	fmt.Fprintln(w, "     writes)")
+	fmt.Fprintln(w, "  6  check completed, result negative: validate, compare, rank or preflight missed")
+	fmt.Fprintln(w, "     its target, or a replay did not match its evidence. stderr says why.")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Database path: KTX_DB env or $XDG_DATA_HOME/ktx/ktx.db (see 'ktx db path').")
 	fmt.Fprintln(w)
@@ -277,6 +269,10 @@ func printBenchSubcommandHelp(w io.Writer, sub string) bool {
 		return false
 	}
 	fmt.Fprintf(w, "Usage: %s\n\n%s\n\n%s\n", h.usage, h.effect, h.next)
+	if negative, ok := negativeResults["bench "+sub]; ok {
+		fmt.Fprintln(w)
+		printExitCodes(w, negative)
+	}
 	if sub == "compare" {
 		fmt.Fprintln(w, "\nTwo-attempt --read-description-treatment controls (see ktx bench --help):")
 		fmt.Fprintln(w, "  --first-arm baseline|candidate  Actual first arm; labels and treatment stay fixed.")

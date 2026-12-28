@@ -246,7 +246,7 @@ func compressCore(sourceID string, reg *pipeline.Registry, db *dbpkg.DB, stderr 
 	source, err := db.GetToolCall(sourceID)
 	if err != nil {
 		if errors.Is(err, dbpkg.ErrNotFound) {
-			return "", "", "", notFoundError("source tool_call %q not found", sourceID)
+			return "", "", "", missingIDError("ktx compress", db, sourceID, "tool call")
 		}
 		return "", "", "", internalError("get source: %v", err)
 	}

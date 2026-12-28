@@ -73,7 +73,7 @@ func TestOptimizeHelpAndOutcomeActions(t *testing.T) {
 	if code != 0 {
 		t.Fatal(stderr)
 	}
-	for _, required := range []string{"pipeline.default.stages", "before live preflight", "24 agent launches", "not provider requests or a USD cap", "OpenCode auth", "embedded", "Exit 0", "3 apply/rollback conflict", "never prompt"} {
+	for _, required := range []string{"pipeline.default.stages", "before live preflight", "24 agent launches", "not provider requests or a USD cap", "OpenCode auth", "embedded", "Exit codes:", "3  apply or rollback conflict", "6  check completed, result negative", "never prompt"} {
 		if !strings.Contains(help, required) {
 			t.Fatalf("undiscoverable contract: %s", required)
 		}

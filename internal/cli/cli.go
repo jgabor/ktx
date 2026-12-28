@@ -13,7 +13,7 @@
 // Exit codes:
 //
 //	0 = ok, 1 = usage, 2 = not-found, 3 = conflict, 4 = internal,
-//	5 = schema-incompatible
+//	5 = schema-incompatible, 6 = completed with a negative result
 package cli
 
 import (
@@ -35,7 +35,9 @@ const (
 // Options carries the parsed global flags to subcommands.
 type Options struct {
 	Format string
-	Quiet  bool
+	// FormatSet reports that --format was given before the command name.
+	FormatSet bool
+	Quiet     bool
 }
 
 // Run is the ktx entrypoint. It parses global flags, dispatches to the
@@ -74,10 +76,9 @@ func runWith(args []string, stdout, stderr io.Writer) int {
 	}
 
 	if len(rest) == 0 {
-		// No subcommand: show help. Friendlier than erroring; matches
-		// docker/kubectl convention.
-		printHelp(stdout)
-		return ExitOK
+		// Nothing was asked for, so a script must not take this for success.
+		printHelp(stderr)
+		return ExitUsage
 	}
 
 	name := rest[0]
@@ -124,6 +125,7 @@ func parseGlobalFlags(args []string) (parsedFlags, []string, error) {
 		return p, nil, usageError("%v", err)
 	}
 
+	fs.Visit(func(f *flag.Flag) { p.FormatSet = p.FormatSet || f.Name == "format" })
 	if p.Format != FormatJSON && p.Format != FormatText {
 		return p, nil, usageError("invalid --format %q: want %q or %q", p.Format, FormatJSON, FormatText)
 	}
@@ -145,6 +147,7 @@ func printHelp(w io.Writer) {
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Global flags:")
 	fmt.Fprintln(w, "  --format string   output format: text|json (default \"json\")")
+	fmt.Fprintln(w, "                    commands that print a raw value or stored bytes take none")
 	fmt.Fprintln(w, "  --quiet, -q       suppress run summary")
 	fmt.Fprintln(w, "  --help, -h        show help")
 	fmt.Fprintln(w, "  --version, -v     show version")
@@ -160,6 +163,9 @@ func printHelp(w io.Writer) {
 		}
 		fmt.Fprintf(w, "  %-8s %s\n", v.Name, v.Description)
 	}
+	fmt.Fprintln(w)
+	printExitCodes(w, "a check ran and answered no")
+	fmt.Fprintln(w, "     A line on stderr says why. The command itself worked.")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Logging:")
 	fmt.Fprintln(w, "  Optional [logs] requires level debug, info, warn, error, or off. An optional")

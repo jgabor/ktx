@@ -8,7 +8,7 @@
 // Subcommands:
 //
 //	ktx plugin add <name> <command> [--description <text>]
-//	ktx plugin list [--json]
+//	ktx plugin list [--format json|text]
 //	ktx plugin remove <name>
 //
 // Choice: structured editor over ktx.toml (single source of truth).
@@ -40,23 +40,16 @@ import (
 // subcommand handler based on the first positional arg.
 func pluginCommandFunc(ctx *DispatchContext) (any, error) {
 	args := ctx.Args
-	if len(args) == 0 {
-		return nil, usageError("ktx plugin: missing subcommand; run 'ktx plugin --help'")
-	}
 	sub := args[0]
 	subArgs := args[1:]
 	switch sub {
 	case "add":
 		return pluginAdd(subArgs, ctx.Format, ctx.Stdout)
 	case "list":
-		if len(subArgs) > 1 || (len(subArgs) == 1 && subArgs[0] != "--json") {
-			return nil, usageError("ktx plugin list: unknown argument %q", subArgs[0])
+		if len(subArgs) > 0 {
+			return nil, unexpectedOrJSONFlagError("ktx plugin list", subArgs[0])
 		}
-		format := ctx.Format
-		if len(subArgs) == 1 {
-			format = FormatJSON
-		}
-		return pluginList(format, ctx.Stdout)
+		return pluginList(ctx.Format, ctx.Stdout)
 	case "remove":
 		return pluginRemove(subArgs, ctx.Format, ctx.Stdout)
 	default:
@@ -307,6 +300,15 @@ func pluginRemove(args []string, format string, stdout io.Writer) (any, error) {
 	return nil, nil
 }
 
+// unexpectedOrJSONFlagError rejects an argument, and tells a caller of the
+// removed --json flag what to use instead.
+func unexpectedOrJSONFlagError(command, arg string) error {
+	if arg == "--json" {
+		return usageError("%s: --json is not supported; use --format json, which is the default", command)
+	}
+	return usageError("%s: unexpected argument %q", command, arg)
+}
+
 // textCell shows an empty table cell as "-".
 func textCell(value string) string {
 	if value == "" {
@@ -486,6 +488,9 @@ func printPluginHelp(w io.Writer) {
 	fmt.Fprintln(w, "Plugins are stored as [[plugin]] blocks in ktx.toml. A plugin extends")
 	fmt.Fprintln(w, "or overrides the compression pipeline by running an external command")
 	fmt.Fprintln(w, "(stdin=input bytes, stdout=output bytes).")
+	fmt.Fprintln(w)
+	fmt.Fprintln(w, "For list, use --format text when you only need to read the result; it is usually")
+	fmt.Fprintln(w, "shorter.")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Examples:")
 	fmt.Fprintln(w, "  ktx plugin add mycat /bin/cat --description \"passthrough\"")

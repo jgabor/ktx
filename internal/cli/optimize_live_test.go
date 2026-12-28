@@ -656,3 +656,15 @@ func TestOptimizeLiveBinaryIdentity(t *testing.T) {
 		})
 	}
 }
+
+func TestOptimizeNextStepKeepsRetainedEvidence(t *testing.T) {
+	development, args, runner, fake := optimizeLiveFixture(t)
+	fake.tamper = "manifest"
+	r, err := qualifyOptimize(context.Background(), development, args, runner, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := r.nextStep(); !strings.HasPrefix(got, "see the error above, then run `ktx optimize show "+r.ID) {
+		t.Fatalf("next step = %q", got)
+	}
+}

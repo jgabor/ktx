@@ -85,7 +85,7 @@ func TestBenchComparePreflightIsDBFreeAndKeepsMachineOutputSeparated(t *testing.
 		if !ok || len(reasons) != 1 || reasons[0] != "image_capability_unavailable" {
 			t.Fatalf("reasons = %#v", report["reasons"])
 		}
-		if !strings.Contains(stderr.String(), "image_capability_unavailable: ") || !strings.Contains(stderr.String(), "image unavailable") {
+		if !strings.Contains(stderr.String(), "image_capability_unavailable: ") || !strings.Contains(stderr.String(), "image unavailable") || !strings.Contains(stderr.String(), "Next: see the error above, then run --preflight again.") {
 			t.Fatalf("stderr = %q, want the Docker error", stderr.String())
 		}
 		assertDatabaseUntouched(t, databasePath)

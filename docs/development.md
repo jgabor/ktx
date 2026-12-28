@@ -64,6 +64,12 @@ Mage targets give each run its own throwaway `HOME` and XDG folders, unset
 caches separate. The
 [database safety contract](reference/database-safety.md) spells out the rules.
 
+The targets also clear the variables that point git at a repository, such as
+`GIT_DIR`. Git hooks export them, and `mage test` runs in the pre-push hook, so a
+test that calls git in a temporary folder would otherwise change your checkout.
+A direct `go test` has no such protection: tests should use a fake `git`, or
+clear these variables for the git commands they run.
+
 ### Extra engineering evidence
 
 For a deeper, optional check, run

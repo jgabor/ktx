@@ -105,6 +105,19 @@ type PreflightReport struct {
 	EventCollectorContract string   `json:"event_collector_contract,omitempty"`
 	PricingSHA256          string   `json:"pricing_sha256,omitempty"`
 	Reasons                []string `json:"reasons"`
+
+	// cause explains an unavailable plugin source or image. It can hold local
+	// paths and command output, so it stays out of the report's JSON.
+	cause error
+}
+
+// failure joins the reason codes, followed by the cause when there is one.
+func (report PreflightReport) failure() string {
+	reasons := strings.Join(report.Reasons, "; ")
+	if report.cause == nil {
+		return reasons
+	}
+	return reasons + ": " + ErrorText(report.cause)
 }
 
 var errLocalCollectorContract = errors.New("local collector source contract mismatch")
@@ -142,7 +155,7 @@ func (runner *Runner) Compare(ctx context.Context, options CompareOptions) (stri
 		return "", nil, 2, err
 	}
 	if !preflight.Eligible {
-		return "", nil, 2, fmt.Errorf("benchmark preflight failed: %s", strings.Join(preflight.Reasons, "; "))
+		return "", nil, 2, fmt.Errorf("benchmark preflight failed: %s", preflight.failure())
 	}
 	if err := runner.preparePaidRun(&options); err != nil {
 		return "", nil, 2, err
@@ -553,6 +566,9 @@ func (runner *Runner) Preflight(ctx context.Context, options CompareOptions) (Pr
 		}
 	}
 	report, _, err := runner.preflightPrepared(ctx, options)
+	if err == nil && report.cause != nil {
+		fmt.Fprintf(runner.diagnosticWriter(), "benchmark preflight failed: %s\n", report.failure())
+	}
 	return report, err
 }
 
@@ -601,7 +617,7 @@ func (runner *Runner) preflightPrepared(ctx context.Context, options CompareOpti
 		if ctx.Err() != nil || errors.Is(err, errProcessGroupUnsupported) {
 			return report, benchmarkRuntime{}, err
 		}
-		report.Reasons = append(report.Reasons, "plugin_source_unavailable")
+		report.Reasons, report.cause = append(report.Reasons, "plugin_source_unavailable"), err
 		return report, benchmarkRuntime{}, nil
 	}
 	if options.BuildImage {
@@ -621,7 +637,7 @@ func (runner *Runner) preflightPrepared(ctx context.Context, options CompareOpti
 		if ctx.Err() != nil || errors.Is(err, errContainerCleanup) || errors.Is(err, errInspectionResponseSize) {
 			return report, benchmarkRuntime{}, err
 		}
-		report.Reasons = append(report.Reasons, "image_capability_unavailable")
+		report.Reasons, report.cause = append(report.Reasons, "image_capability_unavailable"), err
 		return report, benchmarkRuntime{}, nil
 	}
 	report.KTXVersion, report.OpenCodeVersion, report.EventCollectorContract = capabilities.KTXVersion, capabilities.OpenCodeVersion, capabilities.EventCollectorContract

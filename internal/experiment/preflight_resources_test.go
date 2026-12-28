@@ -3,6 +3,7 @@ package experiment
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"io"
 	"os"
 	"path/filepath"
@@ -125,5 +126,61 @@ func TestPreflightProbeResources(t *testing.T) {
 	}
 	if executor.calls != 3 {
 		t.Fatalf("calls=%d", executor.calls)
+	}
+}
+
+// failingProbe fails one preflight command and lets fakeExecutor answer the rest.
+func failingProbe(program, stderr string) CommandExecutor {
+	fake := &fakeExecutor{}
+	return responseExecutor(func(ctx context.Context, command Command) (CommandResult, error) {
+		if command.Args[0] == program {
+			_, err := io.WriteString(command.Stderr, stderr)
+			return CommandResult{ExitCode: 1}, err
+		}
+		return fake.Run(ctx, command)
+	})
+}
+
+func TestPreflightShowsUnavailableCause(t *testing.T) {
+	repo, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ name, program, stderr, reason, want string }{
+		{"plugin source", "git", "fatal: not a git repository", "plugin_source_unavailable", "fatal: not a git repository"},
+		{"image", "docker", "Error: No such image: fake", "image_capability_unavailable", "Error: No such image: fake"},
+		{"noisy image", "docker", "\x1b[31mred\r" + strings.Repeat("x", 128<<10), "image_capability_unavailable", "[31mred"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			isolateExecutionIdentityTest(t)
+			var diagnostics bytes.Buffer
+			runner := &Runner{Executor: failingProbe(tc.program, tc.stderr), Diagnostics: &diagnostics}
+			dataDir := filepath.Join(t.TempDir(), "experiments")
+			options := CompareOptions{DockerBin: "docker", Image: "fake", RepoRoot: repo, DataDir: dataDir, ExperimentID: "cause", Model: "openai/test", RegisteredInputs: true, MethodologyPath: "prompt-cache-token-hit-rate", Task: Task{ID: "test", Prompt: "test", ExpectedOutput: stringPointer("done")}}
+
+			report, err := runner.Preflight(context.Background(), options)
+			if err != nil || report.Eligible || strings.Join(report.Reasons, ",") != tc.reason {
+				t.Fatalf("report=%+v err=%v", report, err)
+			}
+			encoded, err := json.Marshal(report)
+			if err != nil || strings.Contains(string(encoded), tc.want) || strings.Contains(string(encoded), "cause") {
+				t.Fatalf("report JSON carries the cause: %s %v", encoded, err)
+			}
+			_, _, code, err := runner.Compare(context.Background(), options)
+			if err == nil || code != 2 {
+				t.Fatalf("code=%d err=%v", code, err)
+			}
+			for surface, text := range map[string]string{"preflight diagnostics": diagnostics.String(), "compare error": err.Error()} {
+				if !strings.Contains(text, tc.reason+": ") || !strings.Contains(text, tc.want) {
+					t.Errorf("%s hides the cause: %.300q", surface, text)
+				}
+				if len(text) > 5<<10 || strings.ContainsAny(text, "\x1b\r") {
+					t.Errorf("%s is unbounded or has control characters: %d bytes", surface, len(text))
+				}
+			}
+			if _, err := os.Stat(dataDir); !os.IsNotExist(err) {
+				t.Errorf("failed preflight created experiment data: %v", err)
+			}
+		})
 	}
 }

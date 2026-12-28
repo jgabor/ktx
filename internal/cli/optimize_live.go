@@ -225,6 +225,9 @@ func qualifyOptimize(ctx context.Context, development optimizeResult, args optim
 		} else {
 			r.Outcome = "blocked"
 			r.Reasons = []string{"benchmark_preflight_or_evidence_failed"}
+			// The result is retained, and the error can quote local paths and
+			// command output, so only stderr gets it.
+			fmt.Fprintf(diagnostics, "ktx optimize: live benchmark failed: %s\n", experiment.ErrorText(compareErr))
 		}
 	} else if code != 0 || r.Live.AttemptsAdmitted >= args.maxAttempts {
 		r.Reasons = []string{"attempt_bound_exhausted_or_target_unmet"}

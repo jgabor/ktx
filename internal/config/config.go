@@ -31,6 +31,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/BurntSushi/toml"
@@ -178,6 +180,9 @@ type ParseError struct {
 
 // Error implements the error interface.
 func (e *ParseError) Error() string {
+	if e.Line == 0 {
+		return fmt.Sprintf("ktx.toml %s: %s", e.Path, e.Msg)
+	}
 	return fmt.Sprintf("ktx.toml %s:%d: %s", e.Path, e.Line, e.Msg)
 }
 
@@ -414,6 +419,26 @@ type tomlRoute struct {
 	Profile       string `toml:"profile"`
 }
 
+// typeMismatch matches the decoder's message for a value of the wrong type,
+// which carries its line only as text.
+var typeMismatch = regexp.MustCompile(`^toml: line (\d+) \(last key "([^"]*)"\): (.*)$`)
+
+// typeMismatchError converts a decoder type error to a ParseError. The decoder
+// finds a key's line by name, so a key in a repeated [[route]] or [[plugin]]
+// block gets the line of the last block that sets it. That line can be wrong,
+// so it is left out.
+func typeMismatchError(err error, routes, plugins int) *ParseError {
+	m := typeMismatch.FindStringSubmatch(err.Error())
+	if m == nil {
+		return &ParseError{Msg: err.Error()}
+	}
+	line, _ := strconv.Atoi(m[1])
+	if key := m[2]; routes > 1 && strings.HasPrefix(key, "route.") || plugins > 1 && strings.HasPrefix(key, "plugin.") {
+		line = 0
+	}
+	return &ParseError{Line: line, Msg: fmt.Sprintf("setting %q: %s", m[2], m[3])}
+}
+
 // parse decodes TOML bytes into a Config using BurntSushi/toml. A
 // syntax error is wrapped in a *ParseError preserving the line number
 // and message from BurntSushi's ParseError so the CLI layer's error
@@ -431,7 +456,7 @@ func parse(data []byte) (*Config, error) {
 				Msg:  pe.Message,
 			}
 		}
-		return nil, &ParseError{Line: 0, Msg: err.Error()}
+		return nil, typeMismatchError(err, len(decoded.Route), len(decoded.Plugin))
 	}
 	for _, key := range metadata.Undecoded() {
 		// Logging is independently validated by LoadLogs; invalid logging

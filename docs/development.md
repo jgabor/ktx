@@ -137,7 +137,7 @@ pack job built and checked on the tagged commit.
    package that is already on the registry
    ([`npm trust`](https://docs.npmjs.com/cli/v11/commands/npm-trust): "The
    package you're configuring must already exist on the npm registry"), and
-   `@jgabor/ktx` is not there yet. Commit the changelog move from step 1 of
+   `@jgabor/ktx` needed this once, for v0.2.0. Commit the changelog move from step 1 of
    [Each release](#each-release), then publish the first release from its tag
    before you push the tag:
 

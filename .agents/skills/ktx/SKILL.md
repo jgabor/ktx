@@ -126,13 +126,17 @@ descendant cleanup, caller preservation, and interrupted evidence behavior.
 ktx stats --limit 10 --format text
 ktx stats summary --window 72h --format json
 ktx stats breakdown --window 72h --format json
+ktx stats refetch --window 72h --format json
 ktx stats live-validation --from <UTC> --to <UTC> --collection <id> --ingress run --candidate keep-ends:73:1 --format json
 ```
 
 `stats` ranks residual delivered context. `stats summary` is the compact,
 versioned report over one interval. `stats breakdown` reports bounded,
 token-weighted delivery groups by safe command dimensions, profile, route,
-disposition, and output-size band; it omits model-step telemetry. Tool-call/
+disposition, and output-size band; it omits model-step telemetry. `stats refetch`
+estimates how much cut output was fetched again and the net savings after that;
+it misses reads outside recorded tools, so real net savings are probably lower.
+Tool-call/
 artifact and model-telemetry views are queried independently without cross-view
 transactional consistency; they may originate from the same wrapper stream or
 from separate adapter callbacks. Summary `prompt_cache_token_hit_rate_pct` is

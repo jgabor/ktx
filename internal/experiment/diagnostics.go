@@ -2,8 +2,27 @@ package experiment
 
 import (
 	"io"
+	"strings"
 	"sync"
+	"unicode"
 )
+
+const maxErrorTextBytes = 4 << 10
+
+// ErrorText renders err for a terminal or an error message. Errors can quote
+// command output, so it drops control characters and limits the length.
+func ErrorText(err error) string {
+	text := strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) && r != '\n' && r != '\t' {
+			return -1
+		}
+		return r
+	}, err.Error())
+	if len(text) > maxErrorTextBytes {
+		text = strings.ToValidUTF8(text[:maxErrorTextBytes], "") + " [truncated]"
+	}
+	return strings.TrimSpace(text)
+}
 
 // Diagnostic output is not evidence or a parsed command response. Drain excess
 // bytes without retaining them or changing the command's exit status.

@@ -106,6 +106,35 @@ func validateRegistrationKeys(decoder *json.Decoder, shape reflect.Type) error {
 	return err
 }
 
+// runtimeConfigDecodeError wraps a decoding error, which can quote keys and
+// values from the file.
+type runtimeConfigDecodeError struct{ err error }
+
+func (e *runtimeConfigDecodeError) Error() string {
+	return "invalid runtime configuration: " + e.err.Error()
+}
+
+func (e *runtimeConfigDecodeError) Unwrap() error { return e.err }
+
+// runtimeConfigProblem names the kind of problem without quoting the file,
+// which can hold credentials.
+func runtimeConfigProblem(err error) error {
+	var decode *runtimeConfigDecodeError
+	if !errors.As(err, &decode) {
+		return err
+	}
+	var syntax *json.SyntaxError
+	var wrongType *json.UnmarshalTypeError
+	switch {
+	case errors.As(err, &syntax), errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
+		return errors.New("not valid JSON")
+	case errors.As(err, &wrongType):
+		return errors.New("a value has the wrong type")
+	default:
+		return errors.New("unsupported or duplicate key, or extra content")
+	}
+}
+
 // OpenCode substitutes these tokens in raw text, before JSON escape decoding.
 var runtimeConfigReference = regexp.MustCompile(`\{(?:env|file):[^}]+\}`)
 
@@ -127,7 +156,7 @@ func validateRuntimeConfig(data []byte, selectedModel, selectedVariant string) e
 		} `json:"provider"`
 	}
 	if err := decodeStrict(data, &config); err != nil {
-		return fmt.Errorf("invalid runtime configuration: %w", err)
+		return &runtimeConfigDecodeError{err}
 	}
 	if len(config.Provider) != 1 {
 		return errors.New("runtime configuration requires exactly one provider")

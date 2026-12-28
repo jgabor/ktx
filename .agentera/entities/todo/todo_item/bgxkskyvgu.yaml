@@ -19,12 +19,16 @@ record:
     gate: null
     queue_rank: 29
     order_reason: Claude Code adapter work after the recorded adapter decision.
-  status: open
+  status: resolved
   reconciliation:
     schema_version: agentera.todoReconciliation.v1
     public:
       present: true
       description: "[feature] Claude Code PostToolUse ingress — Accept `ktx hook --runtime claude-code`, trust schema-conforming Bash payloads with open extra fields, and replace only `stdout` through `updatedToolOutput`. → [Ingress](ARCHITECTURE.md#ingress)"
       severity: normal
-      status: open
-      order: 17
+      status: resolved
+      order: 63
+  lifecycle:
+    operation: resolve
+    reason: "`ktx hook --runtime claude-code` has shipped since v0.1.0. It trusts Bash PostToolUse payloads that match the schema, allows unknown extra fields, derives a stable identity, counts interrupted calls as unknown, and replaces only stdout through updatedToolOutput. Background, image, interrupted, and non-string results are recorded as passthrough without running the pipeline, and the hook never exits with status 2. Focused hook tests cover each point, and a smoke test with a built binary replaced only stdout."
+    date: 2026-12-28

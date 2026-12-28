@@ -1892,7 +1892,9 @@ extra file changes the hash.
 and `opencode_plugins`, the plugins OpenCode would load from the global server
 and TUI configuration and plugin folders. Preflight first hashes the checkout's
 `tools/bench/opencode-plugin` files and reads its `git rev-parse HEAD`, failing with
-`plugin_source_unavailable` when either is missing. It then rejects an image
+`plugin_source_unavailable` when either is missing. `--preflight` prints the
+cause of a failure to read an input, the checkout, or the image on stderr;
+`compare` and `rank` include it in their error. It then rejects an image
 without these fields (`binary_or_plugin_identity_missing`), with any plugin
 besides the one folder (`plugin_not_unique`), or whose package commit differs
 from the binary's commit (`plugin_binary_commit_mismatch`), and names each

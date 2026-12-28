@@ -105,6 +105,32 @@ type PreflightReport struct {
 	EventCollectorContract string   `json:"event_collector_contract,omitempty"`
 	PricingSHA256          string   `json:"pricing_sha256,omitempty"`
 	Reasons                []string `json:"reasons"`
+
+	// cause explains the reason code. It can hold local paths and command
+	// output, so it stays out of the report's JSON.
+	cause error
+}
+
+func (report *PreflightReport) fail(reason string, cause error) {
+	report.Reasons, report.cause = append(report.Reasons, reason), cause
+}
+
+// namedFileError adds path to err unless err already names a file.
+func namedFileError(path string, err error) error {
+	var named *os.PathError
+	if errors.As(err, &named) {
+		return err
+	}
+	return fmt.Errorf("%s: %w", path, err)
+}
+
+// failure joins the reason codes, followed by the cause when there is one.
+func (report PreflightReport) failure() string {
+	reasons := strings.Join(report.Reasons, "; ")
+	if report.cause == nil {
+		return reasons
+	}
+	return reasons + ": " + ErrorText(report.cause)
 }
 
 var errLocalCollectorContract = errors.New("local collector source contract mismatch")
@@ -145,7 +171,7 @@ func (runner *Runner) Compare(ctx context.Context, options CompareOptions) (stri
 		return "", nil, 2, err
 	}
 	if !preflight.Eligible {
-		err := fmt.Errorf("benchmark preflight failed: %s", strings.Join(preflight.Reasons, "; "))
+		err := fmt.Errorf("benchmark preflight failed: %s", preflight.failure())
 		if slices.ContainsFunc(preflight.Reasons, func(reason string) bool { return preflightInputReasons[reason] }) {
 			err = asInputError(err)
 		}
@@ -560,6 +586,9 @@ func (runner *Runner) Preflight(ctx context.Context, options CompareOptions) (Pr
 		}
 	}
 	report, _, err := runner.preflightPrepared(ctx, options)
+	if err == nil && report.cause != nil {
+		fmt.Fprintf(runner.diagnosticWriter(), "benchmark preflight failed: %s\n", report.failure())
+	}
 	return report, err
 }
 
@@ -567,12 +596,17 @@ func (runner *Runner) preflightPrepared(ctx context.Context, options CompareOpti
 	report := PreflightReport{Image: options.Image, Model: options.Model, Variant: options.Variant, ModelAttempts: 0, ArtifactCreation: false, Reasons: []string{}}
 	if options.RuntimeConfig != "" {
 		data, err := os.ReadFile(options.RuntimeConfig)
-		if err != nil || validateRuntimeConfig(data, options.Model, options.Variant) != nil {
-			report.Reasons = append(report.Reasons, "runtime_config_invalid")
+		if err == nil {
+			if problem := validateRuntimeConfig(data, options.Model, options.Variant); problem != nil {
+				err = runtimeConfigProblem(problem)
+			}
+		}
+		if err != nil {
+			report.fail("runtime_config_invalid", namedFileError(options.RuntimeConfig, err))
 			return report, benchmarkRuntime{}, nil
 		}
 		if err := rejectProjectRuntimeConfig(options.RepoRoot); err != nil {
-			report.Reasons = append(report.Reasons, "project_runtime_config_conflict")
+			report.fail("project_runtime_config_conflict", err)
 			return report, benchmarkRuntime{}, nil
 		}
 	}
@@ -581,14 +615,14 @@ func (runner *Runner) preflightPrepared(ctx context.Context, options CompareOpti
 		for _, path := range []string{options.BaselineConfig, options.CandidateConfig} {
 			var config map[string]any
 			if _, err := toml.DecodeFile(path, &config); err != nil {
-				report.Reasons = append(report.Reasons, "pipeline_config_invalid")
+				report.fail("pipeline_config_invalid", namedFileError(path, err))
 				return report, benchmarkRuntime{}, nil
 			}
 		}
 		var err error
 		pinned, err = loadPinnedPricingSnapshot(options.PricingSnapshot, options.PricingSHA256, options.Model)
 		if err != nil {
-			report.Reasons = append(report.Reasons, "pricing_snapshot_mismatch")
+			report.fail("pricing_snapshot_mismatch", namedFileError(options.PricingSnapshot, err))
 			return report, benchmarkRuntime{}, nil
 		}
 		report.PricingSHA256 = pinned.SHA256
@@ -599,7 +633,7 @@ func (runner *Runner) preflightPrepared(ctx context.Context, options CompareOpti
 			if errors.Is(err, errLocalCollectorContract) {
 				reason = "local_source_contract_mismatch"
 			}
-			report.Reasons = append(report.Reasons, reason)
+			report.fail(reason, err)
 			return report, benchmarkRuntime{}, nil
 		}
 	}
@@ -608,7 +642,7 @@ func (runner *Runner) preflightPrepared(ctx context.Context, options CompareOpti
 		if ctx.Err() != nil || errors.Is(err, errProcessGroupUnsupported) {
 			return report, benchmarkRuntime{}, err
 		}
-		report.Reasons = append(report.Reasons, "plugin_source_unavailable")
+		report.fail("plugin_source_unavailable", err)
 		return report, benchmarkRuntime{}, nil
 	}
 	if options.BuildImage {
@@ -628,7 +662,7 @@ func (runner *Runner) preflightPrepared(ctx context.Context, options CompareOpti
 		if ctx.Err() != nil || errors.Is(err, errContainerCleanup) || errors.Is(err, errInspectionResponseSize) {
 			return report, benchmarkRuntime{}, err
 		}
-		report.Reasons = append(report.Reasons, "image_capability_unavailable")
+		report.fail("image_capability_unavailable", err)
 		return report, benchmarkRuntime{}, nil
 	}
 	report.KTXVersion, report.OpenCodeVersion, report.EventCollectorContract = capabilities.KTXVersion, capabilities.OpenCodeVersion, capabilities.EventCollectorContract

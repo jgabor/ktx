@@ -34,6 +34,8 @@ type optimizeFakeExecutor struct {
 	pendingDatabaseTamper string
 	extraCommand          string
 	pluginSHA256          string
+	imageError            string
+	tamperAtLaunch        int
 }
 
 func optimizeMount(args []string, target string) string {
@@ -82,6 +84,10 @@ func (f *optimizeFakeExecutor) Run(ctx context.Context, command experiment.Comma
 		return experiment.CommandResult{}, nil
 	}
 	if len(args) > 1 && args[1] == "image" {
+		if f.imageError != "" {
+			_, err := io.WriteString(command.Stderr, f.imageError)
+			return experiment.CommandResult{ExitCode: 1}, err
+		}
 		write("sha256:" + strings.Repeat("a", 64) + "\n")
 		return experiment.CommandResult{}, nil
 	}
@@ -198,7 +204,7 @@ func (f *optimizeFakeExecutor) Run(ctx context.Context, command experiment.Comma
 			answer = "wrong answer"
 		}
 		write(string(mustJSON(map[string]any{"type": "text", "part": map[string]any{"text": answer}})) + "\n")
-		if f.tamper != "" && f.launches == 1 {
+		if f.tamper != "" && f.launches == max(f.tamperAtLaunch, 1) {
 			target := cfgPath
 			if f.tamper == "pricing" {
 				target = filepath.Join(filepath.Dir(filepath.Dir(cfgPath)), "pricing.json")
@@ -511,6 +517,63 @@ func TestOptimizeLiveRoutedConfigReachability(t *testing.T) {
 			}
 			if fake.launches != 1 || r.Live.AttemptsAdmitted != 1 {
 				t.Fatalf("paid launches continued after routed call: %d %+v", fake.launches, r.Live)
+			}
+		})
+	}
+}
+
+func TestOptimizeLiveShowsBenchmarkError(t *testing.T) {
+	development, args, runner, fake := optimizeLiveFixture(t)
+	fake.imageError = "Error: No such image: ktx-bench"
+	var diagnostics bytes.Buffer
+	r, err := qualifyOptimize(context.Background(), development, args, runner, &diagnostics)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Outcome != "blocked" || strings.Join(r.Reasons, ",") != "benchmark_preflight_or_evidence_failed" || fake.launches != 0 {
+		t.Fatalf("result changed: %+v launches=%d", r, fake.launches)
+	}
+	if !strings.Contains(diagnostics.String(), "image_capability_unavailable") || !strings.Contains(diagnostics.String(), fake.imageError) {
+		t.Errorf("benchmark error missing from diagnostics: %q", diagnostics.String())
+	}
+	err = filepath.WalkDir(filepath.Join(".ktx", "optimizations", r.ID), func(path string, entry os.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		data, err := os.ReadFile(path)
+		if err == nil && strings.Contains(string(data), "No such image") {
+			t.Errorf("retained %s stores the benchmark error", path)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestOptimizeLiveShowsEvidenceError(t *testing.T) {
+	for _, tc := range []struct {
+		name, tamper, reason, want string
+		launch                     int
+	}{
+		{"input before a launch", "manifest", "frozen_inputs_changed", "frozen_inputs_changed: experiments/qualification/manifest.json", 1},
+		{"attempt before a launch", "database", "prior_attempt_evidence_invalid", "content hash mismatch database", 1},
+		// Launch 14 is the last one, so only the check after the run sees it.
+		{"input after the run", "manifest", "frozen_evidence_changed", "frozen_inputs_changed: experiments/qualification/manifest.json", 14},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			development, args, runner, fake := optimizeLiveFixture(t)
+			fake.tamper, fake.tamperAtLaunch = tc.tamper, tc.launch
+			var diagnostics bytes.Buffer
+			r, err := qualifyOptimize(context.Background(), development, args, runner, &diagnostics)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if r.Outcome != "blocked" || r.ApplyEligible || strings.Join(r.Reasons, ",") != tc.reason || fake.launches != tc.launch {
+				t.Fatalf("outcome=%s reasons=%v launches=%d", r.Outcome, r.Reasons, fake.launches)
+			}
+			if !strings.Contains(diagnostics.String(), tc.want) {
+				t.Errorf("evidence error missing from diagnostics: %.600q", diagnostics.String())
 			}
 		})
 	}

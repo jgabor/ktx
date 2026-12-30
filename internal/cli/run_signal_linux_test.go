@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -32,6 +33,15 @@ func TestRunSignalWrapperProcess(t *testing.T) {
 		os.Exit(code)
 	}
 }
+
+// runSignalWait bounds how long the tests wait for a process to start, record
+// or exit. ktx syncs its database to disk dozens of times per run, so on a busy
+// disk that alone takes seconds. The bound only stops a test that hangs.
+const runSignalWait = time.Minute
+
+// runSignalUnrelated outlives every wait of a test, so its exit means that ktx
+// killed it.
+const runSignalUnrelated = "600"
 
 // The same offline regressions run against a test subprocess or an explicitly
 // supplied local build. Every wrapper invocation owns fresh application roots.
@@ -84,29 +94,37 @@ while :; do sleep 0.05; done
 				wait := make(chan error, 1)
 				go func() { wait <- command.Wait() }()
 				t.Cleanup(func() { _ = command.Process.Kill() })
-				deadline := time.Now().Add(5 * time.Second)
+				deadline := time.Now().Add(runSignalWait)
 				for {
 					if _, err := os.Stat(filepath.Join(root, "ready")); err == nil {
 						break
+					}
+					select {
+					case err := <-wait:
+						t.Fatalf("wrapper exited before its child was ready: %v: %s", err, &diagnostic)
+					default:
 					}
 					if time.Now().After(deadline) {
 						t.Fatal("child did not become ready")
 					}
 					time.Sleep(10 * time.Millisecond)
 				}
+				awaitRunSignalCommit(t, filepath.Join(root, "XDG_DATA_HOME", "ktx", "ktx.db"), deadline)
 				// An unrelated process in a separate group must never receive cleanup.
-				unrelated := exec.Command("sleep", "30")
+				unrelated := exec.Command("sleep", runSignalUnrelated)
 				unrelated.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 				if err := unrelated.Start(); err != nil {
 					t.Fatal(err)
 				}
 				t.Cleanup(func() { _ = unrelated.Process.Kill(); _ = unrelated.Wait() })
+				var owned []int
 				for _, name := range []string{"leader", "descendant"} {
 					data, err := os.ReadFile(filepath.Join(root, name))
 					if err != nil {
 						continue
 					}
 					pid, _ := strconv.Atoi(strings.TrimSpace(string(data)))
+					owned = append(owned, pid)
 					// Only failure cleanup; successful checks below prove no survivor.
 					t.Cleanup(func() {
 						if runSignalProcessAlive(pid) {
@@ -118,12 +136,20 @@ while :; do sleep 0.05; done
 				if err := command.Process.Signal(sig); err != nil {
 					t.Fatal(err)
 				}
+				// Stopping the child does not wait for the disk, so it stays bounded.
+				for slices.ContainsFunc(owned, runSignalProcessAlive) {
+					if time.Since(start) > 5*time.Second {
+						t.Fatal("stopping the owned processes exceeded 5 seconds")
+					}
+					time.Sleep(10 * time.Millisecond)
+				}
+				stopped := time.Since(start)
 				select {
 				case <-wait: //nolint:errcheck // the exit status is checked through ProcessState below
-				case <-time.After(5 * time.Second):
-					t.Fatal("wrapper cancellation exceeded 5 seconds")
+				case <-time.After(runSignalWait):
+					t.Fatal("wrapper did not exit after its child stopped")
 				}
-				t.Logf("shutdown=%s exit=%d diagnostics=%s", time.Since(start), command.ProcessState.ExitCode(), &diagnostic)
+				t.Logf("stopped=%s shutdown=%s exit=%d diagnostics=%s", stopped, time.Since(start), command.ProcessState.ExitCode(), &diagnostic)
 				wantExit := 37
 				if mode == "leader-first" {
 					wantExit = 23
@@ -172,6 +198,27 @@ while :; do sleep 0.05; done
 	}
 }
 
+// awaitRunSignalCommit returns once the child's tool call is stored. ktx closes
+// the child's output when the grace period ends, so a signal that arrives while
+// a slow disk still commits that call changes the exit code.
+func awaitRunSignalCommit(t *testing.T, path string, deadline time.Time) {
+	t.Helper()
+	for {
+		count := 0
+		d, err := dbpkg.OpenReadOnly(path)
+		if err == nil {
+			err = errors.Join(d.DB().QueryRow(`SELECT count(*) FROM tool_calls WHERE output = 'committed'`).Scan(&count), d.Close())
+		}
+		if err == nil && count == 1 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("tool call was not stored: count=%d err=%v", count, err)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
 func runSignalProcessAlive(pid int) bool {
 	data, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
 	return err == nil && !strings.Contains(string(data), ") Z ")
@@ -215,7 +262,7 @@ func TestRunForegroundStdin(t *testing.T) {
 		if err != nil {
 			t.Fatalf("wrapper failed: %v: %s", err, &diagnostic)
 		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(runSignalWait):
 		_ = command.Process.Signal(syscall.SIGTERM)
 		select {
 		case <-wait: //nolint:errcheck // the test fails below regardless of the wait result
@@ -313,7 +360,7 @@ func TestRunTerminalSessionProcess(t *testing.T) {
 	// This sibling of the wrapper shares the terminal group but is not its
 	// descendant. It inherits the caller's ignored INT (so VINTR is harmless),
 	// but would be killed by an incorrectly group-wide TERM or KILL.
-	unrelated := exec.Command("sleep", "30")
+	unrelated := exec.Command("sleep", runSignalUnrelated)
 	if err := unrelated.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -463,7 +510,7 @@ while :; do sleep 0.05; done
 			})
 			await := func(name string) {
 				t.Helper()
-				deadline := time.Now().Add(5 * time.Second)
+				deadline := time.Now().Add(runSignalWait)
 				for {
 					if _, err := os.Stat(filepath.Join(root, name)); err == nil {
 						return
@@ -474,7 +521,7 @@ while :; do sleep 0.05; done
 					default:
 					}
 					if time.Now().After(deadline) {
-						t.Fatalf("terminal lifecycle exceeded five seconds waiting for %s", name)
+						t.Fatalf("terminal lifecycle timed out waiting for %s", name)
 					}
 					time.Sleep(10 * time.Millisecond)
 				}
@@ -531,12 +578,23 @@ while :; do sleep 0.05; done
 			} else if _, err := master.WriteString("hello\n"); err != nil {
 				t.Fatal(err)
 			}
-			await("settled")
-			elapsed := time.Since(start)
-			if recordings == 0 && elapsed > 2*runTerminationGrace {
-				t.Errorf("terminal descendant settlement took %s, exceeding grace plus settlement budget", elapsed)
+			if recordings == 0 {
+				// The budget covers stopping the owned processes. The wrapper then
+				// records the interruption, which takes as long as the disk does.
+				for slices.ContainsFunc([]string{"leader", "descendant", "leaf"}, func(name string) bool {
+					data, _ := os.ReadFile(filepath.Join(root, name))
+					pid, _ := strconv.Atoi(strings.TrimSpace(string(data)))
+					return pid > 0 && runSignalProcessAlive(pid)
+				}) {
+					if elapsed := time.Since(start); elapsed > 2*runTerminationGrace {
+						t.Fatalf("terminal descendant settlement took over %s, exceeding grace plus settlement budget", elapsed)
+					}
+					time.Sleep(10 * time.Millisecond)
+				}
+				t.Logf("owned processes stopped after %s", time.Since(start))
 			}
-			t.Logf("terminal usable after %s", elapsed)
+			await("settled")
+			t.Logf("terminal usable after %s", time.Since(start))
 			if _, err := master.WriteString("after\n"); err != nil {
 				t.Fatal(err)
 			}
@@ -545,7 +603,7 @@ while :; do sleep 0.05; done
 				if err != nil {
 					t.Fatalf("caller failed: %v: %s", err, &output)
 				}
-			case <-time.After(5 * time.Second):
+			case <-time.After(runSignalWait):
 				t.Fatal("caller could not read terminal after wrapper exit")
 			}
 			if recordings == 1 {

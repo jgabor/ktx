@@ -113,6 +113,33 @@ type optimizeResult struct {
 	LiveRequirements  []string                `json:"live_requirements"`
 	Live              *optimizeQualification  `json:"qualification,omitempty"`
 	Application       *optimizeApplication    `json:"application,omitempty"`
+
+	// cause is the error behind causeOf, a reason code. It can hold local paths
+	// and command output, so it goes to stderr and never into the result.
+	cause        error
+	causeOf      string
+	causePrinted bool
+}
+
+// fail adds a reason code and keeps the error behind it for stderr.
+func (r *optimizeResult) fail(reason string, cause error) {
+	r.Reasons = append(r.Reasons, reason)
+	r.cause, r.causeOf = cause, reason
+}
+
+// namedFileError adds path to err unless err already names a file.
+func namedFileError(path string, err error) error {
+	var named *os.PathError
+	if errors.As(err, &named) {
+		return err
+	}
+	return fmt.Errorf("%s: %w", path, err)
+}
+
+// capturedConfigError names the user's file instead of the private copy that
+// was parsed.
+func capturedConfigError(err error, captured, original string) error {
+	return errors.New(strings.ReplaceAll(err.Error(), captured, original))
 }
 
 func init() {
@@ -231,6 +258,7 @@ func optimizeCommand(ctx *DispatchContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	result.printCause(ctx.Stderr)
 	if ctx.Format == FormatText {
 		err = renderOptimizeText(ctx.Stdout, result)
 	} else {
@@ -238,9 +266,32 @@ func optimizeCommand(ctx *DispatchContext) (any, error) {
 	}
 	// show inspects a stored result, so it completes whatever the outcome was.
 	if err == nil && len(ctx.Args) == 0 && (result.Outcome == "blocked" || result.Outcome == "incomplete") {
-		return result, exitWith(reportNegativeResult(ctx.Stderr, "optimize", result.Outcome+": "+strings.Join(result.Reasons, ", "), "ktx optimize show "+result.ID+" --format text"))
+		return result, exitWith(reportNegativeResult(ctx.Stderr, "optimize", result.Outcome+": "+strings.Join(result.Reasons, ", "), result.nextStep()))
 	}
 	return result, err
+}
+
+// printCause prints the error behind the result once.
+func (r *optimizeResult) printCause(stderr io.Writer) {
+	if r.cause == nil || r.causePrinted {
+		return
+	}
+	fmt.Fprintf(stderr, "ktx optimize: %s: %s\n", r.causeOf, experiment.ErrorText(r.cause))
+	r.causePrinted = true
+}
+
+// nextStep leads to the reason for a negative result: the error on stderr when
+// there was one, and the stored result when it holds more than the reason code.
+func (r *optimizeResult) nextStep() string {
+	show := "ktx optimize show " + r.ID + " --format text"
+	switch {
+	case r.cause == nil:
+		return show
+	case r.Live != nil && len(r.Live.EvidenceHashes) > 0:
+		return "see the error above, then run `" + show + "` for the retained evidence"
+	default:
+		return "see the error above"
+	}
 }
 
 func printOptimizeHelp(w io.Writer) {
@@ -358,14 +409,14 @@ func screenOptimize(args optimizeArgs) (result optimizeResult, resultErr error) 
 		exists := false
 		r.Target.Exists = &exists
 		if args.config != "" {
-			r.Reasons = append(r.Reasons, "explicit_target_missing")
+			r.fail("explicit_target_missing", readErr)
 			r.NextActions = []string{"supply_existing_target_config"}
 			return publishOptimize(dir, root, r)
 		}
 		baselineBytes = []byte("[pipeline.default]\nstages = []\n[pipeline.passthrough]\nstages = []\nrecover_footer = false\n[[route]]\ntool = \"view_image\"\nexit_status = \"any\"\nprofile = \"passthrough\"\n")
 	} else if readErr != nil {
 		r.Outcome = "incomplete"
-		r.Reasons = append(r.Reasons, "target_unreadable_or_exceeds_bound")
+		r.fail("target_unreadable_or_exceeds_bound", namedFileError(path, readErr))
 		r.NextActions = []string{"supply_readable_bounded_target_config"}
 		return publishOptimize(dir, root, r)
 	} else {
@@ -381,7 +432,7 @@ func screenOptimize(args optimizeArgs) (result optimizeResult, resultErr error) 
 	}
 	r.Baseline = &baseline
 	if err != nil {
-		r.Reasons = append(r.Reasons, "invalid_target_config")
+		r.fail("invalid_target_config", capturedConfigError(err, filepath.Join(dir, "baseline.toml"), path))
 		r.NextActions = []string{"fix_target_config"}
 		return publishOptimize(dir, root, r)
 	}
@@ -391,7 +442,7 @@ func screenOptimize(args optimizeArgs) (result optimizeResult, resultErr error) 
 	}
 	// Refuse before paid qualification any target that apply cannot replace.
 	if err := checkOptimizeTarget(path); err != nil {
-		r.Reasons = append(r.Reasons, "target_not_safely_applicable")
+		r.fail("target_not_safely_applicable", err)
 		r.NextActions = []string{"use_an_owned_singly_linked_regular_config_without_symlinked_path_components"}
 		return publishOptimize(dir, root, r)
 	}
@@ -428,7 +479,7 @@ func screenOptimize(args optimizeArgs) (result optimizeResult, resultErr error) 
 	} {
 		data, err := optimizeDerivedConfig(baselineBytes, cfg, variant.stages)
 		if err != nil {
-			r.Reasons = []string{"unsupported_default_stages_edit_syntax"}
+			r.fail("unsupported_default_stages_edit_syntax", err)
 			r.NextActions = []string{"use_a_plain_pipeline_default_table_and_stages_array_without_changing_other_settings"}
 			return publishOptimize(dir, root, r)
 		}
@@ -446,7 +497,7 @@ func screenOptimize(args optimizeArgs) (result optimizeResult, resultErr error) 
 	if args.candidate != "" {
 		data, err := optimizeRead(args.candidate, optimizeConfigLimit)
 		if err != nil {
-			r.Reasons = append(r.Reasons, "candidate_unreadable_or_exceeds_bound")
+			r.fail("candidate_unreadable_or_exceeds_bound", namedFileError(args.candidate, err))
 			r.NextActions = []string{"supply_readable_bounded_candidate_config"}
 			return publishOptimize(dir, root, r)
 		}
@@ -463,13 +514,16 @@ func screenOptimize(args optimizeArgs) (result optimizeResult, resultErr error) 
 			return r, internalError("capture candidate configuration: %v", err)
 		}
 		c := optimizeCandidate{Name: proposal.name, Config: identity, Outcome: "blocked", Reasons: []string{}}
+		var cause error
 		if err != nil {
 			c.Reasons = append(c.Reasons, "invalid_candidate_config")
+			cause = capturedConfigError(err, filepath.Join(dir, identity.Artifact), args.candidate)
 		} else {
 			c.Reasons = optimizeSupported(candidateCfg)
 			if len(c.Reasons) == 0 {
 				if _, _, err := optimizeStageOnlyDiff(baselineBytes, proposal.data); err != nil {
 					c.Reasons = []string{"unsupported_changes_outside_pipeline_default_stages"}
+					cause = namedFileError(args.candidate, err)
 				}
 			}
 		}
@@ -498,6 +552,7 @@ func screenOptimize(args optimizeArgs) (result optimizeResult, resultErr error) 
 			r.Outcome = "blocked"
 			r.SelectedCandidate = nil
 			r.Reasons = append(r.Reasons, c.Reasons...)
+			r.cause, r.causeOf = cause, c.Reasons[0]
 			r.NextActions = []string{"fix_or_remove_supplied_candidate"}
 		}
 	}

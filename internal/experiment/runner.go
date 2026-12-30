@@ -115,6 +115,9 @@ type PreflightReport struct {
 	cause error
 }
 
+// Explained reports whether Preflight printed the cause of its reason code.
+func (report PreflightReport) Explained() bool { return report.cause != nil }
+
 func (report *PreflightReport) fail(reason string, cause error) {
 	report.Reasons, report.cause = append(report.Reasons, reason), cause
 }

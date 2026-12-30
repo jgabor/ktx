@@ -368,7 +368,11 @@ func runBenchCompare(args []string, opts Options, stdout, stderr io.Writer) int 
 			return code
 		}
 		if !report.Eligible {
-			return reportNegativeResult(stderr, "bench compare", "preflight not eligible: "+strings.Join(report.Reasons, ", "), "fix the listed reasons and run --preflight again")
+			next := "fix the listed reasons and run --preflight again"
+			if report.Explained() {
+				next = "see the error above, then run --preflight again"
+			}
+			return reportNegativeResult(stderr, "bench compare", "preflight not eligible: "+strings.Join(report.Reasons, ", "), next)
 		}
 		return ExitOK
 	}

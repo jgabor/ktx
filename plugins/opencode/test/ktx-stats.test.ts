@@ -316,6 +316,10 @@ test("coalesces refreshes and retains valid data when a later refresh fails", as
   assert.equal(store.getState().error, "ktx is temporarily unavailable");
 });
 
+// A `node` on PATH can be a version-manager shim, which downloads Node first when
+// HOME is empty, as it is under Mage. The Node that runs the tests needs neither.
+const nodeShebang = `#!${process.execPath}`;
+
 test("reads stats directly through the selected executable", async () => {
   const directory = await mkdtemp(join(tmpdir(), "opencode-ktx-test-"));
   const executable = join(directory, "ktx");
@@ -327,7 +331,7 @@ test("reads stats directly through the selected executable", async () => {
     "--format",
     "json",
   ];
-  const script = `#!/usr/bin/env node
+  const script = `${nodeShebang}
 const args = process.argv.slice(2);
 if (JSON.stringify(args) === ${JSON.stringify(JSON.stringify(summaryArgs))}) {
   process.stdout.write(${JSON.stringify(JSON.stringify(fixture()))});
@@ -411,7 +415,7 @@ test("pins the canonical executable resolved from PATH", async () => {
     "--format",
     "json",
   ];
-  const fakeKtx = (marker: string) => `#!/usr/bin/env node
+  const fakeKtx = (marker: string) => `${nodeShebang}
 const args = process.argv.slice(2);
 if (JSON.stringify(args) === ${JSON.stringify(JSON.stringify(summaryArgs))}) {
   require("node:fs").appendFileSync(${JSON.stringify(invocations)}, ${JSON.stringify(`${marker}\n`)});
@@ -468,7 +472,7 @@ test("reads the ktx version and reports a failing version command", async () => 
   try {
     await writeFile(
       good,
-      `#!/usr/bin/env node
+      `${nodeShebang}
 if (JSON.stringify(process.argv.slice(2)) === '["--version"]') process.stdout.write("v0.1.0\\n");
 else process.exitCode = 2;
 `,
@@ -476,7 +480,7 @@ else process.exitCode = 2;
     );
     await writeFile(
       bad,
-      `#!/usr/bin/env node
+      `${nodeShebang}
 process.stderr.write("unknown flag");
 process.exitCode = 2;
 `,

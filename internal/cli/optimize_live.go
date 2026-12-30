@@ -128,8 +128,8 @@ func qualifyOptimize(ctx context.Context, development optimizeResult, args optim
 		return r, err
 	}
 	if _, _, err := optimizeStageOnlyDiff(baseline, selected); err != nil {
-		r.Outcome, r.ApplyEligible = "blocked", false
-		r.Reasons = []string{"unsupported_changes_outside_pipeline_default_stages"}
+		r.Outcome, r.ApplyEligible, r.Reasons = "blocked", false, nil
+		r.fail("unsupported_changes_outside_pipeline_default_stages", err)
 		r.NextActions = []string{"change_only_pipeline_default_stages_and_start_a_new_cycle"}
 		return publishOptimize(dir, root, r)
 	}
@@ -174,8 +174,8 @@ func qualifyOptimize(ctx context.Context, development optimizeResult, args optim
 	if args.pricing != "" {
 		pricing, err = optimizeRead(args.pricing, optimizeConfigLimit)
 		if err != nil {
-			r.Outcome = "blocked"
-			r.Reasons = []string{"pricing_snapshot_unreadable"}
+			r.Outcome, r.Reasons = "blocked", nil
+			r.fail("pricing_snapshot_unreadable", namedFileError(args.pricing, err))
 			return publishOptimize(dir, root, r)
 		}
 		r.Live.PricingAuthority = "explicit frozen pricing snapshot; whole-cohort reported-first selection"
@@ -225,7 +225,8 @@ func qualifyOptimize(ctx context.Context, development optimizeResult, args optim
 	// The result is retained, and errors can quote local paths and command
 	// output, so only stderr gets them.
 	explain := func(what string, err error) {
-		fmt.Fprintf(diagnostics, "ktx optimize: %s: %s\n", what, experiment.ErrorText(err))
+		r.cause, r.causeOf, r.causePrinted = err, what, false
+		r.printCause(diagnostics)
 	}
 	block := func(reason, integrity string, err error) {
 		r.Outcome, r.Reasons, r.Integrity = "blocked", []string{reason}, integrity

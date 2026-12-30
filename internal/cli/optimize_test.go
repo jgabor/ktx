@@ -463,3 +463,44 @@ func TestOptimizeStageAllowlistAppliesToReachableProfiles(t *testing.T) {
 		})
 	}
 }
+
+func TestOptimizeNextStepLeadsToTheCause(t *testing.T) {
+	const above = "Next: see the error above."
+	for _, tc := range []struct {
+		name string
+		args []string
+		want []string
+	}{
+		{"invalid config", []string{"--config", "bad.toml"}, []string{"invalid_target_config: ", "bad.toml:2: ", above}},
+		{"missing config", []string{"--config", "gone.toml"}, []string{"explicit_target_missing: ", "gone.toml", above}},
+		{"unsafe config", []string{"--config", "link.toml"}, []string{"target_not_safely_applicable: target is a symlink", above}},
+		{"invalid candidate", []string{"--config", "ok.toml", "--candidate", "bad.toml"}, []string{"invalid_candidate_config: ", "bad.toml:2: ", above}},
+		{"candidate changes other settings", []string{"--config", "ok.toml", "--candidate", "other.toml"}, []string{"unsupported_changes_outside_pipeline_default_stages: other.toml: ", above}},
+		{"live with an unreadable price file", []string{"--config", "ok.toml", "--live", "--model", "openai/test", "--pricing-snapshot", "gone.json"}, []string{"pricing_snapshot_unreadable: ", "gone.json", above}},
+		{"live without Docker", []string{"--config", "ok.toml", "--live", "--model", "openai/test"}, []string{"live benchmark failed: ", above}},
+		{"reason code only", []string{"--config", "stage.toml"}, []string{"unsupported_stage_not_executed", "Next: run `ktx optimize show "}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			optimizeTestRoot(t)
+			optimizeWrite(t, "ok.toml", "[pipeline.default]\nstages=[]\n")
+			optimizeWrite(t, "bad.toml", "[pipeline.default]\nstages=[\n")
+			optimizeWrite(t, "stage.toml", "[pipeline.default]\nstages=[\"nope-stage\"]\n")
+			optimizeWrite(t, "other.toml", "[pipeline.default]\nstages=[]\n[pipeline.other]\nstages=[]\n")
+			if err := os.Symlink("ok.toml", "link.toml"); err != nil {
+				t.Fatal(err)
+			}
+			code, stdout, stderr := optimizeInvoke(t, tc.args...)
+			if code != ExitNegativeResult {
+				t.Fatalf("code=%d stderr=%s", code, stderr)
+			}
+			for _, want := range tc.want {
+				if !strings.Contains(stderr, want) {
+					t.Errorf("stderr lacks %q: %s", want, stderr)
+				}
+			}
+			if strings.Contains(stderr, ".pending-") || strings.Contains(stdout, "cause") {
+				t.Errorf("private path or cause leaked: %s %s", stderr, stdout)
+			}
+		})
+	}
+}

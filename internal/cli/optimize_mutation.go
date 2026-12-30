@@ -122,14 +122,14 @@ func validateOptimizeApplication(r optimizeResult, dir string) ([]byte, []byte, 
 		return refuse()
 	}
 	bCfg, err := config.LoadFile(filepath.Join(dir, r.Baseline.Artifact))
-	if err != nil || len(optimizeSupported(bCfg)) > 0 {
+	if err != nil || !optimizeIsSupported(bCfg) {
 		return refuse()
 	}
 	if err := optimizeRetainedRouting(experimentDir, bCfg.Routes); err != nil {
 		return refuse()
 	}
 	cCfg, err := config.LoadFile(filepath.Join(dir, r.SelectedCandidate.Artifact))
-	if err != nil || len(optimizeSupported(cCfg)) > 0 {
+	if err != nil || !optimizeIsSupported(cCfg) {
 		return refuse()
 	}
 	cases, outputs, err := optimizePopulation()

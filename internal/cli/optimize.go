@@ -446,8 +446,11 @@ func screenOptimize(args optimizeArgs) (result optimizeResult, resultErr error) 
 		r.NextActions = []string{"use_an_owned_singly_linked_regular_config_without_symlinked_path_components"}
 		return publishOptimize(dir, root, r)
 	}
-	if reasons := optimizeSupported(cfg); len(reasons) > 0 {
+	if reasons, cause := optimizeSupported(cfg); len(reasons) > 0 {
 		r.Reasons = append(r.Reasons, reasons...)
+		if cause != nil {
+			r.cause, r.causeOf = namedFileError(path, cause), reasons[0]
+		}
 		r.NextActions = []string{"supply_supported_config_or_wait_for_scoped_routing_support"}
 		return publishOptimize(dir, root, r)
 	}
@@ -519,7 +522,10 @@ func screenOptimize(args optimizeArgs) (result optimizeResult, resultErr error) 
 			c.Reasons = append(c.Reasons, "invalid_candidate_config")
 			cause = capturedConfigError(err, filepath.Join(dir, identity.Artifact), args.candidate)
 		} else {
-			c.Reasons = optimizeSupported(candidateCfg)
+			c.Reasons, cause = optimizeSupported(candidateCfg)
+			if cause != nil {
+				cause = namedFileError(args.candidate, cause)
+			}
 			if len(c.Reasons) == 0 {
 				if _, _, err := optimizeStageOnlyDiff(baselineBytes, proposal.data); err != nil {
 					c.Reasons = []string{"unsupported_changes_outside_pipeline_default_stages"}
@@ -576,24 +582,26 @@ func captureOptimizeConfig(dir, name string, data []byte) (optimizeConfigIdentit
 	return id, cfg, err
 }
 
-func optimizeSupported(cfg *config.Config) []string {
+// optimizeSupported returns the reason code that keeps cfg from being optimized,
+// or none. cause names the stage when a stage is the problem.
+func optimizeSupported(cfg *config.Config) (reasons []string, cause error) {
 	if len(cfg.Plugins) > 0 {
-		return []string{"external_plugins_unsupported_not_executed"}
+		return []string{"external_plugins_unsupported_not_executed"}, nil
 	}
 	if len(cfg.Profiles) > 16 || len(cfg.Routes) > 16 {
-		return []string{"configuration_complexity_exceeds_bound"}
+		return []string{"configuration_complexity_exceeds_bound"}, nil
 	}
 	for _, route := range cfg.Routes {
 		if route.ExitStatus != "" && route.ExitStatus != "any" {
-			return []string{"outcome_routing_not_qualified"}
+			return []string{"outcome_routing_not_qualified"}, nil
 		}
 	}
 	calls, err := optimizeControlledCalls()
 	if err != nil {
-		return []string{"controlled_population_unavailable"}
+		return []string{"controlled_population_unavailable"}, err
 	}
 	if optimizeUnqualifiedReach(calls, cfg.Routes) {
-		return []string{"route_shadows_controlled_case"}
+		return []string{"route_shadows_controlled_case"}, nil
 	}
 	// Controlled calls can reach only the default profile and profiles of
 	// exercised routes. Other profiles stay byte-identical and are never run
@@ -611,15 +619,18 @@ func optimizeSupported(cfg *config.Config) []string {
 		names = append(names, name)
 	}
 	sort.Strings(names)
+	stageError := func(profile, token string) error {
+		return fmt.Errorf("stage %q in profile %q", token, profile)
+	}
 	for _, name := range names {
 		profile := cfg.Profiles[name]
 		if len(profile.Stages) > 32 {
-			return []string{"stage_count_exceeds_bound"}
+			return []string{"stage_count_exceeds_bound"}, fmt.Errorf("profile %q has %d stages, the limit is 32", name, len(profile.Stages))
 		}
 		for _, token := range profile.Stages {
 			if !reachable[name] {
 				if _, found, err := reg.Lookup(token); !found || err != nil {
-					return []string{"invalid_stage_in_unreached_profile"}
+					return []string{"invalid_stage_in_unreached_profile"}, stageError(name, token)
 				}
 				continue
 			}
@@ -627,26 +638,31 @@ func optimizeSupported(cfg *config.Config) []string {
 			switch base {
 			case "json-compact", "unwrap-result", "strip-ansi", "dedup-blank", "normalize":
 				if arg != "" {
-					return []string{"unsupported_stage_arguments_not_executed"}
+					return []string{"unsupported_stage_arguments_not_executed"}, stageError(name, token)
 				}
 			case "head", "truncate", "keep-ends", "token-budget":
 				if arg != "" {
 					for _, number := range strings.Split(arg, ":") {
 						n, err := strconv.Atoi(number)
 						if err != nil || n <= 0 || n > 1<<20 {
-							return []string{"invalid_or_excessive_stage_arguments_not_executed"}
+							return []string{"invalid_or_excessive_stage_arguments_not_executed"}, stageError(name, token)
 						}
 					}
 				}
 			default:
-				return []string{"unsupported_stage_not_executed"}
+				return []string{"unsupported_stage_not_executed"}, stageError(name, token)
 			}
 			if _, found, err := reg.Lookup(token); !found || err != nil {
-				return []string{"invalid_stage_arguments_not_executed"}
+				return []string{"invalid_stage_arguments_not_executed"}, stageError(name, token)
 			}
 		}
 	}
-	return []string{}
+	return []string{}, nil
+}
+
+func optimizeIsSupported(cfg *config.Config) bool {
+	reasons, _ := optimizeSupported(cfg)
+	return len(reasons) == 0
 }
 
 // optimizeControlledCalls lists every tool call the controlled populations

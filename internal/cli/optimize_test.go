@@ -290,7 +290,7 @@ func TestOptimizeRoutingAndPopulationGates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if reasons := optimizeSupported(cfg); len(reasons) != 0 {
+	if reasons, _ := optimizeSupported(cfg); len(reasons) != 0 {
 		t.Fatal(reasons)
 	}
 	pass := evaluateOptimizeConfiguration("controlled", cases, outputs, cfg)
@@ -478,13 +478,20 @@ func TestOptimizeNextStepLeadsToTheCause(t *testing.T) {
 		{"candidate changes other settings", []string{"--config", "ok.toml", "--candidate", "other.toml"}, []string{"unsupported_changes_outside_pipeline_default_stages: other.toml: ", above}},
 		{"live with an unreadable price file", []string{"--config", "ok.toml", "--live", "--model", "openai/test", "--pricing-snapshot", "gone.json"}, []string{"pricing_snapshot_unreadable: ", "gone.json", above}},
 		{"live without Docker", []string{"--config", "ok.toml", "--live", "--model", "openai/test"}, []string{"live benchmark failed: ", above}},
-		{"reason code only", []string{"--config", "stage.toml"}, []string{"unsupported_stage_not_executed", "Next: run `ktx optimize show "}},
+		{"unsupported stage", []string{"--config", "stage.toml"}, []string{"unsupported_stage_not_executed: ", `stage.toml: stage "nope-stage" in profile "default"`, above}},
+		{"unsupported stage in a candidate", []string{"--config", "ok.toml", "--candidate", "stage.toml"}, []string{"unsupported_stage_not_executed: ", `stage.toml: stage "nope-stage" in profile "default"`, above}},
+		{"unsupported stage argument", []string{"--config", "argument.toml"}, []string{"invalid_or_excessive_stage_arguments_not_executed: ", `stage "head:0" in profile "default"`, above}},
+		{"too many stages", []string{"--config", "many.toml"}, []string{"stage_count_exceeds_bound: ", `profile "default" has 33 stages, the limit is 32`, above}},
+		{"reason code only", []string{"--config", "outcome.toml"}, []string{"outcome_routing_not_qualified", "Next: run `ktx optimize show "}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			optimizeTestRoot(t)
 			optimizeWrite(t, "ok.toml", "[pipeline.default]\nstages=[]\n")
 			optimizeWrite(t, "bad.toml", "[pipeline.default]\nstages=[\n")
 			optimizeWrite(t, "stage.toml", "[pipeline.default]\nstages=[\"nope-stage\"]\n")
+			optimizeWrite(t, "argument.toml", "[pipeline.default]\nstages=[\"head:0\"]\n")
+			optimizeWrite(t, "many.toml", "[pipeline.default]\nstages=["+strings.Repeat("\"normalize\",", 33)+"]\n")
+			optimizeWrite(t, "outcome.toml", "[pipeline.default]\nstages=[]\n[[route]]\ntool=\"bash\"\nexit_status=\"success\"\nprofile=\"default\"\n")
 			optimizeWrite(t, "other.toml", "[pipeline.default]\nstages=[]\n[pipeline.other]\nstages=[]\n")
 			if err := os.Symlink("ok.toml", "link.toml"); err != nil {
 				t.Fatal(err)

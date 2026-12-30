@@ -161,6 +161,9 @@ func executeRun(agent string, agentArgs []string, opts runOptions, stdout, stder
 		printError(stderr, err, opts.Format)
 		return exitCodeOf(err)
 	}
+	// Set once a signal can arrive. Runs after db.Close, which also writes.
+	shutdownFinished := func() {}
+	defer func() { shutdownFinished() }()
 	defer db.Close()
 
 	startedAt := start.UTC().Format(time.RFC3339Nano)
@@ -285,6 +288,9 @@ func executeRun(agent string, agentArgs []string, opts runOptions, stdout, stder
 		return ExitUsage
 	}
 	settleProcess := superviseRunProcess(ctx, cmd, stdoutR)
+	shutdownFinished = limitRunShutdown(ctx, func() {
+		printError(stderr, internalError("ktx run: still storing or forwarding output %s after the signal; committed evidence retained", runShutdownLimit), opts.Format)
+	})
 
 	// Tee stdout: read line by line, write to caller's stdout
 	// (passthrough), parse each line for tool events. Persistence is
@@ -771,6 +777,8 @@ func printRunHelp(w io.Writer) {
 	fmt.Fprintln(w, "ktx run's exit code matches the child's unless forwarding or collection fails.")
 	fmt.Fprintln(w, "Forwarding failure stops the direct child, returns exit 4, and does not")
 	fmt.Fprintln(w, "publish an incomplete stream recording. Already persisted evidence remains.")
+	fmt.Fprintln(w, "After SIGINT or SIGTERM the child has 1 second to stop. ktx then stores the")
+	fmt.Fprintln(w, "output the child left, for up to 10 seconds, and exits 4 if it cannot finish.")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Flags:")
 	fmt.Fprintln(w, "  -q, --quiet    suppress the one-line run summary on stderr")

@@ -369,7 +369,7 @@ func (g *optimizeAdmission) admit(ctx context.Context, launch experiment.Attempt
 			return &optimizeStop{"captured_full_config_changed"}
 		}
 		cfg, err := config.LoadFile(path)
-		if err != nil || len(optimizeSupported(cfg)) > 0 {
+		if err != nil || !optimizeIsSupported(cfg) {
 			return &optimizeStop{"pre_delivery_routing_authority_missing"}
 		}
 	}

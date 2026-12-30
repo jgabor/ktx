@@ -3,8 +3,10 @@ package cli
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -25,6 +27,9 @@ func TestRunSignalWrapperProcess(t *testing.T) {
 		before, err := runSubreaperState()
 		if err != nil {
 			t.Fatal(err)
+		}
+		if limit, err := time.ParseDuration(os.Getenv("KTX_TEST_SHUTDOWN_LIMIT")); err == nil {
+			runDrainLimit, runShutdownLimit = limit, limit
 		}
 		code := executeRun("/bin/sh", []string{os.Getenv("KTX_TEST_SIGNAL_SCRIPT")}, runOptions{RecordStream: true}, os.Stdout, os.Stderr)
 		if after, err := runSubreaperState(); err != nil || after != before {
@@ -198,9 +203,9 @@ while :; do sleep 0.05; done
 	}
 }
 
-// awaitRunSignalCommit returns once the child's tool call is stored. ktx closes
-// the child's output when the grace period ends, so a signal that arrives while
-// a slow disk still commits that call changes the exit code.
+// awaitRunSignalCommit returns once the child's tool call is stored. A child
+// that holds its output open past the grace period loses what ktx has not read
+// by then, which on a slow disk could be that call.
 func awaitRunSignalCommit(t *testing.T, path string, deadline time.Time) {
 	t.Helper()
 	for {
@@ -216,6 +221,163 @@ func awaitRunSignalCommit(t *testing.T, path string, deadline time.Time) {
 			t.Fatalf("tool call was not stored: count=%d err=%v", count, err)
 		}
 		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// The caller stops reading, which holds ktx's collector on one tool call for as
+// long as the test wants, as a slow disk would. The child stops at once.
+func TestRunSignalWhileCollectorIsBehind(t *testing.T) {
+	for _, recovers := range []bool{true, false} {
+		t.Run(fmt.Sprintf("recovers=%t", recovers), func(t *testing.T) {
+			root := t.TempDir()
+			script := filepath.Join(root, "child.sh")
+			// The quiet descendant ignores TERM without holding the output, so its
+			// death shows that the grace period is over.
+			body := `trap 'exit 37' TERM
+sh -c 'trap "" TERM; echo $$ > "$SIGNAL_ROOT/quiet.tmp"; mv "$SIGNAL_ROOT/quiet.tmp" "$SIGNAL_ROOT/quiet"; while :; do sleep 0.05; done' > /dev/null &
+while [ ! -f "$SIGNAL_ROOT/quiet" ]; do sleep 0.01; done
+printf '{"tool":"read","output":"%032768d"}\n' 0
+echo ready > "$SIGNAL_ROOT/ready"
+while :; do sleep 0.05; done
+`
+			if err := os.WriteFile(script, []byte(body), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			command := exec.Command(os.Args[0], "-test.run=^TestRunSignalWrapperProcess$")
+			if binary := os.Getenv("KTX_RUN_SIGNAL_CLI"); binary != "" {
+				command = exec.Command(binary, "run", "--record-stream", "/bin/sh", script)
+			}
+			command.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+			for _, entry := range os.Environ() {
+				key, _, _ := strings.Cut(entry, "=")
+				if key != "KTX_DB" && key != "HOME" && !strings.HasPrefix(key, "XDG_") {
+					command.Env = append(command.Env, entry)
+				}
+			}
+			for _, key := range []string{"HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME"} {
+				command.Env = append(command.Env, key+"="+filepath.Join(root, key))
+			}
+			command.Env = append(command.Env, "KTX_TEST_SIGNAL_WRAPPER=1", "KTX_TEST_SIGNAL_SCRIPT="+script, "SIGNAL_ROOT="+root)
+			if !recovers {
+				command.Env = append(command.Env, "KTX_TEST_SHUTDOWN_LIMIT=2s")
+			}
+			read, write, err := os.Pipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer read.Close()
+			defer write.Close()
+			// Smaller than the tool call, so ktx cannot forward it unread.
+			if _, err := unix.FcntlInt(write.Fd(), unix.F_SETPIPE_SZ, 4096); err != nil {
+				t.Fatal(err)
+			}
+			var diagnostic bytes.Buffer
+			command.Stdout, command.Stderr = write, &diagnostic
+			if err := command.Start(); err != nil {
+				t.Fatal(err)
+			}
+			wait := make(chan error, 1)
+			go func() { wait <- command.Wait() }()
+			t.Cleanup(func() { _ = command.Process.Kill() })
+			until := func(what string, met func() bool) {
+				t.Helper()
+				for deadline := time.Now().Add(runSignalWait); !met(); time.Sleep(10 * time.Millisecond) {
+					if time.Now().After(deadline) {
+						t.Fatalf("timed out waiting until %s", what)
+					}
+				}
+			}
+			until("the child is ready", func() bool {
+				_, err := os.Stat(filepath.Join(root, "ready"))
+				return err == nil
+			})
+			data, err := os.ReadFile(filepath.Join(root, "quiet"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			quiet, err := strconv.Atoi(strings.TrimSpace(string(data)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if runSignalProcessAlive(quiet) {
+					_ = syscall.Kill(quiet, syscall.SIGKILL)
+				}
+			})
+			if err := command.Process.Signal(syscall.SIGTERM); err != nil {
+				t.Fatal(err)
+			}
+			until("the grace period is over", func() bool { return !runSignalProcessAlive(quiet) })
+			// Another signal neither cuts ktx's own work short nor extends it.
+			if err := command.Process.Signal(syscall.SIGTERM); err != nil {
+				t.Fatal(err)
+			}
+			want, stored := ExitInternal, 0
+			if recovers {
+				want, stored = 37, 1
+				go func() { _, _ = io.Copy(io.Discard, read) }()
+			}
+			select {
+			case <-wait: //nolint:errcheck // the exit status is checked through ProcessState below
+			case <-time.After(runSignalWait):
+				t.Fatal("wrapper did not exit")
+			}
+			if got := command.ProcessState.ExitCode(); got != want {
+				t.Errorf("exit=%d want=%d: %s", got, want, &diagnostic)
+			}
+			if limited := strings.Contains(diagnostic.String(), "after the signal; committed evidence retained"); limited == recovers {
+				t.Errorf("shutdown limit reported=%t: %s", limited, &diagnostic)
+			}
+			d, err := dbpkg.Open(filepath.Join(root, "XDG_DATA_HOME", "ktx", "ktx.db"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer d.Close()
+			var got int
+			if err := d.DB().QueryRow(`SELECT count(*) FROM tool_calls`).Scan(&got); err != nil || got != stored {
+				t.Errorf("stored tool calls = %d want %d: %v", got, stored, err)
+			}
+		})
+	}
+}
+
+// A collector that is still behind at the drain limit loses the pipe, so the
+// run fails instead of reporting output it did not store.
+func TestRunDrainLimitFailsCollection(t *testing.T) {
+	limit := runDrainLimit
+	runDrainLimit = time.Millisecond
+	t.Cleanup(func() { runDrainLimit = limit })
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	cmd := exec.Command("/bin/sh", "-c", `trap 'exit 37' TERM; echo ready; while :; do sleep 0.05; done`)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	settle := superviseRunProcess(ctx, cmd, stdout)
+	if _, err := io.ReadFull(stdout, make([]byte, len("ready\n"))); err != nil {
+		t.Fatal(err)
+	}
+	cancel()
+	pipe := stdout.(*os.File)
+	for deadline := time.Now().Add(runSignalWait); pipe.SetDeadline(time.Time{}) == nil; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("output was not closed")
+		}
+	}
+	_, readErr := stdout.Read(make([]byte, 1))
+	if !errors.Is(readErr, os.ErrClosed) {
+		t.Fatalf("read after the drain limit: %v", readErr)
+	}
+	if shutdown := settle(readErr); !shutdown.interrupted || shutdown.err != nil {
+		t.Fatalf("shutdown=%+v", shutdown)
+	}
+	if err := cmd.Wait(); cmd.ProcessState.ExitCode() != 37 {
+		t.Fatalf("child exit: %v", err)
 	}
 }
 

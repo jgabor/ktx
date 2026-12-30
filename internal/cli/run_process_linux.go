@@ -80,15 +80,30 @@ func superviseRunProcess(ctx context.Context, cmd *exec.Cmd, stdout io.Closer) f
 				timer := time.NewTimer(runTerminationGrace)
 				<-timer.C
 			}
+			// Ask before KILL, which closes the pipe for a process that ignored
+			// TERM. An agent that closed it in time has stopped cleanly, and only
+			// ktx is behind.
+			ended := grace && output != nil && runOutputEnded(stdout)
 			signalOwned(syscall.SIGKILL)
-			// Also detach inherited pipes held outside the group. Joining the
-			// collector, rather than abandoning it, prevents evidence-close races.
-			result.err = errors.Join(result.err, stdout.Close())
+			if !ended {
+				// Also detach inherited pipes held outside the group. Joining the
+				// collector, rather than abandoning it, prevents evidence-close races.
+				result.err = errors.Join(result.err, stdout.Close())
+			}
 			if leader != nil {
 				result.err = errors.Join(result.err, <-leader)
 			}
 			if !cmd.SysProcAttr.Setpgid {
 				result.err = errors.Join(result.err, reapRunDescendants(cmd.Process.Pid))
+			}
+			if ended {
+				// The collector reaches the end of the pipe on its own. The limit
+				// stops one that is still behind, which fails the collection.
+				select {
+				case <-output: //nolint:errcheck // executeRun already holds this error and reports it
+				case <-time.After(runDrainLimit):
+				}
+				result.err = errors.Join(result.err, stdout.Close())
 			}
 			settled <- result
 		}
@@ -118,4 +133,30 @@ func superviseRunProcess(ctx context.Context, cmd *exec.Cmd, stdout io.Closer) f
 		collected <- err
 		return <-settled
 	}
+}
+
+// runOutputEnded reports whether every process has closed the write end of the
+// agent's stdout. Unread output can remain in the pipe.
+func runOutputEnded(stdout io.Closer) bool {
+	conn, ok := stdout.(syscall.Conn)
+	if !ok {
+		return false
+	}
+	raw, err := conn.SyscallConn()
+	if err != nil {
+		return false
+	}
+	ended := false
+	err = raw.Control(func(fd uintptr) {
+		// POLLHUP is reported without being requested.
+		fds := []unix.PollFd{{Fd: int32(fd)}}
+		for {
+			_, err := unix.Poll(fds, 0)
+			if !errors.Is(err, unix.EINTR) {
+				ended = err == nil && fds[0].Revents&unix.POLLHUP != 0
+				return
+			}
+		}
+	})
+	return err == nil && ended
 }

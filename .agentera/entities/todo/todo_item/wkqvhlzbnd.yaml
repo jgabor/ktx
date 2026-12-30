@@ -1,0 +1,31 @@
+id: wkqvhlzbnd
+artifact: todo
+record:
+  kind: discussion
+  target_version: null
+  title: Hook time limit and commits — Run a structured discussion and record whether a hook gets one overall time limit, what happens to the call when it runs out, and whether a hook stores a call with fewer commits. → [Question](ARCHITECTURE.md#hook-time-limit-and-commits)
+  requirements:
+    - Decide whether one limit covers the whole hook, including process start, stdin, configuration loading, waiting, and disk syncs, or whether each step keeps its own.
+    - Decide whether source, artifact, and disposition acceptance stay separate commits. A compressing hook makes five commits with 16 disk syncs on Linux while it holds the write lock, so a slow disk delays every waiting hook.
+  acceptance:
+    - The user concludes the discussion after 0.4.0; the choice is recorded as a decision, the architectural question is removed, and only the selected follow-up work is added.
+  release_blocker: false
+  severity: normal
+  readiness:
+    capability: discuss
+    reason: Fewer commits change the documented phased durability of hook acceptance.
+    dependencies:
+      []
+    blocked: null
+    gate: null
+    queue_rank: 48
+    order_reason: Follows the 0.4.0 release.
+  status: open
+  reconciliation:
+    schema_version: agentera.todoReconciliation.v1
+    public:
+      present: true
+      description: "[discussion] Hook time limit and commits — Run a structured discussion and record whether a hook gets one overall time limit, what happens to the call when it runs out, and whether a hook stores a call with fewer commits. → [Question](ARCHITECTURE.md#hook-time-limit-and-commits)"
+      severity: normal
+      status: open
+      order: 30

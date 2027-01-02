@@ -5,7 +5,7 @@ Offline tables between markers are written by `mage benchResults`, and
 
 ## Real use
 
-One user's recorded `Bash` tool calls, 7 days to January 2, 2027.
+`Bash` tool calls, 7 days to January 2, 2027.
 
 | Measure                             |         Value |
 | ----------------------------------- | ------------: |
@@ -23,8 +23,8 @@ ktx stats breakdown --window 168h --format text
 ktx stats refetch --window 168h --format text
 ```
 
-This is private data that others cannot reproduce; run the commands on your own.
-Tokens are estimates. Extra turns spent fetching are not counted.
+The commands report on your own recordings. Tokens are estimates. Extra turns
+spent fetching are not counted.
 
 ## Live comparison
 

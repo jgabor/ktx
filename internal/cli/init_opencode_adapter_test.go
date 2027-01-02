@@ -69,13 +69,8 @@ func TestGeneratedOpenCodeAdapterDoesNotKillCallbacks(t *testing.T) {
 		}
 	}
 	// Ordinary callbacks must still avoid binary hashing/identity subprocesses.
-	// The opt-in benchmark helper hashes only its frozen public tool definitions.
-	ordinary, benchmarkHelper, found := strings.Cut(plugin, "\nimport { appendFileSync, readFileSync } from \"node:fs\"\n")
-	if !found || !strings.Contains(benchmarkHelper, "const benchmarkReadDescription = ") {
-		t.Fatal("OpenCode plugin lacks the trailing benchmark read-description helper")
-	}
 	for _, forbidden := range []string{"binary-capabilities", "createHash", "readFile(canonical)", "--expect-runtime-sha256"} {
-		if strings.Contains(ordinary, forbidden) {
+		if strings.Contains(plugin, forbidden) {
 			t.Errorf("OpenCode plugin performs removed identity work %q", forbidden)
 		}
 	}

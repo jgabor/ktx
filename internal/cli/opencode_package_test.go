@@ -38,13 +38,6 @@ func benchmarkPluginSharedValues() []string {
 		`const requiredSessionID = process.env.` + benchcontract.SessionEnv + ` || ""`,
 		`const requiredIntervalID = process.env.` + benchcontract.IntervalEnv + ` || ""`,
 		`const requiredContract = process.env.` + benchcontract.ContractEnv + ` || ""`,
-		`const side = process.env.` + benchcontract.ReadDescriptionEnv + "\n",
-		`const directory = "` + benchcontract.ReadDescriptionDir + `"`,
-		`digest(original) !== "` + benchcontract.ReadDescriptionOriginalSHA256 + `"`,
-		`digest(candidate) !== "` + benchcontract.ReadDescriptionCandidateSHA256 + `"`,
-		`digest(ast) !== "` + benchcontract.ReadParametersASTSHA256 + `"`,
-		`version: "` + benchcontract.ReadDescriptionTreatment + `", boundary: "tool.definition", runtime: "` + benchcontract.RuntimeVersion + `"`,
-		`owner: process.env.` + benchcontract.SessionEnv + `, interval: process.env.` + benchcontract.IntervalEnv + `,`,
 	}
 }
 
@@ -184,9 +177,7 @@ func TestBenchmarkPluginSharedValuesMatchBinary(t *testing.T) {
 
 	for _, test := range []struct{ name, from, to string }{
 		{"telemetry runtime version", `observation.runtime_version !== "` + opencode.RuntimeVersion + `"`, `observation.runtime_version !== "0.0.0"`},
-		{"benchmark treatment", `version: "` + benchcontract.ReadDescriptionTreatment + `"`, `version: "read-other-v1"`},
-		{"benchmark arm variable", `process.env.` + benchcontract.ReadDescriptionEnv, `process.env.KTX_BENCH_OTHER`},
-		{"second copy", `digest(ast) !== "`, `digest(ast) !== "` + benchcontract.ReadParametersASTSHA256 + `" || digest(ast) !== "`},
+		{"second copy", `const requiredContract = process.env.`, `const requiredContract = process.env.` + benchcontract.ContractEnv + ` || ""; const requiredContract = process.env.`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			if !strings.Contains(string(source), test.from) {

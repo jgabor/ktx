@@ -36,9 +36,6 @@ func loadExperimentEvidence(a *archive) (Manifest, []Attempt, []ProjectionDiverg
 	if err := a.validateOpenCodePlugin(manifest); err != nil {
 		return manifest, nil, nil, err
 	}
-	if err := a.validateReadDescription(manifest); err != nil {
-		return manifest, nil, nil, err
-	}
 	ledger, err := a.open("attempts.jsonl")
 	if os.IsNotExist(err) {
 		return manifest, nil, nil, fmt.Errorf("attempts.jsonl must contain experiment evidence")
@@ -98,19 +95,9 @@ func loadExperimentEvidence(a *archive) (Manifest, []Attempt, []ProjectionDiverg
 	if len(attempts) == 0 {
 		return manifest, nil, nil, fmt.Errorf("attempts.jsonl must contain experiment evidence")
 	}
-	if err := validateReadDescriptionComparability(attempts); err != nil {
-		return manifest, nil, nil, err
-	}
-	if err := validatePairOrder(manifest, attempts); err != nil {
-		return manifest, nil, nil, err
-	}
 	divergences := []ProjectionDivergence{}
 	for _, group := range grouped {
 		divergences = append(divergences, group...)
-	}
-	attempts, err = a.applyCostControls(manifest, attempts, divergences)
-	if err != nil {
-		return manifest, nil, nil, err
 	}
 	return manifest, attempts, divergences, nil
 }
@@ -223,9 +210,6 @@ func (r *streamReadError) Read(p []byte) (int, error) {
 }
 
 func validateManifestContract(manifest Manifest) error {
-	if err := validateExecutionControlManifest(manifest); err != nil {
-		return err
-	}
 	switch manifest.SchemaVersion {
 	case historicalManifestSchemaVersion:
 		if manifest.OpenCodePlugin != nil {

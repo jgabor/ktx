@@ -458,7 +458,6 @@ const KtxPlugin: Plugin = async () => {
 	const requiredIntervalID = process.env.KTX_BENCH_EVENT_INTERVAL_ID || ""
 	const requiredContract = process.env.KTX_BENCH_EVENT_CONTRACT || ""
   const epochID = crypto.randomUUID()
-	const readDescriptionHook = benchmarkReadDescription(required, epochID)
 	let globalOrdinal = 0
   if (required) {
 	const ack = await ktxRequiredCommand(ktxExecutable, openBackedArgs(["telemetry", "collector-open"]), JSON.stringify({ epoch_id: epochID }))
@@ -576,7 +575,6 @@ const KtxPlugin: Plugin = async () => {
       eventQueue = next
       await next
     },
-    ...(readDescriptionHook ? { "tool.definition": readDescriptionHook } : {}),
     "tool.execute.after": async (input: any, output: any) => {
       // Noop when an ordinary wrapper is active.
       if (process.env.KTX_SESSION_ID && !process.env.KTX_COLLECTION_ID) return
@@ -630,53 +628,3 @@ const KtxPlugin: Plugin = async () => {
 }
 
 export default KtxPlugin
-
-import { appendFileSync, readFileSync } from "node:fs"
-import { createHash } from "node:crypto"
-const benchmarkReadDescription = (required: boolean, epoch: string) => {
-  const side = process.env.KTX_BENCH_READ_DESCRIPTION
-  if (!side) return undefined
-  if (!required || !["baseline", "candidate"].includes(side)) throw new Error("read-description treatment requires an owned benchmark arm")
-  const directory = "/home/node/.local/share/ktx/read-description"
-  const digest = (text: string) => createHash("sha256").update(text).digest("hex")
-  const original = readFileSync(directory + "/original.txt", "utf8")
-  const candidate = readFileSync(directory + "/candidate.txt", "utf8")
-  if (digest(original) !== "98ee843341c2dab2227add0019e48d4b2f0f00f9b042b853d1ee52bb34e6363d" || digest(candidate) !== "d4ebb60002e2b98eb8337341e5572548ab283f7e44cad29aa5335f28e18d61a2") throw new Error("read-description fixture identity mismatch")
-  const tools = new Set(["invalid", "question", "bash", "read", "glob", "grep", "task", "webfetch", "todowrite", "skill", "apply_patch"])
-  let ordinal = 0
-  return async (input: any, output: any) => {
-    if (!tools.has(input.toolID)) throw new Error("unexpected tool in read-description experiment")
-    const before = output.description
-    const parameters = output.parameters
-    const jsonSchema = output.jsonSchema
-    const ast = JSON.stringify(parameters?.ast)
-    if (typeof before !== "string" || typeof ast !== "string" || before.length > 65536 || ast.length > 65536) throw new Error("unavailable or oversized public tool definition")
-    if (input.toolID === "read") {
-      if (before !== original || digest(ast) !== "f90c59de1b9ad91f6d52892c3beae2e73fca5e290ec87f5999b74655633be355" || jsonSchema !== undefined) throw new Error("read-description source or parameter schema changed")
-      if (side === "candidate") {
-        let transformed = before
-        for (const line of [
-          "- The filePath parameter should be an absolute path.\n",
-          "- By default, this tool returns up to 2000 lines from the start of the file.\n",
-          "- The offset parameter is the line number to start from (1-indexed).\n",
-        ]) {
-          if (transformed.split(line).length !== 2) throw new Error("read-description removal mismatch")
-          transformed = transformed.replace(line, "")
-        }
-        if (transformed !== candidate) throw new Error("read-description transform mismatch")
-        output.description = transformed
-      }
-    }
-    const record = {
-      version: "read-three-bullets-v1", boundary: "tool.definition", runtime: "1.18.5",
-      owner: process.env.KTX_BENCH_SESSION_ID, interval: process.env.KTX_BENCH_EVENT_INTERVAL_ID,
-      epoch, ordinal: ++ordinal, side, tool: input.toolID,
-      before_sha256: digest(before), after_sha256: digest(output.description),
-      parameters_sha256: digest(ast), json_schema_sha256: digest(JSON.stringify(jsonSchema ?? null)),
-      parameters_unchanged: parameters === output.parameters && ast === JSON.stringify(output.parameters?.ast),
-      json_schema_unchanged: jsonSchema === output.jsonSchema,
-      ...(input.toolID === "read" ? {before, after: output.description, parameters_ast: ast} : {}),
-    }
-    appendFileSync(directory + "/hooks.jsonl", JSON.stringify(record) + "\n", {mode: 0o600})
-  }
-}

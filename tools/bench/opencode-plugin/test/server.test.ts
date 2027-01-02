@@ -39,7 +39,7 @@ process.exitCode = reply() ?? 0
 
 const ownedVariables = [
   "PATH", "KTX_DB", "KTX_SESSION_ID", "KTX_COLLECTION_ID", "KTX_BENCH_COLLECTOR_MODE",
-  "KTX_BENCH_READ_DESCRIPTION", "FAKE_KTX_LOG", "FAKE_KTX_DB", "FAKE_KTX_HOOK", "FAKE_KTX_RUNTIME_VERSION",
+  "FAKE_KTX_LOG", "FAKE_KTX_DB", "FAKE_KTX_HOOK", "FAKE_KTX_RUNTIME_VERSION",
 ]
 let saved: Record<string, string | undefined> = {}
 let directory = ""
@@ -171,17 +171,4 @@ test("model-step telemetry keeps the delivery for retry when the acknowledgement
   assert.equal(records.length, 2)
   assert.equal(records[0].payload, records[1].payload)
   assert.match(messages(logged.error).join("\n"), /\[ktx\] telemetry persistence not acknowledged; awaiting redelivery/)
-})
-
-test("a normal session leaves the benchmark read-description treatment inactive", async (t) => {
-  quiet(t)
-  const hooks = await plugin()
-  assert.equal("tool.definition" in hooks, false)
-})
-
-test("the read-description treatment refuses to start outside an owned benchmark", async (t) => {
-  quiet(t)
-  process.env.KTX_BENCH_READ_DESCRIPTION = "candidate"
-  await assert.rejects(plugin(), /read-description treatment requires an owned benchmark arm/)
-  assert.equal(calls("hook").length, 0)
 })

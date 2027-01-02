@@ -110,3 +110,7 @@ func (a *archive) validateOpenCodePlugin(manifest Manifest) error {
 	}
 	return nil
 }
+
+func validSHA256(hash string) bool {
+	return len(hash) == 64 && strings.Trim(hash, "0123456789abcdef") == ""
+}

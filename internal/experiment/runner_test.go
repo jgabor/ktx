@@ -144,9 +144,6 @@ func (fake *fakeExecutor) Run(_ context.Context, command Command) (CommandResult
 				return CommandResult{}, err
 			}
 			runtimeSession := "runtime-" + side
-			if dockerEnvironmentValue(command.Args, benchcontract.ReadDescriptionEnv) != "" {
-				runtimeSession = "ses_" + runtimeSession
-			}
 			messageID, partID := "message", "part"
 			zero := int64(0)
 			cost := float64(0)

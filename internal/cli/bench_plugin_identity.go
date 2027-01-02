@@ -86,10 +86,6 @@ func readBenchPluginIdentity(commit, commitModified, configHome, installDir, com
 	return identity, nil
 }
 
-// readInstalledBenchPlugin reads the identity of the running image. Tests
-// replace it to simulate an image.
-var readInstalledBenchPlugin = installedBenchPluginIdentity
-
 // installedBenchPluginIdentity reads the identity of the running image.
 func installedBenchPluginIdentity() (benchPluginIdentity, error) {
 	configHome := os.Getenv("XDG_CONFIG_HOME")

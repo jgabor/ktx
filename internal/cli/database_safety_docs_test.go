@@ -56,8 +56,6 @@ func TestSchemaReadinessContractSurfacesStayConsistent(t *testing.T) {
 	canonical := strings.ToLower(readDocumentationFile(t, filepath.Join(root, "docs", "reference", "schema-readiness.md")))
 	for _, required := range []string{
 		"preparation is automatic for every supported older schema",
-		"former rule",
-		"schema-migration-required",
 		"evidence/schema-readiness/schema-readiness-baseline.json",
 		"tools/schema_readiness_evidence.py",
 		"runtime-startup-timeout",

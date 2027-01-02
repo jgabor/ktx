@@ -1,20 +1,16 @@
 # Component benchmark measurements
 
-`mage componentBench` is a developer-only measurement runner. It does not add a
-`ktx` command, change `ktx bench` cost or quality semantics, or make a product
-performance claim.
-
-For a retained component report paired with the real-process report, use the
-[durable engineering verification path](critical-path-performance.md#durable-engineering-verification).
-
-Run it through Mage so it receives a fresh disposable application root:
+`mage componentBench` is a developer-only runner. It adds no `ktx` command,
+changes no `ktx bench` semantics, and makes no performance claim. To keep its
+report with the load report, use
+[durable engineering verification](critical-path-performance.md#durable-engineering-verification).
 
 ```sh
 mage componentBench > component-bench.json
 ```
 
-For a focused manual run, use the `ktx_verify` wrapper from the
-[database safety contract](database-safety.md#hermetic-development-and-ci-verification):
+Mage gives it a fresh disposable root. For a manual run, use `ktx_verify` from
+the [database safety contract](database-safety.md#hermetic-development-and-ci-verification):
 
 ```sh
 ktx_verify go run ./tools/componentbench > component-bench.json
@@ -41,42 +37,21 @@ Persistence uses only a database created beneath the runner's temporary root.
 It does not resolve `KTX_DB`, create product telemetry, or alter the product
 database schema.
 
-### Focused `ktx read` measurements
+### Focused `ktx read` and `ktx decompress`
 
-The report also measures the production `ktx read` path against fixed
-`ktx-read-output` source records with 1024, 65536, 1048576, and 2097152-byte
-outputs. Each focused result retains its workload name, byte count, generator
-seed, SHA-256, latency, allocated bytes, and allocation count. The runner sets
-`KTX_DB` only to a database beneath its own temporary root for this operation;
-it does not resolve, create, or alter product telemetry. Before it takes
-samples, it checks once that the printed text equals the stored original.
-`ktx read` prints the original output; reports from versions that printed the
-record as JSON measured more work and are not comparable.
-
-### Focused `ktx decompress` measurements
-
-The report measures the production `ktx decompress` path against fixed
-`ktx-decompress-output` records with recovered outputs of 1024, 65536,
-1048576, and 2097152 bytes. Each result retains the stable workload name,
-kind, byte count, generator seed, SHA-256, latency, allocated bytes, and
-allocation count. The source and compressed rows exist only in a database
-beneath the runner's temporary root.
+Both production paths are measured on fixed records of 1024, 65536, 1048576,
+and 2097152 bytes, recording latency, allocated bytes, and allocation count.
+Their `KTX_DB` points only below the runner's temporary root. The `ktx read`
+measurement first checks that the printed text equals the stored original.
+Compare only reports from versions that print the same output.
 
 ## Result contract
 
-The JSON document has `schema_version: 3`. It records UTC RFC3339Nano
-`started_at`, `finished_at`, and non-negative `duration_nanoseconds` values.
-Each ordinary benchmark retains its versioned
-`schema_version` and identifies its component, case, workload, and processed
-bytes per operation. A sample reports:
+The JSON document has `schema_version: 3`, with `started_at`, `finished_at`, and
+`duration_nanoseconds`, plus Go version, operating system, architecture,
+processor, and filesystem. Each benchmark has one warm-up and five measured
+samples with minimum, median, maximum, and mean. A sample reports operations,
+processed bytes, latency, throughput, allocated bytes, and allocations.
 
-- operations and processed bytes;
-- latency in nanoseconds per operation;
-- throughput in bytes per second; and
-- allocated bytes and allocations per operation.
-
-The document includes Go version, operating system, architecture, processor,
-and filesystem identity. It records one warm-up sample and five measured
-samples per benchmark, plus minimum, median, maximum, and mean distributions.
-Compare distributions only when the workload and machine identity match. The
-results expose variance; they are not hard timing gates on uncontrolled hosts.
+Compare distributions only when workload and machine match. They are not timing
+gates.

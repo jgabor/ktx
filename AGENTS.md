@@ -12,13 +12,17 @@ cannot replace native execution.
 ## Project documents
 
 - [`ARCHITECTURE.md`](ARCHITECTURE.md) holds design intent and open questions.
+- [`docs/decisions.md`](docs/decisions.md) holds the choices that still apply.
 - [`TODO.md`](TODO.md) is the backlog, edited by hand.
 
 Do not implement an open question, or encode a guess about it in code, comments,
 or prose. A new question goes in
 [open discussions](ARCHITECTURE.md#open-discussions), with no preferred answer,
-and gets one TODO item whose id it names. Resolve it by updating both files:
-remove the question, close the item, and add only the work the choice selects.
+and gets one TODO item whose id it names. To resolve it, record the choice in
+`docs/decisions.md`, remove the question, close the item, and add only the work
+the choice selects.
+
+Do not reverse a firm decision unless asked.
 
 ## Working conventions
 
@@ -32,8 +36,8 @@ remove the question, close the item, and add only the work the choice selects.
   owning the best compressor.
 
 Internal tracking IDs (decisions, milestones, plan tasks, acceptance criteria)
-stay in AGENTS.md, ARCHITECTURE.md, and TODO.md, never in shipped files or
-user-facing strings.
+stay in AGENTS.md, ARCHITECTURE.md, TODO.md, and `docs/decisions.md`, never in
+shipped files or user-facing strings.
 
 ## Building
 

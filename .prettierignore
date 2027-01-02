@@ -1,5 +1,4 @@
-# Preserve retained verification evidence and the byte-pinned active matrix.
-/.agentera/verification/
+# Preserve the byte-pinned active matrix and retained verification evidence.
 /tools/bench/evidence/targeted-residual-evidence-matrix.json
 /docs/evidence/schema-readiness/
 

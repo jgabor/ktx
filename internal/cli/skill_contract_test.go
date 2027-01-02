@@ -118,15 +118,6 @@ func TestKTXSkillFactualContracts(t *testing.T) {
 		})
 	}
 
-	t.Run("rejects project-memory path markers", func(t *testing.T) {
-		mutated := cloneStrings(files)
-		mutated["SKILL.md"] += "\nConsult `" + forbiddenPathExample() + "`.\n"
-		failures := validateSkillFactualContracts(mutated)
-		if _, ok := failures["project-memory boundary"]; !ok {
-			t.Fatalf("project-memory path marker was accepted: %v", failures)
-		}
-	})
-
 	t.Run("rejects project-tracking markers", func(t *testing.T) {
 		mutated := cloneStrings(files)
 		mutated["SKILL.md"] += "\nFollow " + forbiddenTrackingExample() + ".\n"
@@ -299,7 +290,6 @@ func validateSkillProjectMemoryBoundary(files map[string]string) []string {
 		name    string
 		pattern string
 	}{
-		{name: "project-memory path", pattern: `(?i)\.` + "agen" + "tera/" + `(?:decisions|progress|plan|health|vision|objective|experiments|docs)\.yaml`},
 		{name: "decision ID", pattern: wordBoundary + "D" + digits + wordBoundary},
 		{name: "expanded decision ID", pattern: wordBoundary + "Dec" + "ision " + digits + wordBoundary},
 		{name: "milestone ID", pattern: wordBoundary + "M" + `[1-7]` + wordBoundary + `|` + wordBoundary + "Mile" + "stone " + `[1-7]` + wordBoundary},
@@ -308,7 +298,6 @@ func validateSkillProjectMemoryBoundary(files map[string]string) []string {
 		{name: "plan task reference", pattern: `(?i:` + wordBoundary + "plan " + "Task " + digits + wordBoundary + `)|` + wordBoundary + "Ta" + "sk " + digits + wordBoundary},
 		{name: "decision-mode label", pattern: `(?i:` + wordBoundary + `(?:firm|provisional|exploratory) ` + "dec" + "ision" + wordBoundary + `)`},
 		{name: "migration-vintage label", pattern: `(?i:` + wordBoundary + `pre-(?:M` + digits + `|D` + digits + `) ` + "data" + "base" + wordBoundary + `)`},
-		{name: "internal system name", pattern: `(?i:` + wordBoundary + "agen" + "tera" + wordBoundary + `)`},
 	}
 
 	var issues []string
@@ -321,10 +310,6 @@ func validateSkillProjectMemoryBoundary(files map[string]string) []string {
 	}
 	sort.Strings(issues)
 	return issues
-}
-
-func forbiddenPathExample() string {
-	return strings.Join([]string{".", "agen", "tera", "/", "vision", ".yaml"}, "")
 }
 
 func forbiddenTrackingExample() string {

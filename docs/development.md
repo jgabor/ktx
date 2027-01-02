@@ -188,4 +188,5 @@ provider-internal claims.
 
 - [Documentation index](README.md)
 - [`ARCHITECTURE.md`](../ARCHITECTURE.md) for design intent
+- [Decisions](decisions.md) for settled choices
 - [`AGENTS.md`](../AGENTS.md) for working conventions

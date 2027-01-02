@@ -1,40 +1,27 @@
 # ktx.example.toml
 #
-# Copy to $XDG_CONFIG_HOME/ktx/ktx.toml and edit the stages you want.
+# Copy to $XDG_CONFIG_HOME/ktx/ktx.toml (or ~/.config/ktx/ktx.toml) and edit.
+# Without a config file, ktx passes output through unchanged. This example turns
+# compression on.
 #
-# When no ktx.toml is found, ktx runs the passthrough pipeline (output ==
-# input, no compression). All stages are OFF by default — you opt in by
-# listing them here.
+# Stages run in order, each on the previous stage's output. ktx keeps the input
+# when a stage fails or empties it, skips unknown stages with a warning, and
+# returns the original when the result is not smaller.
 #
-# Stages run in order; each receives the previous stage's output.
-# Conservative-on-failure invariants are enforced by the pipeline
-# runner, not by stage authors:
-#   1. Empty-output guard — a stage that empties non-empty input is discarded
-#   2. Stage-error passthrough — an errored or panicking stage passes input through
-#   3. Unknown-stage skip — an unresolved stage name is skipped with a warning
-#   4. Anti-worsening gate — if the pipeline result is not smaller than input,
-#      the original is returned unchanged (no compressed row created)
-#
-# Persisted outcomes have three states: is_error=false is explicit success,
-# is_error=true is explicit failure, and NULL or an invalid stored value is
-# unknown. exit_code is diagnostic only after persistence. Explicit failure
-# returns the original output unchanged before the pipeline. Unknown is not
-# success, but may follow ordinary `any` routing or default fallback behavior.
+# Outcomes: is_error=false is explicit success, is_error=true is
+# explicit failure, and anything else is unknown. Failed calls are never
+# compressed. exit_code is diagnostic only.
 
 # ── Diagnostic logging ───────────────────────────────────────────────
 #
-# No [logs] section means file logging is off. Uncommenting the section enables
-# an inclusive error threshold by default. Valid levels are debug, info, warn,
-# error, and off. File logging is independent of stderr diagnostics.
+# File logging is off without a [logs] section, and is separate from stderr.
+# level is required: debug, info, warn, error, or off. path must be absolute;
+# the default is $XDG_STATE_HOME/ktx/ktx.log, or ~/.local/state/ktx/ktx.log.
 #
-# An omitted path uses $XDG_STATE_HOME/ktx/ktx.log, falling back to
-# ~/.local/state/ktx/ktx.log. A configured path must be absolute.
-#
-# A database-unavailable event contains timestamp, level, event, ktx_command,
-# executable_path, database_path, failure_class,
-# operation_phase, and elapsed_wait_nanoseconds. Paths and hashes are sensitive.
-# Ktx makes one best-effort append attempt with no retry, rejects unsafe targets,
-# and keeps file logging independent of stderr diagnostics.
+# A database-unavailable record holds timestamp, level, event, ktx_command,
+# executable_path, database_path, failure_class, operation_phase, and
+# elapsed_wait_nanoseconds. Paths are sensitive. Writing is best-effort, with
+# no retry, and ktx rejects unsafe targets.
 #
 # [logs]
 # level = "error"
@@ -42,144 +29,62 @@
 
 [pipeline.default]
 
-# Pipeline timeout for ktx hook (the agent's critical path). ktx compress
-# (off-line) ignores this. Default 2s when omitted — enough for built-in
-# stages on large tool output; raise for slow external plugins.
+# Time limit for ktx hook. ktx compress ignores it. Default 2s.
 timeout = "2s"
 
-# ── Recovery footer ──────────────────────────────────────────────────
-#
-# recover_footer surfaces the source_id back into the agent's context
-# so the agent can self-recover the original output. The product default is
-# false (off); this example explicitly enables it below. When the pipeline
-# actually compresses, ktx hook appends a single-line recovery footer to the
-# agent-visible output.
-#
-# The footer carries:
-#   - source_id (verbatim, as the argument to `ktx read <source_id>`)
-#   - compressed byte size
-#   - reduction ratio (percent)
-#   - recovery command prefixed by an instructional cue
-#     ("get full output with `ktx read <source_id>`")
-# The original byte count is intentionally omitted; the reduction
-# percent alone conveys the loss magnitude at lower token cost.
-#
-# Safety gates (footer does not worsen output):
-#   1. The pipeline must actually transform (anti-worsening gate inside
-#      the pipeline runner fires first); passthrough and failure-gate
-#      skips never emit a footer.
-#   2. A footer-aware second gate checks len(compressed)+len(footer)
-#      against the original. When the footer would erase the gain
-#      (compressed+footer >= original), the transform is suppressed:
-#      the original is returned unchanged, no footer, no compressed
-#      row is persisted.
-#
-# The stored compressed row stays content-only: the footer lives in
-# the agent-visible envelope.Output, NOT in the persisted Compressed.
-# Output. `ktx decompress <compressed_id>` returns the original output,
-# not the compressed bytes.
-# recover_footer controls only that agent-visible cue and its
-# footer-aware gate. It does not decide routing, stage execution,
-# compression, or artifact persistence.
+# Adds a one-line hint to compressed output so the agent can fetch the original
+# with `ktx read <source_id>`. Off by default. ktx skips compression when the
+# hint would cancel the saving.
 recover_footer = true
 
-# ── Stage safety tiers ───────────────────────────────────────────────
+# Stages. These keep the result text:
 #
-# Stages fall into two tiers. Pick stages from tier 1 when you only want
-# recognized result projection and noise cleanup. Add tier 2 stages when
-# you accept content loss for more aggressive compression.
+#   unwrap-result     Take the text out of recognized Kagi, Context7, and Codex
+#                     webrun JSON. Anything else passes through. Put it first.
+#   json-compact      Remove insignificant whitespace from one JSON value, or
+#                     from NDJSON with one value per line.
+#   json-block        Compact JSON objects and arrays on their own lines inside
+#                     other text.
+#   strip-ansi        Remove ANSI escape sequences.
+#   dedup-blank       Collapse consecutive blank lines to one.
+#   normalize         Use \n line endings and trim trailing whitespace; preserve leading/trailing blank lines.
 #
-# Tier 1 — structured projection and cleanup (no result-text loss):
+# These drop content:
 #
-#   unwrap-result       Decode the canonical text from recognized Kagi,
-#                       Context7, and Codex webrun JSON envelopes. Strict:
-#                       malformed, unknown, error, empty, multi-item, invalid
-#                       FastMCP metadata, or mismatched duplicate results pass
-#                       through unchanged.
-#                       Put this first so later line-oriented stages see the
-#                       decoded text rather than one line of escaped JSON.
+#   head:N            Keep the first N lines (default 10).
+#   truncate:N        Keep the first N bytes (default 4096), with a marker.
+#   keep-ends:N:M     Keep the first N and last M lines, with a marker.
+#   grep:pattern      Keep matching lines.
+#   grep-v:pattern    Drop matching lines.
+#   token-budget:N    Keep about N tokens (byte-length/4 estimate), ending at a
+#                     newline; cut mid-line if none exists. Adds a marker.
+#   replace:pat::rep  Regex replace. An empty rep removes matches.
 #
-#   json-compact        Remove only insignificant whitespace from one complete
-#                       JSON value without decoding or re-marshaling: object
-#                       member order, duplicate members, number spelling, and
-#                       string bytes/escapes are preserved. It also accepts
-#                       newline-delimited JSON when every line is one value;
-#                       blank NDJSON records are rejected, while one final
-#                       newline is retained. Other input passes through.
-#
-#   json-block          Compact complete JSON objects/arrays on their own lines
-#                       within mixed text. Preserve surrounding text, JSON
-#                       tokens, indentation, and trailing newlines. Inline,
-#                       malformed, or unclosed candidates pass through.
-#
-#   strip-ansi          Strip ANSI escape sequences (colors, cursor moves)
-#
-#   dedup-blank         Collapse 2+ consecutive blank lines to one
-#
-#   normalize           Convert \r\n and \r to \n; trim trailing whitespace
-#                       per line; preserve leading/trailing blank lines
-#
-# Tier 1 stages preserve the canonical result text and can only make output
-# smaller or identical. Unrecognized JSON and clean text pass through.
-#
-# Tier 2 — truncation (content loss, needs per-tool consideration):
-#
-#   head:N               Keep first N lines (default N=10)
-#
-#   truncate:N          Keep first N bytes (default N=4096); appends
-#                       "[ktx: truncated N of M bytes]" marker when
-#                       truncation occurred
-#
-#   keep-ends:N:M       Keep first N + last M lines with
-#                       "[ktx: X lines omitted]" marker in the
-#                       middle. Preserves bottom-of-log errors that
-#                       head:N alone would lose
-#
-#   grep:pattern        Keep only lines matching the regex. Invalid
-#                       regex → passthrough (input unchanged)
-#
-#   grep-v:pattern      Reject lines matching the regex (inverse of
-#                       grep). Invalid regex → passthrough
-#
-#   token-budget:N      Truncate to ~N tokens (byte-length/4 estimate);
-#                       prefer the last newline before the byte limit,
-#                       but cut mid-line if none exists; append
-#                       "[ktx: truncated ~N tokens from M]" marker.
-#                       Input under budget → unchanged
-#
-#   replace:pat::rep    Regex substitution: replace every match of
-#                       pattern `pat` with `rep`. The separator is
-#                       `::` (double colon). Empty replacement removes
-#                       matches. Invalid regex → passthrough. Same
-#                       length or no match → anti-worsening gate fires
+# An invalid regex passes the input through.
 
-# Configured example default: unwrap recognized structured results, compact
-# strict JSON, sanitize, then keep the first 100 and last 50 lines. The recovery
-# footer above keeps the original JSON or text self-recoverable when keep-ends
-# truncates it.
 stages = ["unwrap-result", "json-compact", "strip-ansi", "dedup-blank", "normalize", "keep-ends:100:50"]
 
-# ── Example pipelines ────────────────────────────────────────────────
+# Other recipes. Use one `stages` line per profile.
 #
-# Named evaluation pipelines and the multi-fact task suite live under
-# tools/bench/; ranking contract and recipes are in docs/guides/pipelines.md.
-# Guidance below tracks live ranking (expected cost per full pass), not
-# offline per-call compression ratio alone.
-#
-# # Sanitize only (noise removal, no content loss)
-# # Near-passthrough cost on clean tool output; use when content loss is
-# # unacceptable and savings are secondary.
+# # Noise removal only:
 # stages = ["strip-ansi", "dedup-blank", "normalize"]
 #
-# # Compact strict JSON or NDJSON lexically, before any line-oriented stages.
-# # Invalid or ambiguous input passes through unchanged.
+# # JSON or NDJSON:
 # stages = ["json-compact", "strip-ansi", "dedup-blank", "normalize"]
 #
-# # Recommended general recipe (keep-ends-mid): best $/correct with full
-# # pass on ephemeral mid-fact and crossfile tasks. No token-budget stage.
-# stages = ["strip-ansi", "dedup-blank", "normalize", "keep-ends:100:50"]
+# # Larger savings, but the middle and end can be lost:
+# stages = ["strip-ansi", "dedup-blank", "normalize", "head:30"]
+#
+# # Narrow window with a token budget. Keep recover_footer = true:
+# stages = ["strip-ansi", "dedup-blank", "normalize", "keep-ends:50:20", "token-budget:2000"]
+#
+# # Build logs without debug lines:
+# stages = ["strip-ansi", "dedup-blank", "normalize", "grep-v:^debug:", "keep-ends:100:50"]
+#
+# # Shorten a repeated path prefix:
+# stages = ["strip-ansi", "normalize", "replace:/home/user/project/::./", "head:50"]
 
-# Keep image-bearing output unchanged and skip text transformations.
+# Keep image output unchanged.
 [pipeline.passthrough]
 stages = []
 recover_footer = false
@@ -188,138 +93,58 @@ recover_footer = false
 tool = "view_image"
 profile = "passthrough"
 
-# A dedicated JSON-only profile may suppress the footer because
-# json-compact omits no semantic content. Do NOT copy recover_footer = false
-# to profiles containing head, truncate, keep-ends, token-budget, grep,
-# grep-v, other content-dropping filters, or unknown external stages.
+# JSON profiles drop nothing, so they need no hint. Keep recover_footer on for
+# any profile that drops content or runs an external plugin.
 [pipeline.json-compact]
 stages = ["json-compact"]
 recover_footer = false
 
-# Opt-in profile for commands that emit JSON blocks alongside plain text.
-# Select it with a command-specific route; no default route is added here.
+# Not routed by default. Select it for commands that mix JSON and text.
 [pipeline.json-block]
 stages = ["json-block"]
 recover_footer = false
 
-# Route todowrite payloads through the json-compact profile.
 [[route]]
 tool = "todowrite"
 profile = "json-compact"
-#
-# # Max savings, accept mid/tail fact risk (aggressive-head). Large token
-# # cuts; mid-file and tail content may vanish. Prefer when head-biased
-# # output is enough, or when tool-aware routing can opt out later.
-# stages = ["strip-ansi", "dedup-blank", "normalize", "head:30"]
-#
-# # Lossy + recovery (footer explicitly enabled): narrow keep-ends + token
-# # budget. Live ranking saw partial mid-fact loss without recovery;
-# # with the footer, agents used `ktx read` and full pass returned.
-# stages = ["strip-ansi", "dedup-blank", "normalize", "keep-ends:50:20", "token-budget:2000"]
-#
-# # Build logs: drop debug noise, keep head+tail. Prefer wider keep-ends
-# # over a tight token budget when recovery is undesirable.
-# stages = ["strip-ansi", "dedup-blank", "normalize", "grep-v:^debug:", "keep-ends:100:50"]
-#
-# # Replace stage: shorten repeated path prefixes or strip timestamp
-# # prefixes from log lines. The :: separates pattern from replacement.
-# # replace:pattern::replacement — empty replacement removes the match.
-# stages = ["strip-ansi", "normalize", "replace:/home/user/project/::./", "head:50"]
 
 # ── External plugin stages ───────────────────────────────────────────
 #
-# User-defined stages backed by external scripts. The script receives
-# the stage's input on stdin and writes its output to stdout. A non-zero
-# exit code triggers the stage-error-passthrough invariant.
-#
-# [[plugin]]
-# name = "my-summary"
-# command = "/home/user/scripts/summarize.sh"
-# description = "custom summarizer script"
+# A script that reads the stage input on stdin and writes output to stdout. A
+# non-zero exit keeps the input. Use its name in `stages`.
 #
 # [[plugin]]
 # name = "redact-secrets"
 # command = "/home/user/scripts/redact.sh"
 # description = "strip API keys and tokens from output"
-#
-# Reference the plugin name in your pipeline stages:
-# stages = ["strip-ansi", "redact-secrets", "keep-ends:50:20"]
 
-# ── Route rules ──────────────────────────────────────────────────────
+# ── Routes ───────────────────────────────────────────────────────────
 #
-# Route rules map tool-call metadata to a named pipeline profile. Each
-# [[route]] block selects a target profile when the tool call matches
-# all of the non-empty match fields:
+# The first [[route]] whose fields all match wins, so put specific routes first.
+# Empty fields match anything. Without a match, ktx uses [pipeline.default].
 #
-#   tool            Tool name to match (e.g. "bash"). Empty = any tool.
-#   command_prefix  Prefix match on the command string (e.g. "git"
-#                   matches "git status"). Empty = any command.
-#   command_regex   Pattern match anywhere in the command string, in Go's
-#                   RE2 syntax, case-sensitive and unanchored (e.g.
-#                   'AGENTS\.md' matches "cd x && cat AGENTS.md"). Shell
-#                   syntax is not parsed, so quoted text matches too.
-#                   Empty = any command. Needs a ktx newer than v0.3.0;
-#                   older versions reject the whole file.
-#   subcommand      Exact match on the first non-flag token after the
-#                   binary name (e.g. "status" for "git status", or
-#                   "log" for "git --no-pager log"). Empty = any.
-#                   Flags (tokens starting with "-") are skipped, so
-#                   placement before or after the subcommand does not
-#                   affect the match. More precise than command_prefix
-#                   when you want to key on a verb; see the git
-#                   examples below.
-#   exit_status     "success" requires explicit success; "failure" requires
-#                   explicit failure; "any" includes success, failure, and
-#                   unknown. Empty = "any".
-#   profile         Target [pipeline.<name>] table. Required; must
-#                   name an existing profile or config load fails.
+#   tool            Exact tool name, such as "bash" or "read".
+#   command_prefix  Prefix of the command string.
+#   command_regex   Go regular expression matched anywhere in the command, such
+#                   as 'AGENTS\.md'. It does not parse shell syntax. Needs a ktx
+#                   newer than v0.3.0; older versions reject the whole file.
+#   subcommand      First non-flag token after the program, such as "log" in
+#                   "git --no-pager log".
+#   exit_status     "success", "failure", or "any" (default, includes unknown).
+#   profile         Required. An existing [pipeline.<name>].
 #
-# The router applies valid rules at runtime. At config-load time, the
-# loader validates profile references, rejects an invalid command_regex,
-# and requires each non-empty exit_status to be exactly "success",
-# "failure", or "any". Typos, case variants, and surrounding whitespace
-# reject the configuration.
+# Where outcomes come from:
+#   OpenCode 1.18.5 and 2.x: terminal error, shell exit, or completed result
+#     under ktx run; shell exit only in the hook.
+#   Codex 0.144.4: a trusted PostToolUse event is success, whatever its nested
+#     tool_response says.
+#   Claude Code 2.1.304: a trusted PostToolUse event is success, unless it was
+#     interrupted (unknown). Compressed Bash stdout returns through
+#     updatedToolOutput. Use tool = "Bash".
+#   Flat input: is_error is a caller assertion.
+#   Anything else is unknown.
 #
-# Matching: rules are evaluated in file order and the first rule whose
-# conditions all match wins. Put specific rules before broad ones.
-# An empty field is a wildcard — empty tool = any tool, empty
-# command_prefix or command_regex = any command, empty subcommand = any
-# subcommand, empty or "any" exit_status = success, failure, or unknown.
-#
-# Outcome authority is ingress-specific. The OpenCode 1.18.5 and 2.x wrapper
-# uses terminal error, then supported shell exit, then completed result, else
-# unknown; its hook has only supported shell exit evidence. Trusted,
-# schema-conforming Codex 0.144.4 PostToolUse occurrence is success, while
-# nested tool_response fields are unconstrained and cannot override it.
-# Trusted Claude Code 2.1.304 PostToolUse occurrence (`ktx hook --runtime
-# claude-code`) is success; an interrupted result is unknown. Claude Code
-# receives compressed Bash stdout through updatedToolOutput. Its shell tool is
-# named "Bash" and matching is case-sensitive, so its routes use tool = "Bash".
-# Nonconforming/untrusted adapter payloads and unsupported evidence remain
-# unknown. Flat sidecar is_error is a caller assertion whose authority the
-# caller must establish. Missing is_error persists as unknown; non-boolean
-# is_error is malformed and rejected before persistence. Runtime/model/provider
-# labels do not strengthen it.
-# Historical missing outcomes remain unknown and are not rebuilt from exits,
-# artifacts, labels, or output text.
-#
-# Fallback: when no rule matches, ktx uses the "default" profile, which
-# is always present. When [pipeline.default] is absent from the config,
-# its stages are empty, i.e. passthrough (output unchanged). A catch-all
-# route as the last rule overrides this fallback so every tool call lands
-# in a chosen profile.
-#
-# Define the target profiles first:
-#
-# [pipeline.default]
-# stages = ["strip-ansi", "dedup-blank", "normalize", "keep-ends:100:50"]
-#
-# [pipeline.logs]
-# stages = ["strip-ansi", "dedup-blank", "normalize", "head:50"]
-#
-# Keep instruction files whole wherever they appear in a command. Prefer
-# command_regex for passthrough routes like this one: a false match only
-# leaves one output untrimmed. Put it before broader routes:
+# Keep instruction files whole:
 #
 # [pipeline.full]
 # stages = []
@@ -328,78 +153,10 @@ profile = "json-compact"
 # command_regex = '(AGENTS|CLAUDE|SKILL)\.md'
 # profile = "full"
 #
-# Then route git commands that succeeded to the logs profile:
-#
-# [[route]]
-# tool = "bash"
-# command_prefix = "git"
-# exit_status = "success"
-# profile = "logs"
-#
-# Route failed bash commands to a conservative profile:
-#
-# [[route]]
-# tool = "bash"
-# exit_status = "failure"
-# profile = "default"
-#
-# Route file-read output (the "read" tool) through the default keep-ends window:
-#
-# [pipeline.freads]
-# stages = ["strip-ansi", "dedup-blank", "normalize", "keep-ends:100:50"]
-#
-# [[route]]
-# tool = "read"
-# profile = "freads"
-#
-# A catch-all as the last rule matches every tool call (all fields empty)
-# so unmatched calls land in a chosen profile instead of the default:
-#
-# [[route]]
-# profile = "freads"
-
-# ── Recommended profiles: git subcommands ───────────────────────────
-#
-# git output is well-structured and each subcommand has a different
-# shape. Route with `subcommand` for precision: the router extracts
-# the first non-flag token after the binary name, so "git --no-pager
-# log" still routes as the "log" subcommand. Combine with
-# `command_prefix = "git"` to scope the match to git invocations only.
-#
-# Contrast with `command_prefix = "git status"`, a raw prefix match on
-# the whole command string. The prefix form would MISS a call like
-# "git --no-pager status" (the third token is "status", not the
-# second), and it would also match "git status-extra" verbatim. The
-# `subcommand` field is the more accurate signal when you want to key
-# on the verb the user ran.
-#
-# Tier 1 stages (strip-ansi, dedup-blank) get noise out of the way
-# without content loss; tier 2 stages (keep-ends, head) below fit the
-# typical shape of each subcommand's output.
-#
-# git-status: output is short and dense; dedup-blank removes blank-line
-# padding some pagers add. No truncation needed in practice.
-#
-# [pipeline.git-status]
-# stages = ["strip-ansi", "dedup-blank"]
-#
-# git-diff: keep-ends preserves the bottom-of-diff summary (stat, file
-# list) that head alone would drop on large diffs.
+# Per git subcommand:
 #
 # [pipeline.git-diff]
 # stages = ["strip-ansi", "keep-ends:50:10"]
-#
-# git-log: logs grow without bound; head keeps recent commits and the
-# rest is recoverable via `ktx read` when the footer is enabled.
-#
-# [pipeline.git-log]
-# stages = ["strip-ansi", "head:20"]
-#
-# [[route]]
-# tool = "bash"
-# command_prefix = "git"
-# subcommand = "status"
-# profile = "git-status"
 #
 # [[route]]
 # tool = "bash"
@@ -407,39 +164,11 @@ profile = "json-compact"
 # subcommand = "diff"
 # profile = "git-diff"
 #
-# [[route]]
-# tool = "bash"
-# command_prefix = "git"
-# subcommand = "log"
-# profile = "git-log"
-
-# ── Recommended profiles: shell listing commands ────────────────────
+# File reads:
 #
-# `ls` and `find` have no stable subcommand verb the router can key
-# on (the first post-binary token is usually a flag like "-la" or a
-# path, so the subcommand field is empty or unpredictable). Their
-# output, however, has a recognizable shape: head-biased listings the
-# agent scans top-down. Route them by `command_prefix` so any flags or
-# path arguments still hit the right profile.
-#
-# ls: directory listings are usually short on their own; normalize
-# cleans \r\n and trims per-line whitespace. No truncation.
-#
-# [pipeline.ls]
-# stages = ["strip-ansi", "normalize"]
-#
-# find: entries are uniform; strip-ansi is a safe default. Add
-# head:N or keep-ends:N:M for trees you know get huge.
-#
-# [pipeline.find]
-# stages = ["strip-ansi"]
+# [pipeline.freads]
+# stages = ["strip-ansi", "dedup-blank", "normalize", "keep-ends:100:50"]
 #
 # [[route]]
-# tool = "bash"
-# command_prefix = "ls"
-# profile = "ls"
-#
-# [[route]]
-# tool = "bash"
-# command_prefix = "find"
-# profile = "find"
+# tool = "read"
+# profile = "freads"

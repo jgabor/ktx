@@ -1,7 +1,11 @@
 name: CI
 
 on:
+  # A pull request tests its own branch, so pushes run only for main and for
+  # release tags, which publish the OpenCode package.
   push:
+    branches: [main]
+    tags: ['v*']
   pull_request:
 
 permissions:

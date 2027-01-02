@@ -19,6 +19,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jgabor/ktx/internal/opencodeplugin"
@@ -707,8 +708,141 @@ func Test() error {
 	return hermeticTarget("test", test)
 }
 
+// splitTestPackages take minutes under the race detector, mostly in the SQLite
+// library, and run their tests one at a time. test splits each into groups that
+// run at once in separate processes.
+var splitTestPackages = []string{"./internal/cli", "./internal/experiment"}
+
+const (
+	testGroupsPerPackage = 12
+	testTimeout          = "20m"
+)
+
 func test() error {
-	return run("go", "test", "-race", "-tags=mage", "-timeout=20m", "./...")
+	groups, cleanup, err := buildTestGroups()
+	defer cleanup()
+	if err != nil {
+		return err
+	}
+	packages, err := output("go", "list", "-tags=mage", "./...")
+	if err != nil {
+		return fmt.Errorf("list test packages: %w", err)
+	}
+	split := make(map[string]bool)
+	for _, pkg := range splitTestPackages {
+		split["github.com/jgabor/ktx/"+strings.TrimPrefix(pkg, "./")] = true
+	}
+	rest := []string{}
+	for _, pkg := range strings.Fields(packages) {
+		if !split[pkg] {
+			rest = append(rest, pkg)
+		}
+	}
+
+	// The other packages take a quarter of the CPUs and the groups the rest, so
+	// together they start no more test processes than there are CPUs.
+	restProcesses := max(1, runtime.NumCPU()/4)
+	groupProcesses := max(1, runtime.NumCPU()-restProcesses)
+	restDone := make(chan error, 1)
+	go func() {
+		args := []string{"test", "-race", "-tags=mage", "-timeout=" + testTimeout, fmt.Sprintf("-p=%d", restProcesses)}
+		restDone <- run("go", append(args, rest...)...)
+	}()
+	err = runTestGroups(groups, groupProcesses)
+	return errors.Join(<-restDone, err)
+}
+
+// testGroup is part of one package's tests, run by its compiled test binary.
+type testGroup struct {
+	name, dir, binary string
+	tests             []string
+}
+
+// buildTestGroups compiles the split packages and divides their tests. The
+// returned cleanup removes the binaries and is never nil.
+func buildTestGroups() ([]testGroup, func(), error) {
+	binaries, err := os.MkdirTemp("", "ktx-test-binaries-")
+	if err != nil {
+		return nil, func() {}, err
+	}
+	cleanup := func() { _ = os.RemoveAll(binaries) }
+	var groups []testGroup
+	for _, pkg := range splitTestPackages {
+		binary := filepath.Join(binaries, filepath.Base(pkg)+".test")
+		if err := run("go", "test", "-race", "-tags=mage", "-c", "-o", binary, pkg); err != nil {
+			return nil, cleanup, fmt.Errorf("build %s tests: %w", pkg, err)
+		}
+		list := exec.Command(binary, "-test.list=.*")
+		list.Dir = pkg
+		list.Stderr = os.Stderr
+		names, err := list.Output()
+		if err != nil {
+			return nil, cleanup, fmt.Errorf("list %s tests: %w", pkg, err)
+		}
+		split := splitTests(strings.Fields(string(names)), testGroupsPerPackage)
+		if len(split) == 0 {
+			return nil, cleanup, fmt.Errorf("%s has no tests", pkg)
+		}
+		for index, tests := range split {
+			name := fmt.Sprintf("%s (%d of %d)", pkg, index+1, len(split))
+			groups = append(groups, testGroup{name: name, dir: pkg, binary: binary, tests: tests})
+		}
+	}
+	return groups, cleanup, nil
+}
+
+// splitTests deals names into at most count groups in turn, which spreads slow
+// neighboring tests. It leaves out benchmarks, which go test does not run.
+func splitTests(names []string, count int) [][]string {
+	var tests []string
+	for _, name := range names {
+		if !strings.HasPrefix(name, "Benchmark") {
+			tests = append(tests, name)
+		}
+	}
+	groups := make([][]string, min(count, len(tests)))
+	for index, name := range tests {
+		groups[index%len(groups)] = append(groups[index%len(groups)], name)
+	}
+	return groups
+}
+
+// runTestGroups runs every group, at most processes at once, and prints each
+// result when the group ends. A failure does not stop the others.
+func runTestGroups(groups []testGroup, processes int) error {
+	queue := make(chan testGroup, len(groups))
+	for _, group := range groups {
+		queue <- group
+	}
+	close(queue)
+	failures := make(chan error, len(groups))
+	var workers sync.WaitGroup
+	for range processes {
+		workers.Add(1)
+		go func() {
+			defer workers.Done()
+			for group := range queue {
+				command := exec.Command(group.binary, "-test.paniconexit0", "-test.timeout="+testTimeout,
+					"-test.run=^("+strings.Join(group.tests, "|")+")$")
+				command.Dir = group.dir
+				start := time.Now()
+				text, err := command.CombinedOutput()
+				if err != nil {
+					fmt.Printf("%sFAIL\t%s\t%.3fs\n", text, group.name, time.Since(start).Seconds())
+					failures <- fmt.Errorf("%s: %w", group.name, err)
+					continue
+				}
+				fmt.Printf("ok  \t%s\t%.3fs\n", group.name, time.Since(start).Seconds())
+			}
+		}()
+	}
+	workers.Wait()
+	close(failures)
+	var err error
+	for failure := range failures {
+		err = errors.Join(err, failure)
+	}
+	return err
 }
 
 // ComponentBench emits benchmark-only component measurements as JSON.

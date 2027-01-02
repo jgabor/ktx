@@ -239,6 +239,15 @@ func TestMaintainedVerificationEntrypointWiring(t *testing.T) {
 			}
 		}
 	})
+	t.Run("CI triggers", func(t *testing.T) {
+		_, triggers, _ := strings.Cut(read(".github/workflows/ci.yml"), "\non:\n")
+		triggers, _, _ = strings.Cut(triggers, "\npermissions:")
+		for _, required := range []string{"  push:\n    branches: [main]\n    tags: ['v*']\n", "\n  pull_request:\n"} {
+			if !strings.Contains(triggers, required) {
+				t.Errorf("CI triggers lack %q; release tags publish the OpenCode package", required)
+			}
+		}
+	})
 	t.Run("Python verifier in check", func(t *testing.T) {
 		source := read("magefile.go")
 		_, body, _ := strings.Cut(source, "func check() error {")
@@ -1081,5 +1090,36 @@ func TestBenchResultsIgnoresPaddingButNotValues(t *testing.T) {
 	want := "a\n<!-- bench:screen:begin -->\n\n| A | B |\n| --- | ---: |\n| x | 2 |\n\n<!-- bench:screen:end -->\nb\n"
 	if updated != want {
 		t.Fatalf("updated page = %q", updated)
+	}
+}
+
+func TestSplitTestsRunsEveryTestOnce(t *testing.T) {
+	names := []string{"TestA", "TestB", "BenchmarkC", "ExampleD", "FuzzE", "TestF"}
+	want := [][]string{{"TestA", "FuzzE"}, {"TestB", "TestF"}, {"ExampleD"}}
+	if got := splitTests(names, 3); !reflect.DeepEqual(got, want) {
+		t.Fatalf("splitTests = %q, want %q", got, want)
+	}
+	if got := splitTests(names[:1], 3); len(got) != 1 {
+		t.Fatalf("one test made %d groups", len(got))
+	}
+	if got := splitTests(nil, 3); len(got) != 0 {
+		t.Fatalf("no tests made %d groups", len(got))
+	}
+}
+
+func TestRunTestGroupsReportsEveryFailure(t *testing.T) {
+	script := filepath.Join(t.TempDir(), "group")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\ncase \"$*\" in *TestBad*) exit 1;; esac\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	group := func(name, test string) testGroup {
+		return testGroup{name: name, dir: ".", binary: script, tests: []string{test}}
+	}
+	err := runTestGroups([]testGroup{group("one", "TestBad"), group("two", "TestGood"), group("three", "TestBad")}, 2)
+	if err == nil || !strings.Contains(err.Error(), "one: ") || !strings.Contains(err.Error(), "three: ") || strings.Contains(err.Error(), "two: ") {
+		t.Fatalf("runTestGroups error = %v, want failures in one and three only", err)
+	}
+	if err := runTestGroups([]testGroup{group("two", "TestGood")}, 2); err != nil {
+		t.Fatal(err)
 	}
 }

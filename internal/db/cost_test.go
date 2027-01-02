@@ -367,17 +367,17 @@ func TestEstimateAPICostCacheReasoningAndMissingRates(t *testing.T) {
 	cacheReadRate, cacheWriteRate := .25, 3.125
 	reasoning, cacheRead, cacheWrite := int64(20), int64(100), int64(10)
 	price := Price{Input: 2.5, Output: 15, CacheRead: &cacheReadRate, CacheWrite: &cacheWriteRate}
-	got := EstimateAPICost(EstimatedCostInputs{UncachedInput: 1000, Output: 50, Reasoning: &reasoning, CacheRead: &cacheRead, CacheWrite: &cacheWrite}, price)
+	got := EstimateAPICost(price, EstimatedCostInputs{UncachedInput: 1000, Output: 50, Reasoning: &reasoning, CacheRead: &cacheRead, CacheWrite: &cacheWrite})
 	if got == nil || *got != 0.003606 {
 		t.Fatalf("estimate = %v, want 0.003606", got)
 	}
 
 	price.CacheRead = nil
-	if got := EstimateAPICost(EstimatedCostInputs{UncachedInput: 1000, Output: 50, Reasoning: &reasoning, CacheRead: &cacheRead, CacheWrite: &cacheWrite}, price); got != nil {
+	if got := EstimateAPICost(price, EstimatedCostInputs{UncachedInput: 1000, Output: 50, Reasoning: &reasoning, CacheRead: &cacheRead, CacheWrite: &cacheWrite}); got != nil {
 		t.Fatalf("estimate with missing nonzero cache rate = %v, want nil", *got)
 	}
 	cacheRead = 0
-	if got := EstimateAPICost(EstimatedCostInputs{UncachedInput: 1000, Output: 50, Reasoning: &reasoning, CacheRead: &cacheRead, CacheWrite: &cacheWrite}, price); got == nil {
+	if got := EstimateAPICost(price, EstimatedCostInputs{UncachedInput: 1000, Output: 50, Reasoning: &reasoning, CacheRead: &cacheRead, CacheWrite: &cacheWrite}); got == nil {
 		t.Fatal("zero cache reads should not require a cache-read rate")
 	}
 }
@@ -388,25 +388,25 @@ func TestEstimateAPICostReasoningRateAndOutputFallback(t *testing.T) {
 	reasoning, cacheRead, cacheWrite := int64(100), int64(0), int64(0)
 	inputs := EstimatedCostInputs{UncachedInput: 0, Output: 100, Reasoning: &reasoning, CacheRead: &cacheRead, CacheWrite: &cacheWrite}
 	base := Price{Input: 2, Output: 10, Reasoning: &reasoningRate, InputSet: true, OutputSet: true}
-	if got := EstimateAPICost(inputs, base); got == nil || *got != .0013 {
+	if got := EstimateAPICost(base, inputs); got == nil || *got != .0013 {
 		t.Fatalf("independent reasoning estimate = %v, want .0013", got)
 	}
 	base.Reasoning = nil
-	if got := EstimateAPICost(inputs, base); got == nil || *got != .002 {
+	if got := EstimateAPICost(base, inputs); got == nil || *got != .002 {
 		t.Fatalf("output fallback estimate = %v, want .002", got)
 	}
 	base.Reasoning = &zeroReasoningRate
-	if got := EstimateAPICost(inputs, base); got == nil || *got != .001 {
+	if got := EstimateAPICost(base, inputs); got == nil || *got != .001 {
 		t.Fatalf("zero reasoning rate estimate = %v, want .001", got)
 	}
 	base.Tiers = []PriceTier{{Tier: PriceTierSelector{Type: "context", Size: 0}, Input: 4, Output: 20, Reasoning: &reasoningRate, InputSet: true, OutputSet: true}}
-	if got := EstimateAPICost(inputs, base); got == nil || *got != .0023 {
+	if got := EstimateAPICost(base, inputs); got == nil || *got != .0023 {
 		t.Fatalf("tier reasoning estimate = %v, want .0023", got)
 	}
 }
 
 func TestEstimateAPICostDetailsRetainsAvailabilityReasons(t *testing.T) {
-	result := EstimateAPICostDetails(EstimatedCostInputs{UncachedInput: 10, Output: 1}, Price{Input: 1, Output: 1, InputSet: true, OutputSet: true})
+	result := EstimateAPICostDetails(Price{Input: 1, Output: 1, InputSet: true, OutputSet: true}, EstimatedCostInputs{UncachedInput: 10, Output: 1})
 	if result.Value != nil {
 		t.Fatalf("missing inputs estimate = %v, want nil", *result.Value)
 	}
@@ -422,13 +422,43 @@ func TestEstimateAPICostDetailsRetainsAvailabilityReasons(t *testing.T) {
 
 	reasoning, cacheRead, cacheWrite := int64(0), int64(1), int64(0)
 	nonfinite := math.Inf(1)
-	result = EstimateAPICostDetails(EstimatedCostInputs{UncachedInput: 10, Output: 1, Reasoning: &reasoning, CacheRead: &cacheRead, CacheWrite: &cacheWrite}, Price{Input: 1, Output: 1, CacheRead: &nonfinite, InputSet: true, OutputSet: true})
+	result = EstimateAPICostDetails(Price{Input: 1, Output: 1, CacheRead: &nonfinite, InputSet: true, OutputSet: true}, EstimatedCostInputs{UncachedInput: 10, Output: 1, Reasoning: &reasoning, CacheRead: &cacheRead, CacheWrite: &cacheWrite})
 	if result.Value != nil || len(result.AvailabilityReasons) != 1 || result.AvailabilityReasons[0] != "pricing_cache_read_nonfinite" {
 		t.Fatalf("nonfinite rate result = %#v", result)
 	}
 	cacheRead = 0
-	result = EstimateAPICostDetails(EstimatedCostInputs{UncachedInput: 10, Output: 1, Reasoning: &reasoning, CacheRead: &cacheRead, CacheWrite: &cacheWrite}, Price{Input: 1, Output: 1, CacheRead: &nonfinite, InputSet: true, OutputSet: true})
+	result = EstimateAPICostDetails(Price{Input: 1, Output: 1, CacheRead: &nonfinite, InputSet: true, OutputSet: true}, EstimatedCostInputs{UncachedInput: 10, Output: 1, Reasoning: &reasoning, CacheRead: &cacheRead, CacheWrite: &cacheWrite})
 	if result.Value == nil || len(result.AvailabilityReasons) != 0 {
 		t.Fatalf("zero cache count should not consume a nonfinite cache rate: %#v", result)
+	}
+}
+
+// The context tier applies to a request, so three requests that stay below it
+// keep the base rates even when their total is above it.
+func TestEstimateAPICostPricesEachRequestAtItsOwnTier(t *testing.T) {
+	price := Price{
+		Input: 1, Output: 2, InputSet: true, OutputSet: true,
+		Tiers: []PriceTier{{Tier: PriceTierSelector{Type: "context", Size: 200_000}, Input: 10, Output: 20, InputSet: true, OutputSet: true}},
+	}
+	zero := int64(0)
+	request := func(input int64) EstimatedCostInputs {
+		return EstimatedCostInputs{UncachedInput: input * 1_000, Output: 1_000, Reasoning: &zero, CacheRead: &zero, CacheWrite: &zero}
+	}
+	for name, test := range map[string]struct {
+		requests []EstimatedCostInputs
+		want     float64
+	}{
+		"each below the tier": {[]EstimatedCostInputs{request(100), request(100), request(100)}, 0.306},
+		"one above the tier":  {[]EstimatedCostInputs{request(100), request(250)}, 0.102 + 2.52},
+		"one request":         {[]EstimatedCostInputs{request(300)}, 3.02},
+	} {
+		if got := EstimateAPICost(price, test.requests...); got == nil || math.Abs(*got-test.want) > 1e-9 {
+			t.Errorf("%s: cost = %v, want %v", name, got, test.want)
+		}
+	}
+	broken := request(100)
+	broken.CacheRead = nil
+	if got := EstimateAPICost(price, request(100), broken); got != nil {
+		t.Errorf("an incomplete request still priced the run: %v", *got)
 	}
 }

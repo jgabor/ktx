@@ -179,10 +179,23 @@ func estimateAttemptAPICost(attempt Attempt, snapshot *pricingSnapshot) db.Estim
 	}
 	input, output := tokens["uncached_input"], tokens["output"]
 	reasoning, cacheRead, cacheWrite := tokens["reasoning"], tokens["cache_read"], tokens["cache_write"]
-	return db.EstimateAPICostDetails(db.EstimatedCostInputs{
-		UncachedInput: input, Output: output,
-		Reasoning: &reasoning, CacheRead: &cacheRead, CacheWrite: &cacheWrite,
-	}, snapshot.Price)
+	if len(attempt.ModelSteps) == 0 {
+		return db.EstimateAPICostDetails(snapshot.Price, db.EstimatedCostInputs{
+			UncachedInput: input, Output: output,
+			Reasoning: &reasoning, CacheRead: &cacheRead, CacheWrite: &cacheWrite,
+		})
+	}
+	requests := make([]db.EstimatedCostInputs, 0, len(attempt.ModelSteps))
+	for _, step := range attempt.ModelSteps {
+		if step.UncachedInput.Value == nil || step.Output.Value == nil {
+			return db.EstimatedCostResult{AvailabilityReasons: []string{"model_step_tokens_unavailable"}}
+		}
+		requests = append(requests, db.EstimatedCostInputs{
+			UncachedInput: *step.UncachedInput.Value, Output: *step.Output.Value,
+			Reasoning: step.Reasoning.Value, CacheRead: step.CacheRead.Value, CacheWrite: step.CacheWrite.Value,
+		})
+	}
+	return db.EstimateAPICostDetails(snapshot.Price, requests...)
 }
 
 func estimateAttempts(attempts []Attempt, snapshot *pricingSnapshot) []Attempt {

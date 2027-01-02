@@ -225,7 +225,7 @@ by cycle. Outliers beyond 1.5 interquartile ranges are flagged but never removed
 Samples under five are `exploratory`.
 
 The estimate prices uncached input, cache reads, cache writes, output, and
-reasoning separately. Reasoning uses the output rate when no reasoning rate
+reasoning separately, for each model step at its own context tier. Reasoning uses the output rate when no reasoning rate
 exists. It is null when a needed rate or token field is missing. Run
 `ktx prices update` if the local price cache lacks the model.
 

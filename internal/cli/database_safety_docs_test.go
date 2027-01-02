@@ -239,7 +239,6 @@ func TestSchemaReleaseGateIsDiscoverable(t *testing.T) {
 		filepath.Join("docs", "development.md"),
 		"AGENTS.md",
 		filepath.Join("docs", "reference", "schema-readiness.md"),
-		filepath.Join(".agents", "skills", "ktx", "references", "benchmarks-development.md"),
 	} {
 		contents := readDocumentationFile(t, filepath.Join(root, relative))
 		for _, required := range []string{

@@ -48,6 +48,7 @@
 - `--help` anywhere in a command prints help and does nothing else.
 - Help points to `ktx db path` instead of `ktx db --path`.
 - `ktx stats`, `ktx list`, and `ktx db report` no longer block hooks on a large database. A command that cannot get a turn for 30 seconds fails instead of printing partial figures.
+- Estimated API cost in benchmarks uses each model request's own price tier. It used the run's total input, which could double the estimate for models with a long-context price.
 - `ktx stats` counts all text in an output that contains a NUL character, so figures for such outputs go up.
 - Parallel hooks no longer fail with `database-unavailable` while another hook saves its call.
 - Errors in `ktx.toml` no longer point at line 0.

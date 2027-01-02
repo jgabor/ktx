@@ -5,7 +5,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -483,4 +485,23 @@ func environmentMap(values []string) map[string]string {
 		}
 	}
 	return result
+}
+
+func TestStartWithOwnedStdoutKeepsOutputReadableAfterWait(t *testing.T) {
+	command := exec.Command("printf", "retained")
+	stdout, err := startWithOwnedStdout(command)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stdout.Close()
+	if err := command.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	got, err := io.ReadAll(stdout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "retained" {
+		t.Fatalf("output = %q", got)
+	}
 }

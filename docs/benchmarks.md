@@ -44,13 +44,19 @@ the calls that could be checked for refetching.
 ## Live comparison
 
 `keep-ends-mid` against `passthrough`, model `openai/gpt-6-luna` at `high`,
-OpenCode 2.6.7.
+OpenCode 2.6.7, January 2, 2027.
 
-| Measure                         | `passthrough` | `keep-ends-mid` |
-| ------------------------------- | ------------: | --------------: |
-| Cached-input share              |       pending |         pending |
-| Estimated cost per correct task |       pending |         pending |
-| Correct answers                 |       pending |         pending |
+| Measure, mean of 5 measured runs     | `passthrough` | `keep-ends-mid` | Change |
+| ------------------------------------ | ------------: | --------------: | -----: |
+| Correct answers                      |        5 of 5 |          5 of 5 |   same |
+| Estimated cost per correct task, USD |       0.00925 |         0.00210 |   -77% |
+| Input tokens, cached ones included   |       170,380 |          42,582 |   -75% |
+| Tool calls                           |           8.4 |             8.4 |   same |
+| Cached-input share                   |         52.4% |           62.8% |  noise |
+
+Costs are estimated at API list price. The runs used a subscription, so OpenCode
+reported no cost. The 95% interval for the cached-input difference, -1.6 to +22.3
+percentage points, includes zero.
 
 ```bash
 ktx bench compare \
@@ -65,9 +71,10 @@ ktx bench compare \
   --rounds 5
 ```
 
-This calls a provider and can cost money. See
-[benchmarking](guides/benchmarking.md#canonical-benchmark-workflow). One task and
-one model say nothing about other workloads.
+This calls a provider. All 14 attempts, setup included, came to about $0.08 at
+list price. See [benchmarking](guides/benchmarking.md#canonical-benchmark-workflow).
+The task reads large synthetic files, which favors cutting. It says little about
+other work; [real use](#real-use) above saved about 12%.
 
 ## Compression on the built-in corpus
 

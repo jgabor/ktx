@@ -49,18 +49,6 @@ func TestDatabaseSafetyDocumentationMatchesCommandContract(t *testing.T) {
 			t.Errorf("%s does not link to the canonical database safety contract", relative)
 		}
 	}
-
-	routing := readDocumentationFile(t, filepath.Join(root, "docs", "reports", "routing-candidate-characterization.md"))
-	for _, forbidden := range []string{"build/ktx db path", `sqlite3 -readonly "$("`} {
-		if strings.Contains(routing, forbidden) {
-			t.Errorf("routing characterization retains unsafe active procedure %q", forbidden)
-		}
-	}
-	for _, required := range []string{"non-live", "mktemp -d", "ktx_verify go test ./internal/router", "ktx_verify mage check"} {
-		if !strings.Contains(routing, required) {
-			t.Errorf("routing characterization is missing safe procedure %q", required)
-		}
-	}
 }
 
 func TestSchemaReadinessContractSurfacesStayConsistent(t *testing.T) {

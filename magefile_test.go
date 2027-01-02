@@ -255,6 +255,14 @@ func TestMaintainedVerificationEntrypointWiring(t *testing.T) {
 			t.Error("check must type-check the Windows build (verify inherits check)")
 		}
 	})
+	t.Run("results page tables in check", func(t *testing.T) {
+		source := read("magefile.go")
+		_, body, _ := strings.Cut(source, "func check() error {")
+		body, _, _ = strings.Cut(body, "\n}\n")
+		if !strings.Contains(body, "run: benchResultsCheck") {
+			t.Error("check must compare the results page with a fresh run (verify inherits check)")
+		}
+	})
 	t.Run("OpenCode package tests in check", func(t *testing.T) {
 		source := read("magefile.go")
 		_, body, _ := strings.Cut(source, "func check() error {")
@@ -1055,5 +1063,23 @@ func TestInstallReleaseSkipsTheCheckWhenCodexIsNotSetUp(t *testing.T) {
 	}
 	if !strings.Contains(output.String(), "Codex: ktx is not set up") {
 		t.Fatalf("output = %q", output.String())
+	}
+}
+
+func TestBenchResultsIgnoresPaddingButNotValues(t *testing.T) {
+	page := "a\n<!-- bench:screen:begin -->\n\n| A   |   B |\n| --- | --: |\n| x   |   1 |\n\n<!-- bench:screen:end -->\nb\n"
+	committed, updated, err := replaceBenchBlock(page, "screen", "| A | B |\n| --- | ---: |\n| x | 2 |\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tableCells(committed) != tableCells("| A | B |\n| --- | ---: |\n| x | 1 |\n") {
+		t.Fatalf("padding made the table differ: %q", tableCells(committed))
+	}
+	if tableCells(committed) == tableCells("| A | B |\n| --- | ---: |\n| x | 2 |\n") {
+		t.Fatal("a changed value was ignored")
+	}
+	want := "a\n<!-- bench:screen:begin -->\n\n| A | B |\n| --- | ---: |\n| x | 2 |\n\n<!-- bench:screen:end -->\nb\n"
+	if updated != want {
+		t.Fatalf("updated page = %q", updated)
 	}
 }

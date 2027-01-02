@@ -1076,6 +1076,7 @@ func check() error {
 		{name: "vet", run: Vet},
 		{name: "vet-windows", run: vetWindows},
 		{name: "lint", run: Lint},
+		{name: "bench-results", run: benchResultsCheck},
 	}
 
 	for _, step := range steps {

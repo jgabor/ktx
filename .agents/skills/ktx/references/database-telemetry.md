@@ -47,8 +47,8 @@ ktx stats refetch --window 72h --format json
   latency. Only trusted ingress counts as identified; historical and unverified
   sessions are unknown. Empty `coverage_pct` is null.
 - `prompt_cache_token_hit_rate_pct` is in percentage units from 0 to 100. A
-  measured zero stays 0; other states have a null value. It is token-weighted over
-  all accepted providers and models, not a provider request hit rate.
+  measured zero stays 0; other states have a null value. It is token-weighted
+  over all accepted providers and models.
 - Latency is measured, unknown, or malformed per call; only measured values form
   the distribution.
 - Breakdown groups show delivery by tool, command, profile, route, disposition,
@@ -86,17 +86,15 @@ separate from estimates priced from `prices.json`.
 
 ## Claim limits
 
-Model-step evidence does not show provider requests, retries, cache hits, misses,
-fills, eviction, or isolation, the billing meaning of a zero cost, or that
-compression caused a change. Character-based output estimates and runtime tokens
-are different evidence; do not add or subtract them.
+Model steps are not provider requests: they show no cache hits, misses, or
+causes. Character-based output estimates and runtime tokens are different
+evidence; do not add or subtract them.
 
 ## Live analysis
 
 1. Run `ktx stats summary --window 72h --format json` first.
-2. Reuse its `window.from` and `window.to` for any direct queries. The summary and
-   later SQL are non-transactional views, so equality is not guaranteed and is not
-   exact reproduction.
+2. Reuse its `window.from` and `window.to` for any direct queries. The summary
+   and later SQL are non-transactional views, not exact reproduction.
 3. Report coverage before error, cost, latency, agent, or cache figures.
 4. Say the database is live. Do not infer provider behavior or causally attribute
    movement to compression.
@@ -107,6 +105,3 @@ For direct SQL, open an explicit target read-only:
 : "${KTX_READONLY_DB:?set a preconfirmed database target}"
 sqlite3 -readonly "$KTX_READONLY_DB" "PRAGMA user_version;"
 ```
-
-`-readonly` does not establish that you own the target. Do not use SQL to get
-around schema checks or claim limits.

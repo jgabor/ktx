@@ -8,12 +8,12 @@ approved timing gate is [schema readiness](schema-readiness.md#readiness-release
 
 A result in one class does not substitute for a result in another.
 
-| Class                    | Boundary                                                                                                       | Does not establish                            |
-| ------------------------ | -------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
-| Component ceilings       | A fixed in-process operation and input, by the [component benchmarks](component-benchmarks.md)                 | Process latency, cost, or concurrency         |
-| Real-process latency     | A built `./build/ktx` process to completed output, by the [load measurements](real-process-load-benchmarks.md) | Component ceilings, quality, or cost          |
-| Product cost and quality | `ktx bench` evidence with its retained artifacts and scoring                                                   | Local latency or a provider performance claim |
-| Concurrency reliability  | A deterministic contention scenario that checks accepted records, retries, and the reported result             | A latency ceiling, cost, or quality           |
+| Class                    | Boundary                                                                                                       |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------- |
+| Component ceilings       | A fixed in-process operation and input, by the [component benchmarks](component-benchmarks.md)                 |
+| Real-process latency     | A built `./build/ktx` process to completed output, by the [load measurements](real-process-load-benchmarks.md) |
+| Product cost and quality | `ktx bench` evidence with its retained artifacts and scoring                                                   |
+| Concurrency reliability  | A deterministic contention scenario that checks accepted records, retries, and the reported result             |
 
 ## Durable engineering verification
 
@@ -40,8 +40,7 @@ or CI. Run `mage check` separately.
 fixture at concurrency 1, 2, 4, 8, 16, and 32, with one warmup and five measured
 rounds per level. Each round uses a fresh database and reconciles source,
 session, roll-up, artifact, disposition, and producer counts. Its JSON reports
-completions and failures for this workload only. It establishes no general
-availability or latency bound.
+completions and failures for this workload only.
 
 ### Focused read comparison
 
@@ -95,8 +94,8 @@ go build -buildvcs=false -o build/readleasecompare ./tools/readleasecompare
 | Supported writers            | `write`, `compress`, `hook`, `run`, telemetry recording, benchmark collection                                                           | Coordinate each transaction on the database file, then commit or report unavailability after bounded retries. An accepted source is durable, and an exact retry duplicates nothing. |
 | Supported read-only commands | `get`, `read`, `list`, `stats`, `decompress`, `bench report`, telemetry inspection, `doctor`, `db report`, retained-artifact inspection | Hold shared ownership while querying read-only.                                                                                                                                     |
 | Compatible migrations        | Readiness on any database-backed command, or `ktx db migrate`                                                                           | Own forward transactions. The upgrade from schema 15 is resumable batches with an atomic final publication.                                                                         |
-| Mixed-version binaries       | Any binary opening the database                                                                                                         | Never writes a newer schema. Recovery is a newer binary, never a lower version.                                                                                                     |
-| Foreign SQLite clients       | Other processes with their own locks                                                                                                    | ktx has no progress guarantee while one holds a lock, and reports unavailability without driver text.                                                                               |
+| Mixed-version binaries       | Any binary opening the database                                                                                                         | Never writes a newer schema.                                                                                                                                                        |
+| Foreign SQLite clients       | Other processes with their own locks                                                                                                    | ktx reports unavailability without driver text.                                                                                                                                     |
 
 Linux processes use a writer-preferred `fcntl` admission lock plus `flock`
 ownership on the database file itself. A waiting writer blocks later readers. No
@@ -149,9 +148,10 @@ transaction. A pre-source rejection or a complete exact retry needs only reads.
 | Artifact acceptance    | Compressed artifact, only after its source. The first one is authoritative.    | The source stays accepted and the original output is kept. An exact retry can finish it. |
 | Disposition acceptance | Source-keyed disposition. It may promote to the artifact but never replace it. | The source and artifact stay committed and the original output is kept. A retry is safe. |
 
-Every committed record is durable and retry-safe. One phase does not prove the
-next. ktx has no durable spool, so it makes no zero-loss claim for an event
-blocked before source acceptance. ktx makes no progress guarantee while a foreign SQLite client holds a lock indefinitely.
+Every committed record is durable and retry-safe. ktx has no durable spool, so
+it makes no zero-loss claim for an event blocked before source acceptance. ktx
+makes no progress guarantee while a foreign SQLite client holds a lock
+indefinitely.
 
 A hook has no overall time limit, only these step limits:
 
@@ -178,9 +178,8 @@ When bounded retries end without an accepted operation, the result is:
 - in text, the database and an instruction to wait for the other client and
   retry.
 
-Driver lock wording is never shown. The OpenCode plugin validates these fields,
-adds `runtime_surface` (`opencode-hook` or `opencode-telemetry`), and emits one
-sanitized diagnostic.
+The OpenCode plugin validates these fields, adds `runtime_surface`
+(`opencode-hook` or `opencode-telemetry`), and emits one sanitized diagnostic.
 
 ## Development verification storage
 

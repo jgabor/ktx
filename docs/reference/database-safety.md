@@ -31,10 +31,7 @@ Optimization commands:
 | `ktx optimize apply <id> --dry-run`         | Read-only preview. Writes nothing.                                                                     |
 | `ktx optimize apply <id>` / `rollback <id>` | Writes only the captured config target and private recovery files. Refuses conflicts and unsafe paths. |
 
-An explicit `--config` does not prove a target is disposable. Do not run live
-qualification, change an operator's config, or read ambient data just to verify
-this feature. See
-[configuration optimization](../guides/pipelines.md#configuration-optimization).
+See [configuration optimization](../guides/pipelines.md#configuration-optimization).
 
 The database path is the explicit flag, then `KTX_DB`, then
 `$XDG_DATA_HOME/ktx/ktx.db`. `KTX_DB` selects a path; it does not prove that the
@@ -102,8 +99,7 @@ benchmark collection still fails.
 `ktx doctor` also reports, without changing anything:
 
 - `database_file_size`, `database_wal_file_size`, and `database_shm_file_size`:
-  `observed` (bytes, including zero), `absent`, or `unavailable`. These are
-  independent `stat` calls, not a snapshot or a reclaimable-space estimate. Use
+  `observed` (bytes, including zero), `absent`, or `unavailable`. Use
   `ktx db report` for record totals and payload bytes.
 - [Pipeline diagnostics](../guides/pipelines.md#read-only-pipeline-diagnostics)
   for the active configuration.
@@ -139,8 +135,7 @@ ktx_verify() (
 )
 ```
 
-The development database boundary rejects a database outside
-`KTX_VERIFY_ROOT`. Never point development verification at the live database.
+The development database boundary rejects a database outside `KTX_VERIFY_ROOT`.
 `node` and `bun` are resolved before `HOME` changes, because version-manager
 shims can fail under a disposable `HOME`.
 

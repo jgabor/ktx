@@ -14,7 +14,7 @@
 
 ### Added
 
-- `ktx stats refetch` estimates how much cut output agents fetched again and the net savings after that. The figures are estimates that are probably high; see [the method and its limits](docs/reference/stats.md).
+- `ktx stats refetch` estimates how much cut output agents fetched again and the net savings after that, likely on the high side ([limits](docs/reference/stats.md)).
 - `[[route]]` rules accept `command_regex`, matched anywhere in the command. ktx v0.3.0 and older reject a config that contains it.
 
 ### Changed
@@ -40,11 +40,11 @@
 - `ktx config show` prints each route's `subcommand`, and text output lists routes in match order.
 - `ktx hook` no longer compresses a call that only runs `ktx read`, `get`, or `decompress` on an ID.
 - `ktx optimize` and `ktx bench` replay and screening also treat those recovery calls as passthrough, so they no longer count savings `ktx hook` does not make.
-- A failed benchmark preflight now says why. Reason codes, exit codes, and JSON output are unchanged.
+- A failed benchmark preflight now says why.
 - `ktx run` returns the command's own exit code when a signal stops it while ktx is still storing output, and no longer hangs on a stuck disk.
 - `ktx optimize` prints the error behind a blocked or incomplete result on stderr.
 - `ktx optimize --live` gets past preflight again. It now compares the `ktx-bench` image with the `ktx` you run, so older images are refused.
-- ktx compiles for Windows. Only Linux is supported, and the Windows build is untested.
+- ktx compiles for Windows (unsupported).
 - `--help` anywhere in a command prints help and does nothing else.
 - Help points to `ktx db path` instead of `ktx db --path`.
 - `ktx stats`, `ktx list`, and `ktx db report` no longer block hooks on a large database. A command that cannot get a turn for 30 seconds fails instead of printing partial figures.

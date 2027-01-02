@@ -1,6 +1,6 @@
 # ktx Architecture
 
-Conceptual architecture for ktx. This document describes **what the system is for**, **how its parts relate**, and the unresolved architectural questions. It is not a backlog; work and discussion items live in [`TODO.md`](TODO.md).
+Conceptual architecture for ktx. This document describes **what the system is for**, **how its parts relate**, and the unresolved architectural questions. Work lives in [`TODO.md`](TODO.md).
 
 ---
 
@@ -13,7 +13,7 @@ The architecture serves two audiences at once:
 - **The agent runtime** — transparent interception, minimal friction, predictable behavior.
 - **The agent-native developer** — inspectable records, reversible compression, and a benchmark number that can be cited and disputed.
 
-Compression is the demonstrator. Measurement is the contract. The benchmark is the headline. ktx will not win every compression benchmark against specialized tools; it wins by dispatching the right strategy, recording what happened, and proving savings and cost.
+Compression is the demonstrator. Measurement is the contract. The benchmark is the headline. ktx wins by dispatching the right strategy, recording what happened, and proving savings and cost.
 
 ---
 
@@ -85,7 +85,7 @@ Two steps in the loop have internal structure worth seeing on their own. Classif
 
 ```mermaid
 flowchart LR
-  subgraph layers["Five layers — conceptual context-waste categories<br/>(not router inputs or code modules)"]
+  subgraph layers["Five layers — conceptual context-waste categories"]
     L1["L1 Shell — command stdout and stderr"]
     L2["L2 Tool — large tool and MCP payloads"]
     L3["L3 Code — file reads, diffs, dumps"]
@@ -118,18 +118,16 @@ The diagrams above use five nouns that build on each other. In order from outerm
 | Term        | What it is                                                                                                                                                                                                                                                                                                                                                                       | Examples                                                                                                                                                          | Where it lives                                                                               |
 | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
 | **Ingress** | An adoption mode: how ktx receives observations from an agent. Ingress variants converge on the same internal loop; the choice only changes _where_ observation begins.                                                                                                                                                                                                          | Wrapper (`ktx run`), Sidecar (`ktx write`), Hooks (`ktx init <runtime>` adapters delegating to `ktx hook`)                                                        | Agent runtime + ktx CLI                                                                      |
-| **Layer**   | A category of agent context where waste appears. Layers describe problem domains, not router inputs, profile names, or separate code modules.                                                                                                                                                                                                                                    | L1 Shell (command output), L2 Tool (MCP payloads), L3 Code (file reads, diffs), L4 Instructions (rules, skills), L5 Session+memory (history, cross-session carry) | Conceptual taxonomy only                                                                     |
-| **Profile** | A named, ordered list of stage tokens that the runner executes. Profiles are selected by ordered configured routes over tool name, command prefix, command regex, subcommand, and exit status; the first matching route wins and otherwise `default` runs. Content shape and conceptual layers do not select or imply profiles.                                                  | `[pipeline.default] stages = ["strip-ansi", "head:100"]`                                                                                                          | `ktx.toml` `[pipeline.<name>].stages`; inspectable via `ktx config show`                     |
+| **Layer**   | A category of agent context where waste appears.                                                                                                                                                                                                                                                                                                                                 | L1 Shell (command output), L2 Tool (MCP payloads), L3 Code (file reads, diffs), L4 Instructions (rules, skills), L5 Session+memory (history, cross-session carry) | Conceptual taxonomy only                                                                     |
+| **Profile** | A named, ordered list of stage tokens that the runner executes. Profiles are selected by ordered configured routes over tool name, command prefix, command regex, subcommand, and exit status; the first matching route wins and otherwise `default` runs.                                                                                                                       | `[pipeline.default] stages = ["strip-ansi", "head:100"]`                                                                                                          | `ktx.toml` `[pipeline.<name>].stages`; inspectable via `ktx config show`                     |
 | **Stage**   | A single bytes-in → bytes-out → error-or-nil transform. Stages are the atoms a profile is built from. The runner enforces the conservative-on-failure contract around every stage; stage authors cannot violate it. Built-in Go stages and external subprocess stages share the same `Stage` interface.                                                                          | `strip-ansi` (no arg), `head:100` (arg = line count), `token-budget:2000`, `grep:^error:`                                                                         | Go package `internal/pipeline/stages`; also any command addressable via a `[[plugin]]` block |
 | **Plugin**  | A user-registered external stage: a shell command ktx spawns with input on stdin and output on stdout. Plugins are registered after built-ins, so a plugin named `head` shadows the built-in `head` (last-writer-wins); removing the block restores the built-in. A plugin is just another stage from the runner's perspective — the only difference is _how it got registered_. | `[[plugin]] name="myf", command="/usr/local/bin/myf", description="custom filter"`                                                                                | `ktx.toml` `[[plugin]]` blocks; managed via `ktx plugin add/list/remove`                     |
-
-None of these nouns know about each other's internals: ingress is layer-agnostic, layers are not a code module, profiles name stages by token, and plugins are stages registered from `ktx.toml`.
 
 **Observe** — Capture what the agent (or its tools) produced: command output, tool payloads, file reads, static instructions, session history.
 
 **Classify** — Select a configured profile from supported tool-call metadata, preserving the default when no route matches. The router wins; individual algorithms are interchangeable behind it.
 
-**Transform** — Apply compression through built-in behavior, user configuration, or both. Whether memory-oriented distillation belongs in this loop is not yet specified; see [Layer 5 boundary](#layer-5-boundary). Failure is conservative: a stage that errors, produces empty output from non-empty input, or is unknown passes its input through unchanged. After all stages run, the anti-worsening gate discards the whole result unless it is smaller than the input. A lossy hook profile may then add a configured recovery cue; a second gate suppresses the transform unless the result and cue together remain smaller than the original.
+**Transform** — Apply compression through built-in behavior, user configuration, or both. Failure is conservative: a stage that errors, produces empty output from non-empty input, or is unknown passes its input through unchanged. After all stages run, the anti-worsening gate discards the whole result unless it is smaller than the input. A lossy hook profile may then add a configured recovery cue; a second gate suppresses the transform unless the result and cue together remain smaller than the original.
 
 **Measure** — Attach quantitative evidence: tokens in, tokens out, cost, integrity fingerprints. Numbers, not adjectives.
 
@@ -203,15 +201,13 @@ Layers organize the problem space rather than defining separate binaries, long-r
 
 ## Core components (conceptual)
 
-These are logical roles, not implementation modules. Names may change as discussion proceeds.
-
 ### Ingress
 
 Accepts observations from wrapper, sidecar, or hook paths. Normalizes them into a common internal representation before classification.
 
 ### Router
 
-Evaluates ordered route rules over tool-call metadata and selects a pipeline profile; output content does not affect the choice. This is the intentional center of gravity: ktx optimizes for **correct dispatch**, not for owning the best compression algorithm in every category.
+Evaluates ordered route rules over tool-call metadata and selects a pipeline profile. This is the intentional center of gravity: ktx optimizes for **correct dispatch**, not for owning the best compression algorithm in every category.
 
 ### Pipeline
 
@@ -233,7 +229,7 @@ Ingests telemetry only from the agent runtime without rewriting it. Provider and
 
 ### Benchmark
 
-Aggregates persisted evidence into comparable headline metrics—reported cost per correct answer, estimated API cost per correct answer, savings over baseline, and related reports—using a published methodology. New evidence summaries use deterministic descriptive distributions, pair baseline and candidate attempts by execution cycle, and annotate rather than remove outliers; they do not make inferential significance claims. Cache-aware comparisons retain cold observation and warm-up evidence separately from measured-warm headline attempts. Comparisons vary runtime, model, and provider configurations while collecting only runtime observations and identity provenance; they remain observed-only and make no provider-internal hit, miss, fill, request-boundary, isolation, or prefix-composition claim. Rebuild penalties and cumulative break-even use the retained API-cost estimates.
+Aggregates persisted evidence into comparable headline metrics—reported cost per correct answer, estimated API cost per correct answer, savings over baseline, and related reports—using a published methodology. Summaries are descriptive, paired by execution cycle, and keep outliers. Cold and warm-up attempts are kept apart from measured-warm ones. Comparisons vary runtime, model, and provider configurations. Rebuild penalties and cumulative break-even use the retained API-cost estimates.
 
 The Go experiment module owns KTX-native task and scoring contracts, retained manifests and attempts, pricing snapshots, deterministic summaries, comparison, validation, and ranking. This native evidence supports the cost-without-quality-loss contract. KTX does not own a general-purpose agent-evaluation harness.
 
@@ -270,7 +266,7 @@ Compression produces new records from existing ones; decompression recovers prio
 
 ## Open discussions
 
-These questions do not select an implementation. Each has one executable discussion task in [`TODO.md`](TODO.md#architectural-discussions). When a choice is recorded, follow [AGENTS.md](AGENTS.md#project-documents).
+Each question has one executable discussion task in [`TODO.md`](TODO.md#architectural-discussions). When a choice is recorded, follow [AGENTS.md](AGENTS.md#project-documents).
 
 ### Instruction indexing and retrieval
 
@@ -331,7 +327,3 @@ Should the command surface move to three symmetric pairs: text read and write, c
 Should one time limit cover a whole hook, including process start, stdin, configuration loading, waiting for the database, and disk syncs, or should each step keep its own? If one limit applies, what happens to the call when it runs out? May a hook accept source, artifact, and disposition in fewer commits, so that a slow disk delays waiting hooks less, and which durability and retry guarantees must stay?
 
 → TODO `wkqvhlzbnd`
-
----
-
-Until discussions are resolved, treat this file as the map of intent—not the blueprint.

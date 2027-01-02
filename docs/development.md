@@ -21,8 +21,8 @@ Without Mage, use `go build -o build/ktx ./cmd/ktx`. A bare
 | `mage check`  | build, test, schema-readiness verifier tests, generated-adapter gate, OpenCode package tests, benchmark table check, vet (also for `GOOS=windows`), and lint |
 | `mage verify` | `mage check`, `govulncheck`, and the portable replay gate                                                                                                    |
 
-CI runs `mage verify` on every push and pull request. The Windows vet only checks
-that code compiles there; ktx supports Linux only.
+CI runs `mage verify` on every push and pull request. Windows is compile-checked
+only.
 
 ### Requirements
 

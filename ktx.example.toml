@@ -4,13 +4,8 @@
 # Without a config file, ktx passes output through unchanged. This example turns
 # compression on.
 #
-# Stages run in order, each on the previous stage's output. ktx keeps the input
-# when a stage fails or empties it, skips unknown stages with a warning, and
-# returns the original when the result is not smaller.
-#
-# Outcomes: is_error=false is explicit success, is_error=true is
-# explicit failure, and anything else is unknown. Failed calls are never
-# compressed. exit_code is diagnostic only.
+# Stages run in order, each on the previous stage's output. A failing stage (such
+# as a bad regex) or an unknown one is skipped. Failed calls are never compressed.
 
 # ── Diagnostic logging ───────────────────────────────────────────────
 #
@@ -18,10 +13,7 @@
 # level is required: debug, info, warn, error, or off. path must be absolute;
 # the default is $XDG_STATE_HOME/ktx/ktx.log, or ~/.local/state/ktx/ktx.log.
 #
-# A database-unavailable record holds timestamp, level, event, ktx_command,
-# executable_path, database_path, failure_class, operation_phase, and
-# elapsed_wait_nanoseconds. Paths are sensitive. Writing is best-effort, with
-# no retry, and ktx rejects unsafe targets.
+# Records contain sensitive paths. Writing is best-effort.
 #
 # [logs]
 # level = "error"
@@ -29,12 +21,11 @@
 
 [pipeline.default]
 
-# Time limit for ktx hook. ktx compress ignores it. Default 2s.
+# Time limit for ktx hook. Default 2s.
 timeout = "2s"
 
 # Adds a one-line hint to compressed output so the agent can fetch the original
-# with `ktx read <source_id>`. Off by default. ktx skips compression when the
-# hint would cancel the saving.
+# with `ktx read <source_id>`. Off by default.
 recover_footer = true
 
 # Stages. These keep the result text:
@@ -59,8 +50,6 @@ recover_footer = true
 #   token-budget:N    Keep about N tokens (byte-length/4 estimate), ending at a
 #                     newline; cut mid-line if none exists. Adds a marker.
 #   replace:pat::rep  Regex replace. An empty rep removes matches.
-#
-# An invalid regex passes the input through.
 
 stages = ["unwrap-result", "json-compact", "strip-ansi", "dedup-blank", "normalize", "keep-ends:100:50"]
 
@@ -75,7 +64,7 @@ stages = ["unwrap-result", "json-compact", "strip-ansi", "dedup-blank", "normali
 # # Larger savings, but the middle and end can be lost:
 # stages = ["strip-ansi", "dedup-blank", "normalize", "head:30"]
 #
-# # Narrow window with a token budget. Keep recover_footer = true:
+# # Narrow window with a token budget:
 # stages = ["strip-ansi", "dedup-blank", "normalize", "keep-ends:50:20", "token-budget:2000"]
 #
 # # Build logs without debug lines:
@@ -133,7 +122,9 @@ profile = "json-compact"
 #   exit_status     "success", "failure", or "any" (default, includes unknown).
 #   profile         Required. An existing [pipeline.<name>].
 #
-# Where outcomes come from:
+# Outcomes: is_error=false is explicit success, is_error=true is
+# explicit failure, and anything else is unknown. exit_code is diagnostic only.
+# Sources:
 #   OpenCode 1.18.5 and 2.x: terminal error, shell exit, or completed result
 #     under ktx run; shell exit only in the hook.
 #   Codex 0.144.4: a trusted PostToolUse event is success, whatever its nested
@@ -142,7 +133,6 @@ profile = "json-compact"
 #     interrupted (unknown). Compressed Bash stdout returns through
 #     updatedToolOutput. Use tool = "Bash".
 #   Flat input: is_error is a caller assertion.
-#   Anything else is unknown.
 #
 # Keep instruction files whole:
 #

@@ -21,8 +21,6 @@ Use experiment IDs, not paths.
 | `ktx bench screen --population <path> --config <path>...`          | Offline config screening (also `--anchor-config`)                                                                                                                       |
 | `ktx bench corpus generate [--output <directory>]`                 | No database; writes generated corpus files                                                                                                                              |
 
-"No database" does not mean free, offline, or side-effect free.
-
 ## Workflow
 
 Run preflight, then compare or rank, then list, show, and validate. Summarize only
@@ -47,7 +45,7 @@ OpenCode 2 version.
 Specs: `exact-match`, `prompt-cache-token-hit-rate` (summary schema 5,
 `cache-reuse-v2`), and `recovery-aware-comparison`. Archives from earlier
 methodologies, schemas, or OpenCode versions do not validate. They are
-static history, and listing them is not validation. Never rewrite or delete them.
+static history; never rewrite or delete them.
 
 ## Claims
 
@@ -55,12 +53,11 @@ static history, and listing them is not validation. Never rewrite or delete them
 - Only measured-warm attempts are headline evidence; under five per side is
   exploratory.
 - Cache figures are descriptive runtime evidence. They show no significance,
-  causality, or provider-internal behavior. `--cache-control isolated` is not
-  supported.
+  causality, or provider-internal behavior.
 - Prefer usable complete reported cost, otherwise a labeled whole-cohort API
-  estimate. Unknown cost is not zero. No invoice or billing proof is needed. Judge
-  validity, cost availability, target success, and recommendation eligibility
-  separately. Use `--current-cost` views for this rule.
+  estimate. Unknown cost is not zero. Judge validity, cost availability, target
+  success, and recommendation eligibility separately. Use `--current-cost` views
+  for this rule.
 - Experiment directories, and replay files, can hold source, prompts, and secrets.
   Share only a reviewed copy.
 
@@ -76,15 +73,14 @@ mage verify     # check, govulncheck, portable replay gate
 mage install    # dev ktx on PATH
 ```
 
-Without Mage, use `go build -o build/ktx ./cmd/ktx`; never bare `go build
-./cmd/ktx`, which drops a binary in the repository root. `mage verify` is the
-authoritative gate and needs `golangci-lint` and `govulncheck`. Linux gates must
-run natively; cross-compiling does not replace them.
+Without Mage, use `go build -o build/ktx ./cmd/ktx`; never bare
+`go build ./cmd/ktx`, which drops a binary in the repository root. `mage verify`
+is the authoritative gate and needs `golangci-lint` and `govulncheck`.
 
 `KTX_ENGINEERING_EVIDENCE_DIR=<new-directory> mage engineeringVerify` adds
 optional load evidence. It keeps reports and a hash manifest, requires load
-correctness, reconciliation, and supported-lock checks, and keeps timing
-descriptive. Schema releases need a separate gate, described in
+correctness, reconciliation, and supported-lock checks. Schema releases need a
+separate gate, described in
 [schema readiness](https://github.com/jgabor/ktx/blob/main/docs/reference/schema-readiness.md).
 
 Outside Mage, set disposable HOME and XDG paths and unset `KTX_DB`.

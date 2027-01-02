@@ -1,8 +1,7 @@
 # Component benchmark measurements
 
-`mage componentBench` is a developer-only runner. It adds no `ktx` command,
-changes no `ktx bench` semantics, and makes no performance claim. To keep its
-report with the load report, use
+`mage componentBench` is a developer-only runner, separate from `ktx bench`. To
+keep its report with the load report, use
 [durable engineering verification](critical-path-performance.md#durable-engineering-verification).
 
 ```sh
@@ -34,8 +33,6 @@ It measures these components for every workload:
 | Persistence         | Accepted temporary-database write | Rejected temporary-database write       |
 
 Persistence uses only a database created beneath the runner's temporary root.
-It does not resolve `KTX_DB`, create product telemetry, or alter the product
-database schema.
 
 ### Focused `ktx read` and `ktx decompress`
 
@@ -53,5 +50,4 @@ processor, and filesystem. Each benchmark has one warm-up and five measured
 samples with minimum, median, maximum, and mean. A sample reports operations,
 processed bytes, latency, throughput, allocated bytes, and allocations.
 
-Compare distributions only when workload and machine match. They are not timing
-gates.
+Compare only reports with the same workload and machine.

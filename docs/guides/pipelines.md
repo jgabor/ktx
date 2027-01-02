@@ -25,8 +25,7 @@ Stages run in order, each on the previous stage's output. Unknown configuration
 keys are rejected, including misspelled selectors. An invalid `[logs]` section
 disables logging without invalidating the pipeline.
 
-Run `ktx config show` to list profiles and routes. It does not show the file path,
-timeout, or footer setting.
+Run `ktx config show` to list profiles and routes.
 
 ## Built-in stages
 
@@ -55,7 +54,7 @@ The runner protects every pipeline:
 - An unknown stage is skipped with a warning.
 - The result is kept only when it is smaller than the input.
 - On timeout the original is returned. The running stage is not canceled, and an
-  external plugin process can keep running with its normal privileges.
+  external plugin process can keep running.
 
 ## Recipes
 
@@ -67,8 +66,7 @@ The runner protects every pipeline:
 | Lossy and recovery | sanitize, `keep-ends:50:20`, `token-budget:2000`, `recover_footer = true` | Tight budgets                          |
 | Build logs         | sanitize, `grep-v:^debug:`, `keep-ends:100:50`                            | Noisy logs whose errors are at the end |
 
-Keep the recovery footer on any profile that drops content. Measure a recipe on
-your own work before relying on it; see [results](../benchmarks.md).
+Keep the recovery footer on any profile that drops content.
 
 ## JSON stages
 
@@ -106,18 +104,16 @@ command_prefix = "example-tool report"
 profile = "json-block"
 ```
 
-After all stages, a structure guard checks recognized JSON. If the result broke a
-JSON value, an NDJSON record, or a JSON prefix before a text trailer, the runner
-returns a compact rendering of the original structure instead, subject to the
-smaller-only rule. No recovery footer is added to a repaired result, because it
-would break the JSON.
+After all stages, a structure guard checks recognized JSON. If the result broke
+a JSON value, an NDJSON record, or a JSON prefix before a text trailer, the
+runner returns a compact rendering of the original structure instead, subject to
+the smaller-only rule.
 
 ## Recovery footer
 
 With `recover_footer = true`, compressed output ends with an instruction to run
 `ktx read <source-id>`. The output plus footer must still be smaller than the
-original. The footer is not stored with the compressed artifact, and it does not
-affect routing or which stages run.
+original.
 
 `ktx read <source-id>` prints the original output verbatim. `ktx hook` does not
 compress a shell call whose whole command is `ktx read <id>`, `ktx get <id>`, or
@@ -181,8 +177,9 @@ profile = "full"
   TOML single quotes so backslashes survive.
 - Matching is case-sensitive and unanchored. `^` and `$` mean the whole command;
   use `(?m)` for lines and `(?i)` to ignore case.
-- ktx does not parse shell syntax, so `echo "see AGENTS.md"` also matches. That is
-  harmless on a passthrough route and can cut unwanted output on a trimming one.
+- ktx does not parse shell syntax, so `echo "see AGENTS.md"` also matches. That
+  is harmless on a passthrough route and can trim output you wanted whole on a
+  trimming one.
 
 > ktx v0.3.0 and older reject a configuration that contains `command_regex`:
 > `ktx hook` then fails on every call and nothing is trimmed. Upgrade every
@@ -198,16 +195,13 @@ routing.
 - A success route needs explicit success, and a failure route explicit failure.
 - Unknown can use an `any` route or the default profile. It is not success.
 
-| Source                                 | How the outcome is decided                                                                   |
-| -------------------------------------- | -------------------------------------------------------------------------------------------- |
-| OpenCode wrapper (`ktx run`)           | Terminal error, then supported shell exit, then completed result, else unknown               |
-| OpenCode plugin hook                   | Supported shell exit only, else unknown                                                      |
-| Codex 0.144.4 `PostToolUse`            | A trusted, schema-conforming event is success; nested `tool_response` fields cannot override |
-| Claude Code 2.1.304 `PostToolUse`      | A trusted event is success; an interrupted `tool_response` is unknown                        |
-| Flat sidecar `is_error`                | A caller assertion; missing is unknown, and a non-boolean is rejected                        |
-| Older records without outcome evidence | Unknown; never rebuilt from exit codes or output                                             |
-
-An untrusted or nonconforming payload is unknown.
+| Source                            | How the outcome is decided                                                                   |
+| --------------------------------- | -------------------------------------------------------------------------------------------- |
+| OpenCode wrapper (`ktx run`)      | Terminal error, then supported shell exit, then completed result, else unknown               |
+| OpenCode plugin hook              | Supported shell exit only, else unknown                                                      |
+| Codex 0.144.4 `PostToolUse`       | A trusted, schema-conforming event is success; nested `tool_response` fields cannot override |
+| Claude Code 2.1.304 `PostToolUse` | A trusted event is success; an interrupted `tool_response` is unknown                        |
+| Flat sidecar `is_error`           | A caller assertion; missing is unknown, and a non-boolean is rejected                        |
 
 For Claude Code, the hook is `ktx hook --runtime claude-code` and its shell tool
 is `Bash`, so routes use `tool = "Bash"`. ktx returns compressed text through
@@ -324,10 +318,8 @@ a limit on provider requests or dollars. Each attempt has a 10-minute timeout.
 
 A result is `ready` only with valid archives, passing quality on both arms, a
 candidate full-pass rate no lower than the baseline's, at least five complete
-pairs, and fewer runtime input, output, and reasoning tokens per correct task. It
-describes that controlled test, not your workload. Without usable rates, cost
-estimates are unavailable, not zero
-([cost selection](benchmarking.md#cohort-cost-selection)).
+pairs, and fewer runtime input, output, and reasoning tokens per correct task.
+It describes that controlled test, not your workload.
 
 ### Apply and roll back
 
@@ -343,8 +335,8 @@ did not exist, and refuses if the file changed after apply. Both are safe to
 retry. A rolled-back result is retired; run `ktx optimize` again.
 
 Results are stored in `.ktx/optimizations/<result-id>` under the working
-directory. Treat them as sensitive. Checksums detect drift, not tampering by the
-owner. External editors are not locked out during the final write.
+directory. Treat them as sensitive. Do not edit the config while `apply` or
+`rollback` runs.
 
 ### Outcomes and exits
 

@@ -9,9 +9,8 @@ ktx doctor --format text         # config path and validity, unknown stages
 ktx plugin list --format text
 ```
 
-`config show` omits the file path, timeout, and footer setting, so read `ktx.toml`
-for those. `doctor` runs no stage or plugin; warnings give `degraded` (exit 0), an
-invalid config exits 6, and a valid config does not prove a plugin works.
+`config show` omits the file path; `doctor` gives it. `doctor` runs no stage or
+plugin; warnings give `degraded` (exit 0), and an invalid config exits 6.
 
 ## Shipped example
 
@@ -29,9 +28,8 @@ stages = [
 ]
 ```
 
-This is an existing risk-bearing example, not a generally safe starting point,
-a new default, or a policy change. The product default is passthrough.
-`keep-ends` drops content, so enabling it is the operator's choice.
+This example is lossy: `keep-ends` drops content. The product default is
+passthrough.
 
 ## Built-in stages
 
@@ -84,8 +82,7 @@ is diagnostic only.
 | Claude Code 2.1.304 `PostToolUse` | Trusted event is success; an interrupted result is unknown                     |
 | Flat sidecar `is_error`           | A caller assertion; missing is unknown, non-boolean is rejected                |
 
-Untrusted payloads and older records without evidence are unknown. Runtime, model,
-and provider labels do not strengthen evidence.
+Untrusted payloads and older records without evidence are unknown.
 
 Claude Code hooks use `ktx hook --runtime claude-code`. Route its shell tool with
 `tool = "Bash"`. ktx returns compressed `stdout` through `updatedToolOutput` with
@@ -95,9 +92,8 @@ other `--runtime` value is a usage error, and not-found exits 1 in this mode.
 
 ## Recovery footer
 
-`recover_footer = true` adds `ktx read <source-id>` only when compression happened
-and the output plus footer is still smaller. The stored artifact has no footer, and
-the footer does not affect routing or stages.
+`recover_footer = true` adds `ktx read <source-id>` only when compression
+happened and the output plus footer is still smaller.
 
 `ktx read` prints the original as text. A direct `ktx read`, `ktx get`, or `ktx
 decompress` call, optionally with `2>&1`, skips the pipeline. Commands that contain

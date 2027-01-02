@@ -1,8 +1,8 @@
 # Real-process load measurements
 
 `mage loadBench` measures disposable `./build/ktx` processes. It is a
-developer-only harness that does not change `ktx bench`, and its timings are
-descriptive, not gates. To keep its report with the component report, use
+developer-only harness, separate from `ktx bench`. To keep its report with the
+component report, use
 [durable engineering verification](critical-path-performance.md#durable-engineering-verification).
 
 ```sh
@@ -58,7 +58,7 @@ reconciliation oracle.
 
 The durable engineering validator rejects mismatches, unexpected supported lock
 failures, missing scenarios or agent workloads, failed readers, and duplicate
-agent or session identities. It applies no timing threshold.
+agent or session identities.
 
 ## Blocked decompression report
 

@@ -17,10 +17,10 @@ path = "/absolute/path/to/ktx.log"
 Invalid `[logs]` settings turn file logging off without affecting commands. A
 TOML syntax error still fails configuration loading.
 
-Logging is best-effort: one attempt, no retry. A failed write changes nothing
-about stdout, stderr, exit status, or the database. New log files are private.
-ktx refuses to write to a symlink, a non-regular file, a file with group or
-other permissions, or the active database.
+Logging is best-effort; a failed write changes nothing about stdout, stderr,
+exit status, or the database. New log files are private. ktx refuses to write to
+a symlink, a non-regular file, a file with group or other permissions, or the
+active database.
 
 ## Record fields
 

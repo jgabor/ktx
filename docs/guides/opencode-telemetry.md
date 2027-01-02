@@ -94,17 +94,17 @@ in a wrapped run, see
 
 ## Troubleshooting
 
-| Problem                                   | Fix                                                                                                                 |
-| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| Is ktx configured?                        | Run `ktx init opencode --show`                                                                                      |
-| Entries do not match this ktx             | Run `ktx init opencode`, with `--project` for a project entry                                                       |
-| Both scopes list the package              | Remove one, for example `ktx init opencode --project --uninstall`                                                   |
-| "OpenCode is not supported"               | Upgrade OpenCode to 2.5.1 or later                                                                                  |
-| `opencode plugin add` fails               | Config is unchanged. If npm lacks your release, use `mage install` from a checkout                                  |
-| Plugin reports it is disabled             | Put `ktx` at a stable, readable path on `PATH`, then restart OpenCode and `opencode service restart`                |
-| A new package version is not picked up    | Restart OpenCode                                                                                                    |
-| `database-unavailable` on stderr          | Follow the correction it prints                                                                                     |
-| Events rejected after an OpenCode upgrade | Compare with the [event shape](../reference/opencode-telemetry.md#model-step-events). Do not fill in missing values |
+| Problem                                   | Fix                                                                                                  |
+| ----------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Is ktx configured?                        | Run `ktx init opencode --show`                                                                       |
+| Entries do not match this ktx             | Run `ktx init opencode`, with `--project` for a project entry                                        |
+| Both scopes list the package              | Remove one, for example `ktx init opencode --project --uninstall`                                    |
+| "OpenCode is not supported"               | Upgrade OpenCode to 2.5.1 or later                                                                   |
+| `opencode plugin add` fails               | Config is unchanged. If npm lacks your release, use `mage install` from a checkout                   |
+| Plugin reports it is disabled             | Put `ktx` at a stable, readable path on `PATH`, then restart OpenCode and `opencode service restart` |
+| A new package version is not picked up    | Restart OpenCode                                                                                     |
+| `database-unavailable` on stderr          | Follow the correction it prints                                                                      |
+| Events rejected after an OpenCode upgrade | Compare with the [event shape](../reference/opencode-telemetry.md#model-step-events)                 |
 
 Telemetry and tool hook failures print to stderr and fail open: tool output is
 unchanged and OpenCode carries on.

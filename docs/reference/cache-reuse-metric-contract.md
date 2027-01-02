@@ -1,10 +1,10 @@
 # Runtime-reported cache reuse metric contract
 
-The current machine-readable authority is `tools/bench/contracts/cache-reuse.json`
-(`cache-reuse-v2`), activated by
+The current machine-readable authority is
+`tools/bench/contracts/cache-reuse.json` (`cache-reuse-v2`), activated by
 `tools/bench/specs/prompt-cache-token-hit-rate.yaml`. It emits summary schema 5.
-Everything here describes token fields reported by the runtime. Provider-request
-and provider-internal claims are forbidden.
+These are runtime-reported token fields, so provider-internal claims are
+forbidden ([list](#unsupported-claims)).
 
 ## Metric
 
@@ -48,8 +48,7 @@ mean(d) +/- t(0.975, n-1) * sample_standard_deviation(d) / sqrt(n)
 | Inconclusive | Interval contains zero                                       |
 
 Quality is preserved when the candidate's mean fact score and full-pass rate on
-those pairs are each at least the baseline's. No significance or causal wording
-is allowed.
+those pairs are each at least the baseline's.
 
 `prompt_cache_token_hit_rate_statement_authorization` records each allowed
 statement, its gates, and its reasons. A statement is null unless authorized,
@@ -103,10 +102,9 @@ estimated_reuse_share = cache_read_c / P
 
 The ineligibility reasons and their order are defined in
 [`internal/cache/reuse/sequence/estimate.go`](../../internal/cache/reuse/sequence/estimate.go).
-No cost or TTL cause is estimated.
 
 ## Unsupported claims
 
 Provider request, cache hit, miss, fill, eviction, eligibility, visible prefix,
-isolation, TTL cause, missed cost, cross-provider pooling, and causal
-compression effect.
+isolation, TTL cause, missed cost, cross-provider pooling, significance, and
+causal compression effect.

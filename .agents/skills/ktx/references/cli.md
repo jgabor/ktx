@@ -171,12 +171,9 @@ ktx run --quiet opencode -- --help
 
 ### Terminal cancellation
 
-Terminal-mode `ktx run` is supported on Linux and requires readable procfs,
-subreaper support, `pidfd_open`, and `waitid(P_PIDFD)` (normally Linux 5.4+,
-subject to backports and syscall policy). If unavailable, ktx exits 4 with
-`prepare descendant ownership` before starting the child; session setup may
-already have happened. Terminal mode includes redirected stdin when `/dev/tty` is
-available. Non-terminal runs and other commands do not need this.
+Terminal-mode `ktx run` needs readable procfs, subreaper support, `pidfd_open`,
+and `waitid(P_PIDFD)` (about Linux 5.4+); otherwise it exits 4 before starting
+the child.
 
 The wrapper keeps the caller's process group and terminal settings. On SIGINT or
 SIGTERM it signals the child and its adopted descendants only, waits one second,
@@ -211,7 +208,7 @@ ktx decompress <compressed-id>   # prints the original bytes
 ktx read <source-id>             # the command named in hook footers
 ```
 
-No stage is inverted; recovery uses the stored original. See
+Recovery returns the stored original. See
 [recovery footer](pipelines.md#recovery-footer).
 
 ## Stats and telemetry

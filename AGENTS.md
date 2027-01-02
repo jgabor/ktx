@@ -7,14 +7,11 @@ One Go binary, no library import, no daemon.
 
 Only Linux is supported. Retain non-Linux code and historical reports without
 presenting them as qualified. Required Linux gates must pass; cross-compilation
-cannot replace native execution. Terminal-mode `ktx run` needs readable procfs,
-subreaper support, `pidfd_open`, and `waitid(P_PIDFD)` (normally Linux 5.4+),
-and fails before spawning without them.
+cannot replace native execution.
 
 ## Project documents
 
 - [`ARCHITECTURE.md`](ARCHITECTURE.md) holds design intent and open questions.
-  It is not a backlog or a settled blueprint.
 - [`TODO.md`](TODO.md) is the backlog, edited by hand.
 
 Do not implement an open question, or encode a guess about it in code, comments,
@@ -80,9 +77,8 @@ env -u KTX_DB \
   mage schemaReleaseGate
 ```
 
-That report is passing authority only after a complete pass. The
-`.attempt.failed.json` file beside it is the latest failed attempt, not
-authority.
+The report passes only after a complete run; `.attempt.failed.json` records the
+latest failure.
 
 ## Benchmarks
 

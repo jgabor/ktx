@@ -16,10 +16,9 @@ diagnosis and rehearsal.
 | Evidence writers                                   | Create the current schema, then run           | Run without migration           | Prepare, then run               |
 | Isolated compare and rank owners                   | One fresh database per attempt                | Reused directories are rejected | Reused directories are rejected |
 
-A schema newer than the binary always fails before writes with
-`schema-incompatible`. Install a binary that supports it, and never lower
-`PRAGMA user_version`. The [database safety contract](database-safety.md) lists
-the commands in each class.
+A newer schema fails before writes with `schema-incompatible`; see
+[newer schemas](database-safety.md#newer-schemas). The
+[database safety contract](database-safety.md) lists the commands in each class.
 
 The upgrade from schema 15 commits at most 128 compressed rows per batch and
 records its cursor in the same transaction. Malformed timestamps stay NULL. The
@@ -56,14 +55,9 @@ gates.
 | Aggregate concurrent ktx RSS | 59,130,880 bytes |
 | Total completion             |   893,936,754 ns |
 
-The controlled host is `allspark`: AMD Ryzen 7 9800X3D (16 logical CPUs),
-32,671,715,328 bytes of RAM, and the repository on Btrfs NVMe. Samples are
-pinned to logical CPU 2 with `GOMAXPROCS=1`.
-
-The current passing authority measured `build/ktx`, SHA-256
-`f514c778e67c67374198f0e0de5c02ef87d5ec7fa55579d46a0e076aa1fbf14b`,
-build version `dev`, maximum schema 17, on Linux 7.3.9-2-cachyos. Its report role is
-`current_passing_authority`.
+The controlled host has an AMD Ryzen 7 9800X3D (16 logical CPUs), 32,671,715,328
+bytes of RAM, and the repository on Btrfs NVMe. Samples are pinned to logical
+CPU 2 with `GOMAXPROCS=1`.
 
 ### Fixtures
 
@@ -144,4 +138,4 @@ Reports are in `docs/evidence/schema-readiness/`:
 | --------------------------------------------------- | ----------------------------------------------------------- |
 | `schema-readiness-release.json`                     | Current passing authority, replaced only by a complete pass |
 | `schema-readiness-release.json.failed.json`         | Immutable earlier failure that the gate verifies by hash    |
-| `schema-readiness-release.json.attempt.failed.json` | Latest failed attempt, if any. Never passing authority      |
+| `schema-readiness-release.json.attempt.failed.json` | Latest failed attempt, if any                               |

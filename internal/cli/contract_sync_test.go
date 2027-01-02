@@ -98,8 +98,7 @@ func TestLoggingContractSurfacesMatchBehavior(t *testing.T) {
 		})
 	}
 	assertContractText(t, helpText, []string{"XDG state", "nine typed fields", "no retry", "Unsafe targets"}, nil)
-	assertContractText(t, example,
-		[]string{"XDG_STATE_HOME", "timestamp", "elapsed_wait_nanoseconds", "no retry", "unsafe targets"}, nil)
+	assertContractText(t, example, []string{"XDG_STATE_HOME"}, nil)
 
 	runbook := readDocumentationFile(t, filepath.Join(root, "docs", "guides", "logging.md"))
 	for _, field := range []string{

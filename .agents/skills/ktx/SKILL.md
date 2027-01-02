@@ -63,9 +63,6 @@ ktx optimize --format text
 - **Recovery:** run the `ktx read <source-id>` command from a footer on its own,
   exactly as printed. It prints the original text. Inside a pipe or command list
   the result is compressed again. `ktx get <id>` prints the JSON record.
-- **Wrapper:** `ktx run` forwards child output with line normalization, so it is
-  not byte-exact passthrough. See
-  [wrapper collection](references/cli.md#wrapper-collection).
 - **Optimize:** offline by default. `--live` calls a model and can cost money.
 - **Tokens:** `prompt_cache_token_hit_rate_pct` is a token-weighted percentage of
   runtime-reported cache reads, not a provider request hit rate.
@@ -105,8 +102,6 @@ checkout, read `AGENTS.md` first and follow its rules.
 ## Common mistakes
 
 - Analyzing benchmark archives when the user asked for live `ktx stats`.
-- Reading `prompt_cache_token_hit_rate_pct` as cache effectiveness or billing.
-- Treating missing error state as success or missing cost as zero.
 - Editing ktx's OpenCode plugin entries by hand. Re-run `ktx init opencode` after
   an upgrade, then restart OpenCode.
 - Taking `ktx init ... --show` as proof that a runtime loaded the adapter.

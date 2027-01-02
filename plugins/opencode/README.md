@@ -2,7 +2,7 @@
 
 The OpenCode plugin for [ktx](https://github.com/jgabor/ktx). It compresses tool
 output, records model step token counts, and shows ktx statistics in the
-sidebar. It runs the `ktx` binary on your `PATH` and carries no copy of it.
+sidebar. It needs the `ktx` binary on your `PATH`.
 
 ## Install
 

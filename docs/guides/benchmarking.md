@@ -77,7 +77,7 @@ To compare several candidates against one baseline:
 
 All write manifest schema 2. Archives from earlier methodologies, schemas, or
 OpenCode versions do not validate. `list` and `show` can still read their
-metadata, which is not validation. ktx never rewrites or deletes them.
+metadata.
 
 ## Pipelines
 
@@ -112,8 +112,7 @@ answer returns. No model judges an answer.
 | `grep-noise`          | find      | 40-80k     | A single match in noise                  |
 | `failure-passthrough` | bash fail | 1-10k      | stderr of a failing command              |
 
-A result supports claims only for the task and protocol that produced it. To
-explain a `crossfile-nav` result, run the smaller tasks.
+To explain a `crossfile-nav` result, run the smaller tasks.
 
 Each attempt mounts only the task's listed corpus files, so agents cannot read the
 answers. A task with `workspace_mode = "repo"` gets a repository snapshot without
@@ -126,9 +125,9 @@ task facts in sync, then run `mage check`.
 
 ### Preflight and image
 
-The generic preflight returns before task loading. It needs no auth or model. With
-`--build` it also builds the image, which can use the network and change the
-Docker cache. Normal runs preflight automatically before reading auth.
+The generic preflight returns before task loading. It needs no auth or model.
+With `--build` it also builds the image. Normal runs preflight automatically
+before reading auth.
 
 `Dockerfile.benchmark` runs the pinned OpenCode 2 version and installs the ktx
 binary and the OpenCode plugin from one commit: the published plugin with an
@@ -186,16 +185,15 @@ side runs one `cold_observation`, then `warmup`, then `measured_warm` attempts.
 Only `measured_warm` counts toward headline figures. Measured cycles alternate
 order, and fewer than five is labeled `exploratory`.
 
-`--cache-control isolated` fails before any agent call, because no OpenCode
-adapter proves isolation. `auto` records `observed`. Phase names describe a
-trial's role and do not prove a cache hit or miss.
+`--cache-control isolated` fails before any agent call. `auto` records
+`observed`.
 
 ### Interrupts
 
 On SIGINT or SIGTERM, `compare` and `rank` stop scheduling and clean up their
-processes and containers. If cleanup fails, the run stops and names the container;
-inspect it before starting again. A timed-out attempt is retained and can be
-retried within `--max-attempts`. Interrupted archives can be incomplete.
+processes and containers. If cleanup fails, the run stops and names the
+container; inspect it before starting again. A timed-out attempt is retained and
+can be retried within `--max-attempts`.
 
 ## Metrics
 
@@ -254,10 +252,9 @@ Then run the shortlist live. Correctness is a gate. Among arms that pass, the
 primary outcome is total runtime tokens per correct task. A missing token field
 makes that outcome unavailable.
 
-A recovery needs a delivered footer and a later exact `ktx read <source-id>` in the
-same attempt. The summary also reports cue-follow coverage, repeated recoveries,
-total tool calls, and exact repeated calls. With no delivered cues, the follow
-rate is unavailable, not zero.
+A recovery needs a delivered footer and a later exact `ktx read <source-id>` in
+the same attempt. The summary also reports cue-follow coverage, repeated
+recoveries, total tool calls, and exact repeated calls.
 
 ### Prompt-cache comparison
 
@@ -269,9 +266,8 @@ per correct task is strictly lower after rounding to six decimals. `accepted:
 false` is still a valid result.
 
 The [cache-reuse metric contract](../reference/cache-reuse-metric-contract.md)
-defines the terms. These figures are runtime-reported. They support no
-significance, causal, or provider-internal claim about hits, misses, eviction, or
-isolation.
+defines the terms. These figures are runtime-reported, not provider-internal or
+significance evidence.
 
 ## Cohort cost selection
 
@@ -288,11 +284,9 @@ One cost basis is chosen for the whole comparison or ranking, not per pair or ar
 `estimate_reason` is `estimated_incomplete` or `estimated_incomparable`.
 
 - Unknown cost is never zero. Unavailable cost produces no cost winner.
-- A positive subtotal is not complete coverage.
 - Estimates need all five token fields on every model step and retained,
-  hash-checked pricing for the same model. Current prices are never consulted.
-- Neither source proves an invoice charge, and no invoice, subscription, access
-  mode, or billing proof is required.
+  hash-checked pricing for the same model.
+- Neither figure is an invoice.
 - Missing pricing makes cost unavailable. Pricing that is claimed but missing,
   altered, or for another model is an integrity error.
 
@@ -312,12 +306,11 @@ The selected cost is added beside them without rewriting archives:
 ./build/ktx bench report --current-cost <row-id>
 ```
 
-`rank --current-cost` takes a campaign ID, needs every retained pair archive, and
-writes nothing. Live `compare`, `summarize`, and `rank` output add the same fields
-(`cost_selection`, `selected_cost`, `current_acceptance`, `current_ranking`).
-"Current" means the current selection rule, not today's prices, and it does not
-requalify old runs. `bench report` has only stored costs, so it selects reported
-cost or nothing.
+`rank --current-cost` takes a campaign ID, needs every retained pair archive,
+and writes nothing. Live `compare`, `summarize`, and `rank` output add the same
+fields (`cost_selection`, `selected_cost`, `current_acceptance`,
+`current_ranking`). "Current" means today's selection rule, not today's prices.
+`bench report` has only stored costs, so it selects reported cost or nothing.
 
 ## Archives and validation
 
@@ -392,14 +385,12 @@ failed checks. A malformed fixture exits 1 with
 ### Export and refresh a fixture
 
 ```bash
-KTX_DB="$KTX_OWNED_DB" ktx bench export --output /tmp/portable-replay-v1.json <session-id>
+KTX_DB="<db>" ktx bench export --output /tmp/portable-replay-v1.json <session-id>
 ```
 
-Set `KTX_OWNED_DB` to a database you own; the variable does not make it safe to
-modify. Export reads it only. The session needs one benchmark row that agrees with
-the stream, or export exits 1 with
-`failure_class=invalid-replay-fixture-source`. Without `--output` the fixture goes
-to stdout. The output may not alias the database.
+The session needs one benchmark row that agrees with the stream, or export exits
+1 with `failure_class=invalid-replay-fixture-source`. Without `--output` the
+fixture goes to stdout. The output may not alias the database.
 
 To refresh the repository fixture:
 
@@ -410,9 +401,3 @@ To refresh the repository fixture:
 4. Copy the file to `internal/cli/testdata/portable-replay-v1.json`. Do not edit
    expected values by hand.
 5. Run `mage replayFixture` and `mage verify`.
-
-## Non-goals
-
-- Judging answers with a model.
-- Significance, causal, or other inferential claims.
-- Automatic removal of outliers.

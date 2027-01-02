@@ -276,7 +276,7 @@ func validateSkillFactualContracts(files map[string]string) map[string][]string 
 		},
 		{
 			name:      "database ownership",
-			required:  []string{"KTX_OWNED_DB", "KTX_READONLY_DB", "preconfirmed", "existing risk-bearing example", "not a generally safe starting point", "or a policy change"},
+			required:  []string{"KTX_OWNED_DB", "KTX_READONLY_DB", "preconfirmed", "This example is lossy", "product default is passthrough"},
 			forbidden: []string{`sqlite3 -readonly "$(ktx db path)"`, "## Recommended Starting Point"},
 		},
 	}

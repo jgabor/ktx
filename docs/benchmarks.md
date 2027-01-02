@@ -24,8 +24,7 @@ ktx stats refetch --window 168h --format text
 ```
 
 This is private data that others cannot reproduce; run the commands on your own.
-Tokens are estimates, OpenCode calls are not included, and net savings cover only
-the calls that could be checked for refetching.
+Tokens are estimates. Extra turns spent fetching are not counted.
 
 ## Live comparison
 
@@ -40,9 +39,7 @@ OpenCode 2.6.7, January 2, 2027.
 | Tool calls                           |           8.4 |             8.4 |   same |
 | Cached-input share                   |         52.4% |           62.8% |  noise |
 
-Costs are estimated at API list price. The runs used a subscription, so OpenCode
-reported no cost. The 95% interval for the cached-input difference, -1.6 to +22.3
-percentage points, includes zero.
+Costs are estimates at API list price.
 
 ```bash
 ktx bench compare \
@@ -58,14 +55,15 @@ ktx bench compare \
 ```
 
 This calls a provider. All 14 attempts, setup included, came to about $0.08 at
-list price. See [benchmarking](guides/benchmarking.md#canonical-benchmark-workflow).
-The task reads large synthetic files, which favors cutting. It says little about
-other work; [real use](#real-use) above saved about 12%.
+list price. See
+[benchmarking](guides/benchmarking.md#canonical-benchmark-workflow). The task
+reads large synthetic files, which favors cutting; [real use](#real-use) saved
+about 12%.
 
 ## Compression on the built-in corpus
 
-The corpus is synthetic filler with unique lines, so cutting wins big. A saving
-only counts if the planted facts stay visible.
+The corpus is synthetic, which favors cutting. "Facts visible" counts the
+planted facts that survive.
 
 `ktx.example.toml`:
 
@@ -102,8 +100,6 @@ Each pipeline in `tools/bench/pipelines`, same files:
 mage benchResults
 ```
 
-This does not show whether an agent still solves its task.
-
 ## Configuration screen
 
 Four generated tool outputs, each with required facts. A configuration advances
@@ -125,12 +121,9 @@ to live comparison only if the facts pass and it saves bytes.
 mage benchResults
 ```
 
-Passing the screen does not show that a configuration is good on real output.
-
 ## Speed
 
-The results above do not depend on your machine, but these timings do. They were
-measured on an AMD Ryzen 7 9800X3D.
+Measured on an AMD Ryzen 7 9800X3D.
 
 ### In-process cost
 
@@ -147,8 +140,6 @@ Microseconds per operation on generated plain text, median of three runs.
 ```bash
 mage componentBench
 ```
-
-These parts do not add up to the latency of one `ktx hook` process.
 
 ### Hook latency
 

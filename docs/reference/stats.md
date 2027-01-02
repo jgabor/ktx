@@ -60,8 +60,7 @@ Summary schema 11 is a closed object:
 `sum(cache_read) / sum(uncached_input + cache_read + cache_write) * 100` over
 OpenCode model steps in the window. It is token-weighted across all accepted
 providers and models, including steps without a provider or model, and never
-averages their percentages. Every counted step needs all three buckets. It is not
-a provider request hit rate and says nothing about provider cache internals.
+averages their percentages. Every counted step needs all three buckets.
 
 Agent attribution counts a call as identified only when trusted ingress
 identified its session. `coverage_pct` is identified calls divided by all calls.
@@ -99,9 +98,8 @@ outcome_coverage_pct = known_calls / total_calls * 100
 reduction_percent = (raw_estimated - delivered_estimated) / raw_estimated * 100
 ```
 
-An all-unknown population has a `null` error rate and coverage `0`. Groups have no
-outcome rates. `with_compressed_artifact` is artifact coverage, not a success
-rate.
+An all-unknown population has a `null` error rate and coverage `0`. Groups have
+no outcome rates.
 
 Each group has `tool`, `command`, `subcommand`, `profile`, `route`,
 `disposition`, `raw_output_size_band`, `calls`, `with_compressed_artifact`,
@@ -119,8 +117,7 @@ estimate. Groups, `other`, and `replaced_by_runtime` add up to the totals.
 `intentional_passthrough` covers configured passthrough, direct recovery calls,
 and safe raw delivery. `anti_worsening_rejected` means the pipeline or footer
 would not have made output smaller. `unobserved` means no retained disposition,
-as with historical or collection-only calls. A disposition only moves forward, to
-`artifact_persisted`; it is not a log of retries.
+as with historical or collection-only calls.
 
 ## `ktx stats refetch`
 
@@ -160,11 +157,11 @@ Read the figures with these limits. Real net savings are probably lower:
   Read tool is missed.
 - Extra model turns for fetching are not counted.
 - A session is one agent process; subagents in it share the searched outputs.
-- Fetching a whole output again raises the baseline.
+- Fetching a whole output again raises the baseline, so
+  `net_after_baseline_estimated` can be too high.
 - Use a window of a day or more, or many calls have an incomplete lookahead.
 
-The report costs much more than the summary, so do not poll it. It reads in short
-turns so hooks are not blocked.
+The report costs much more than the summary, so do not poll it.
 
 ## `ktx stats live-validation`
 

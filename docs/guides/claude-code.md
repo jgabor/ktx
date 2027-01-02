@@ -21,11 +21,10 @@ claude plugin marketplace add jgabor/ktx
 claude plugin install ktx@ktx
 ```
 
-It keeps an existing marketplace named `ktx`, whatever its source, and never
-edits your Claude Code settings files. Without `claude` on `PATH`, it prints the
-commands. There is no `--project` scope. Then start a new session, or run
-`/reload-plugins`. Inside Claude Code, you can also install in one step with
-`/plugin install ktx --marketplace jgabor/ktx`.
+It keeps an existing marketplace named `ktx`, whatever its source. Without
+`claude` on `PATH`, it prints the commands. There is no `--project` scope. Then
+start a new session, or run `/reload-plugins`. Inside Claude Code, you can also
+install in one step with `/plugin install ktx --marketplace jgabor/ktx`.
 
 | Part | What it does                                                 |
 | ---- | ------------------------------------------------------------ |
@@ -94,8 +93,8 @@ the last refresh failed and the figures are old.
 
 - `/ktx` opens or closes a one-line pane with buttons for 15, 30, and 60 minute
   windows. `/ktx 30` or `/ktx 30m` picks a window and opens it.
-- The band hides while the pane is open, during surveys, and may be hidden by
-  another mod's band.
+- The band hides while the pane is open, and may be hidden by another mod's
+  band.
 - ktx remembers across sessions whether the pane was left open, and reopens it
   in interactive sessions. On a narrow terminal the band stays until you type
   `/ktx`. The window resets to 15 minutes.

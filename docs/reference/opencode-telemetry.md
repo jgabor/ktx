@@ -1,8 +1,7 @@
 # OpenCode telemetry
 
 What the [OpenCode plugin](../guides/opencode-telemetry.md) and `ktx run` record
-from OpenCode. All live telemetry comes from OpenCode events. Provider
-documentation and pricing data are context, not telemetry.
+from OpenCode. All live telemetry comes from OpenCode events.
 
 ## Plugin hooks
 
@@ -80,7 +79,7 @@ runtime-reported cost, not a provider invoice. The estimate derived from
 Under `ktx run`, latency comes from `part.state.time.start` and `end` on
 `tool_use` events. A valid, ordered pair is measured, missing is unknown, and
 partial or reversed is malformed. The plugin hook, Codex events, and flat input
-supply no latency. ktx never times calls itself.
+supply no latency.
 
 ## Identity and deduplication
 
@@ -88,8 +87,8 @@ supply no latency. ktx never times calls itself.
   runtime is set by ktx, not by plugin input. OpenCode's IDs are not ktx IDs.
 - The first accepted row wins, including its collection source. A later differing
   copy is reported as a conflict and changes nothing.
-- Ordinals are the local first-observation order. They are not provider request
-  numbers, and ktx never infers order from IDs.
+- Ordinals are the local first-observation order. ktx never infers order from
+  IDs.
 - A step counts as stored only after a `ktx.telemetry-ack.v1` response with `ok`,
   `durable`, and matching evidence. Exit code zero is not enough.
 - OpenCode delivers each step to the plugin once. The plugin does not retry an
@@ -147,9 +146,8 @@ strict where ordinary telemetry fails open:
 | Retry, request ID | Not available                                                    | Not available                             |
 | Retained evidence | Hashed raw stream and normalized steps, under `.ktx/experiments` | Normalized rows. Raw events are not kept  |
 
-These are runtime observations of model steps. They do not prove provider
-requests or request counts, retries, provider-internal cache behavior, request
-boundaries, isolation, or prompt prefix composition.
+These are model steps, not provider requests. See
+[unsupported claims](cache-reuse-metric-contract.md#unsupported-claims).
 
 ## Inspect and verify
 

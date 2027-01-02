@@ -31,8 +31,8 @@ recorded `Bash` tool calls, of which 848 were compressed.
 | Sent to the model (16.1% cut) | 5,917,372     |
 | Cut text fetched again        | 308,351       |
 
-Token counts are estimates. Extra model turns spent fetching text again are not
-counted, and OpenCode calls are not included. Get your own figures with:
+Token counts are estimates and ignore extra turns spent fetching. Get your own
+figures with:
 
 ```bash
 ktx stats breakdown --window 168h --format text
@@ -68,14 +68,7 @@ vhlttrsjwnahnrlm  opencode  2027-01-02T14:32:19.14Z   2027-01-02T14:32:25  0    
 ```
 
 `ktx get <session-id> --format text` shows one session. Once an adapter records
-tool calls, `ktx stats` ranks them by delivered tokens. It hides groups with
-fewer than 2 calls or 50 tokens.
-
-In a terminal, `ktx run` needs readable procfs, subreaper support, `pidfd_open`,
-and `waitid(P_PIDFD)`, which most Linux 5.4+ kernels have. If one is missing, it
-stops with an error before starting your command. Runs outside a terminal do not
-need them. See
-[terminal cancellation](.agents/skills/ktx/references/cli.md#terminal-cancellation).
+tool calls, `ktx stats` ranks them by delivered tokens.
 
 ### 2. Connect your agent
 
@@ -109,9 +102,9 @@ follow:
 [ktx] output compressed: 2815 bytes (56% reduction) • get full output with `ktx read ugrpgrcvdrbhbaby`
 ```
 
-`ktx read` prints the original output, and ktx does not compress a call that
-only reads it back. [`ktx.example.toml`](ktx.example.toml) has more stages and
-routes, and the [pipelines guide](docs/guides/pipelines.md) explains them.
+`ktx read` prints the original output. [`ktx.example.toml`](ktx.example.toml)
+has more stages and routes, and the [pipelines guide](docs/guides/pipelines.md)
+explains them.
 
 ### 4. Tune safely
 
@@ -132,17 +125,15 @@ ktx optimize apply <result-id>
 ktx optimize rollback <result-id>
 ```
 
-The live check runs built-in tasks, not your workload. It stops after 24 agent
-launches, which does not cap what your provider charges. `ktx optimize` changes
-only `pipeline.default.stages`, only when you run `apply`. See
+The live check runs built-in tasks, not your workload, and does not cap provider
+charges. `ktx optimize` changes only `pipeline.default.stages`. See
 [config optimization](docs/guides/pipelines.md#configuration-optimization).
 
 ## More
 
 Run `ktx --help` for all commands. Recordings live in
 `~/.local/share/ktx/ktx.db` (under `$XDG_DATA_HOME` when set), and `KTX_DB`
-selects another file. ktx upgrades a supported older database on first use. If
-the database is newer than your ktx, install a newer ktx. See
+selects another file. ktx upgrades a supported older database on first use. See
 [database safety](docs/reference/database-safety.md).
 
 - [Documentation index](docs/README.md), including

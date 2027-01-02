@@ -18,50 +18,27 @@ import (
 	"github.com/jgabor/ktx/internal/testjs"
 )
 
-// The OpenCode package lives in plugins/opencode, the benchmarks keep their own
-// OpenCode 1 copy, and the binary carries neither. These checks keep the binary
-// free of them, and keep the values they share with the binary equal on both
-// sides.
+// The OpenCode package lives in plugins/opencode, and ktx never installs or
+// generates it from the binary. The binary carries one copy of the server
+// target, for the benchmarks to compare with their image and to keep with their
+// results. These checks keep it to that, and keep the values the plugins share
+// with the binary equal on both sides.
 
-const (
-	benchmarkPluginServerPath   = "../../" + benchcontract.PluginSourceDir + "/server.ts"
-	opencodePackageManifestPath = "../../plugins/opencode/package.json"
-)
+const opencodePackageManifestPath = "../../plugins/opencode/package.json"
 
-// benchmarkPluginSharedValues lists, in their source context, the values the
-// package hardcodes that the binary defines as constants.
-func benchmarkPluginSharedValues() []string {
-	return []string{
-		`ack?.schema !== "` + telemetryAckSchema + `"`,
-		`observation.runtime !== "` + opencode.Runtime + `" || observation.runtime_version !== "` + opencode.RuntimeVersion + `"`,
-		`const required = process.env.` + benchcontract.CollectorModeEnv + ` === "` + benchcontract.CollectorRequired + `"`,
-		`const requiredSessionID = process.env.` + benchcontract.SessionEnv + ` || ""`,
-		`const requiredIntervalID = process.env.` + benchcontract.IntervalEnv + ` || ""`,
-		`const requiredContract = process.env.` + benchcontract.ContractEnv + ` || ""`,
-	}
-}
-
-// checkBenchmarkPluginSharedValues requires each shared value exactly once, so
-// a change on either side, or a second hardcoded copy, fails.
-func checkBenchmarkPluginSharedValues(source string) error {
-	var problems []error
-	for _, want := range benchmarkPluginSharedValues() {
-		if count := strings.Count(source, want); count != 1 {
-			problems = append(problems, fmt.Errorf("benchmark plugin source has %d copies of %q, want 1", count, want))
-		}
-	}
-	return errors.Join(problems...)
-}
-
-// checkBinaryCarriesNoPlugins reports a package the binary links from the
-// plugins folder. Go embeds only files at or below the embedding package, so a
-// binary that links no package there carries no plugin source.
-func checkBinaryCarriesNoPlugins(root string, packageDirs []string) error {
+// checkPluginPackages reports a package in the plugins folder that the binary
+// links, other than the server target's, and any importer of that one other than
+// the benchmark data.
+func checkPluginPackages(root string, imports map[string][]string) error {
 	pluginsDir := filepath.Join(root, "plugins")
+	server := filepath.Join(pluginsDir, "opencode")
 	var problems []error
-	for _, dir := range packageDirs {
-		if relative, err := filepath.Rel(pluginsDir, dir); err == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+	for dir, imported := range imports {
+		if relative, err := filepath.Rel(pluginsDir, dir); dir != server && err == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
 			problems = append(problems, fmt.Errorf("the ktx binary links %s, which can embed a plugin source", dir))
+		}
+		if slices.Contains(imported, "github.com/jgabor/ktx/plugins/opencode") && dir != filepath.Join(root, "tools", "bench") {
+			problems = append(problems, fmt.Errorf("%s uses the plugin source that only the benchmarks may read", dir))
 		}
 	}
 	return errors.Join(problems...)
@@ -77,13 +54,11 @@ var opencodePluginOnlyMarkers = []string{
 
 // checkSourcesCarryNoPlugin reports a source or embedded file of the binary
 // that holds plugin code, such as the server target pasted in as a string. The
-// one exception is the benchmark's frozen copy, which live optimization
-// compares with the image and retains as evidence.
+// server target itself is the one exception.
 func checkSourcesCarryNoPlugin(files map[string]string) error {
-	frozen := filepath.Join(filepath.FromSlash(benchcontract.PluginSourceDir), "server.ts")
 	var problems []error
 	for name, content := range files {
-		if strings.HasSuffix(name, string(filepath.Separator)+frozen) {
+		if strings.HasSuffix(name, filepath.Join("plugins", "opencode", "server.ts")) {
 			continue
 		}
 		for _, marker := range opencodePluginOnlyMarkers {
@@ -95,27 +70,27 @@ func checkSourcesCarryNoPlugin(files map[string]string) error {
 	return errors.Join(problems...)
 }
 
-func TestBinaryCarriesNoOpencodePlugin(t *testing.T) {
+func TestBinaryCarriesThePluginOnlyForBenchmarks(t *testing.T) {
 	root, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
 		t.Fatal(err)
 	}
-	list := exec.Command("go", "list", "-deps", "-f", "{{.Dir}}\t{{join .GoFiles \"\\t\"}}\t{{join .EmbedFiles \"\\t\"}}", "./cmd/ktx")
+	list := exec.Command("go", "list", "-deps", "-f", "{{.Dir}}\t{{join .Imports \" \"}}\t{{join .GoFiles \"\\t\"}}\t{{join .EmbedFiles \"\\t\"}}", "./cmd/ktx")
 	list.Dir = root
 	output, err := list.Output()
 	if err != nil {
 		t.Fatalf("go list: %v", err)
 	}
-	var dirs []string
+	imports := map[string][]string{}
 	files := map[string]string{}
 	for _, line := range strings.Split(strings.TrimSpace(string(output)), "\n") {
 		fields := strings.Split(line, "\t")
 		dir := fields[0]
-		dirs = append(dirs, dir)
 		if relative, err := filepath.Rel(root, dir); err != nil || strings.HasPrefix(relative, "..") {
 			continue
 		}
-		for _, name := range fields[1:] {
+		imports[dir] = strings.Fields(fields[1])
+		for _, name := range fields[2:] {
 			if name == "" {
 				continue
 			}
@@ -126,68 +101,59 @@ func TestBinaryCarriesNoOpencodePlugin(t *testing.T) {
 			files[filepath.Join(dir, name)] = string(data)
 		}
 	}
-	if !slices.Contains(dirs, filepath.Join(root, "internal", "cli")) || files[filepath.Join(root, "internal", "cli", "init_opencode.go")] == "" {
+	server := filepath.Join(root, "plugins", "opencode", "server.ts")
+	if files[server] == "" || files[filepath.Join(root, "internal", "cli", "init_opencode.go")] == "" {
 		t.Fatalf("go list did not report the binary's packages and files: %q", output)
 	}
-	if err := checkBinaryCarriesNoPlugins(root, dirs); err != nil {
+	for name := range files {
+		if filepath.Dir(name) == filepath.Dir(server) && name != server && filepath.Base(name) != "embed.go" {
+			t.Errorf("the binary carries %s", name)
+		}
+	}
+	if err := checkPluginPackages(root, imports); err != nil {
 		t.Fatal(err)
 	}
 	if err := checkSourcesCarryNoPlugin(files); err != nil {
 		t.Fatal(err)
 	}
-	if files[filepath.Join(root, filepath.FromSlash(benchcontract.PluginSourceDir), "server.ts")] == "" {
-		t.Fatal("the binary no longer embeds the benchmark plugin copy; drop its exception")
-	}
-	if err := checkSourcesCarryNoPlugin(map[string]string{filepath.Join(root, "plugins", "opencode", "server.ts"): opencodePluginOnlyMarkers[0]}); err == nil {
-		t.Fatal("the released OpenCode server target was accepted as an embedded file")
-	}
-
-	for _, linked := range []string{filepath.Join(root, "plugins"), filepath.Join(root, "plugins", "opencode")} {
-		if err := checkBinaryCarriesNoPlugins(root, append(slices.Clone(dirs), linked)); err == nil {
-			t.Fatalf("a binary linking %s was accepted", linked)
+	for _, changed := range []map[string][]string{
+		{filepath.Join(root, "plugins"): nil},
+		{filepath.Join(root, "internal", "opencodeplugin"): {"github.com/jgabor/ktx/plugins/opencode"}},
+	} {
+		if err := checkPluginPackages(root, changed); err == nil {
+			t.Errorf("packages %v were accepted", changed)
 		}
-	}
-	if err := checkBinaryCarriesNoPlugins(root, []string{filepath.Join(root, "pluginsx"), filepath.Join(root, "internal", "opencodeplugin")}); err != nil {
-		t.Fatalf("packages outside the plugins folder were rejected: %v", err)
 	}
 
 	// The markers must stay in the plugin, and the plugin pasted into a source
 	// as a string must fail.
-	for name, server := range map[string]string{"package": testjs.OpenCodeServer(t), "benchmark": testjs.OpenCode1Server(t)} {
-		for _, marker := range opencodePluginOnlyMarkers {
-			if !strings.Contains(server, marker) {
-				t.Fatalf("the %s OpenCode server target no longer contains %q", name, marker)
-			}
+	for _, marker := range opencodePluginOnlyMarkers {
+		if !strings.Contains(files[server], marker) {
+			t.Fatalf("the OpenCode server target no longer contains %q", marker)
 		}
-		pasted := "package cli\n\nvar opencodePlugin = " + strconv.Quote(server) + "\n"
-		if err := checkSourcesCarryNoPlugin(map[string]string{"pasted.go": pasted}); err == nil {
-			t.Fatalf("a source carrying the %s OpenCode plugin as a string was accepted", name)
-		}
+	}
+	pasted := "package cli\n\nvar opencodePlugin = " + strconv.Quote(files[server]) + "\n"
+	if err := checkSourcesCarryNoPlugin(map[string]string{"pasted.go": pasted}); err == nil {
+		t.Fatal("a source carrying the OpenCode plugin as a string was accepted")
 	}
 }
 
-func TestBenchmarkPluginSharedValuesMatchBinary(t *testing.T) {
-	source, err := os.ReadFile(benchmarkPluginServerPath)
+// The plugin and the collector read the variables the benchmark runner sets.
+func TestPluginsReadTheBenchmarkEnvironment(t *testing.T) {
+	collector, err := os.ReadFile("../../" + benchcontract.PluginSources["collector.ts"])
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := checkBenchmarkPluginSharedValues(string(source)); err != nil {
-		t.Fatal(err)
-	}
-
-	for _, test := range []struct{ name, from, to string }{
-		{"telemetry runtime version", `observation.runtime_version !== "` + opencode.RuntimeVersion + `"`, `observation.runtime_version !== "0.0.0"`},
-		{"second copy", `const requiredContract = process.env.`, `const requiredContract = process.env.` + benchcontract.ContractEnv + ` || ""; const requiredContract = process.env.`},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			if !strings.Contains(string(source), test.from) {
-				t.Fatalf("source lacks %q", test.from)
+	for name, source := range map[string]string{"server.ts": testjs.OpenCodeServer(t), "collector.ts": string(collector)} {
+		variables := []string{benchcontract.SessionEnv, benchcontract.IntervalEnv}
+		if name == "collector.ts" {
+			variables = append(variables, benchcontract.ContractEnv)
+		}
+		for _, variable := range variables {
+			if !strings.Contains(source, "process.env."+variable) {
+				t.Errorf("%s does not read %s", name, variable)
 			}
-			changed := strings.Replace(string(source), test.from, test.to, 1)
-			if err := checkBenchmarkPluginSharedValues(changed); err == nil {
-				t.Fatal("disagreeing shared value was accepted")
-			}
-		})
+		}
 	}
 }
 

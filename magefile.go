@@ -1184,7 +1184,7 @@ func opencodePackageTest() error {
 		return err
 	}
 	if err := run(jsRuntimeExecutable("node"), "--disable-warning=ExperimentalWarning", "--test",
-		filepath.Join("tools", "bench", "opencode-plugin", "test", "server.test.ts")); err != nil {
+		filepath.Join("tools", "bench", "opencode-plugin", "test", "collector.test.ts")); err != nil {
 		return err
 	}
 	return runIn(opencodePackageDir, jsRuntimeExecutable("bun"), "test", "--conditions=browser",

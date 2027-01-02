@@ -4,7 +4,7 @@ import "math/big"
 
 const (
 	RequiredRuntime         = "opencode"
-	RequiredRuntimeVersion  = "1.18.5"
+	RequiredRuntimeVersion  = "2.6.7"
 	RequiredContractVersion = "cache-reuse-v1"
 )
 

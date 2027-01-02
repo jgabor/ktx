@@ -74,7 +74,7 @@ func parseStreamReader(file io.Reader, expectedOutput *string, expectedFacts []s
 				_ = json.Unmarshal(step.Part, &identity)
 				wrapperIdentities = append(wrapperIdentities, modelStepIdentity{SessionID: identity.SessionID, MessageID: identity.MessageID, PartID: identity.PartID})
 			}
-			if fact, ok := sequence.DecodeOpenCodeSequenceFact(line, "wrapper_stream", streamOrdinal, modelStepOrdinal); ok {
+			if fact, ok := sequence.DecodeOpenCodeStreamFact(line, streamOrdinal, modelStepOrdinal); ok {
 				sequenceFacts = append(sequenceFacts, fact)
 			}
 			var part struct {
@@ -111,7 +111,7 @@ func parseStreamReader(file io.Reader, expectedOutput *string, expectedFacts []s
 			}
 		}
 		if event.Type == "error" {
-			if fact, ok := sequence.DecodeOpenCodeSequenceFact(line, "wrapper_stream", streamOrdinal, modelStepOrdinal); ok {
+			if fact, ok := sequence.DecodeOpenCodeStreamFact(line, streamOrdinal, modelStepOrdinal); ok {
 				sequenceFacts = append(sequenceFacts, fact)
 			}
 		}

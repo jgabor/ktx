@@ -28,7 +28,7 @@ func TestSequenceBoundaryEligibilityInputs(t *testing.T) {
 				t.Fatalf("order = %#v", got)
 			}
 		}},
-		{"order contradictory", current, nil, append(covered, CoverageFact{Class: "order", State: CoverageCovered, Provenance: SequenceProvenance{Runtime: "opencode", RuntimeVersion: "1.18.5", Source: "wrapper_stream", StartOrdinal: 10, EndOrdinal: 20}}), func(t *testing.T, got PairCoverage) {
+		{"order contradictory", current, nil, append(covered, CoverageFact{Class: "order", State: CoverageCovered, Provenance: SequenceProvenance{Runtime: "opencode", RuntimeVersion: RequiredRuntimeVersion, Source: "wrapper_stream", StartOrdinal: 10, EndOrdinal: 20}}), func(t *testing.T, got PairCoverage) {
 			if got.OrderCoverage != CoverageContradictory {
 				t.Fatalf("order = %#v", got)
 			}
@@ -88,7 +88,7 @@ func TestSequenceBoundaryEligibilityInputs(t *testing.T) {
 				t.Fatalf("concurrency = %#v", got)
 			}
 		}},
-		{"boundary provenance contradictory", current, []SequenceFact{{Ordinal: 15, SessionID: "session-a", Boundary: BoundaryInterruption, Provenance: SequenceProvenance{Runtime: "opencode", RuntimeVersion: "1.18.5", Source: "wrapper_stream", StartOrdinal: 15, EndOrdinal: 15}}}, covered, func(t *testing.T, got PairCoverage) {
+		{"boundary provenance contradictory", current, []SequenceFact{{Ordinal: 15, SessionID: "session-a", Boundary: BoundaryInterruption, Provenance: SequenceProvenance{Runtime: "opencode", RuntimeVersion: RequiredRuntimeVersion, Source: "wrapper_stream", StartOrdinal: 15, EndOrdinal: 15}}}, covered, func(t *testing.T, got PairCoverage) {
 			if got.SegmentCoverage != CoverageContradictory {
 				t.Fatalf("segment = %#v", got)
 			}
@@ -256,17 +256,17 @@ func TestMalformedBoundaryCannotBecomeSilence(t *testing.T) {
 				t.Fatalf("retry = %#v", got)
 			}
 		}},
-		{"compaction", SequenceFact{Ordinal: 15, SessionID: "session-a", Boundary: BoundaryCompaction, Provenance: SequenceProvenance{Runtime: "opencode", RuntimeVersion: "1.18.5", Source: "event_hook", StartOrdinal: 15}}, func(t *testing.T, got PairCoverage) {
+		{"compaction", SequenceFact{Ordinal: 15, SessionID: "session-a", Boundary: BoundaryCompaction, Provenance: SequenceProvenance{Runtime: "opencode", RuntimeVersion: RequiredRuntimeVersion, Source: "event_hook", StartOrdinal: 15}}, func(t *testing.T, got PairCoverage) {
 			if got.ResetCoverage != "unavailable" {
 				t.Fatalf("reset = %#v", got)
 			}
 		}},
-		{"interruption", SequenceFact{Ordinal: 15, SessionID: "session-a", Boundary: BoundaryInterruption, Provenance: SequenceProvenance{Runtime: "opencode", RuntimeVersion: "1.18.5", StartOrdinal: 15, EndOrdinal: 15}}, func(t *testing.T, got PairCoverage) {
+		{"interruption", SequenceFact{Ordinal: 15, SessionID: "session-a", Boundary: BoundaryInterruption, Provenance: SequenceProvenance{Runtime: "opencode", RuntimeVersion: RequiredRuntimeVersion, StartOrdinal: 15, EndOrdinal: 15}}, func(t *testing.T, got PairCoverage) {
 			if got.SegmentCoverage != CoverageContradictory {
 				t.Fatalf("segment = %#v", got)
 			}
 		}},
-		{"restart", SequenceFact{Ordinal: 15, Boundary: BoundaryRestart, Provenance: SequenceProvenance{RuntimeVersion: "1.18.5", Source: "event_hook", StartOrdinal: 15, EndOrdinal: 15}}, func(t *testing.T, got PairCoverage) {
+		{"restart", SequenceFact{Ordinal: 15, Boundary: BoundaryRestart, Provenance: SequenceProvenance{RuntimeVersion: RequiredRuntimeVersion, Source: "event_hook", StartOrdinal: 15, EndOrdinal: 15}}, func(t *testing.T, got PairCoverage) {
 			if got.SegmentCoverage != CoverageContradictory {
 				t.Fatalf("segment = %#v", got)
 			}
@@ -292,7 +292,7 @@ func TestCrossSourcePositiveEventsCannotCertifyPair(t *testing.T) {
 	prior := modelFact(10, 1, "session-a")
 	current := modelFact(20, 2, "session-a")
 	foreign := func(boundary BoundaryKind, session string) SequenceFact {
-		return SequenceFact{Ordinal: 15, SessionID: session, Boundary: boundary, Provenance: SequenceProvenance{Runtime: "opencode", RuntimeVersion: "1.18.5", Source: "wrapper_stream", StartOrdinal: 15, EndOrdinal: 15}}
+		return SequenceFact{Ordinal: 15, SessionID: session, Boundary: boundary, Provenance: SequenceProvenance{Runtime: "opencode", RuntimeVersion: RequiredRuntimeVersion, Source: "wrapper_stream", StartOrdinal: 15, EndOrdinal: 15}}
 	}
 	tests := []struct {
 		name  string
@@ -331,30 +331,25 @@ func TestCrossSourcePositiveEventsCannotCertifyPair(t *testing.T) {
 	}
 }
 
-func TestDecodePinnedOpenCodeSequenceEvents(t *testing.T) {
-	tests := []struct {
-		name, source, payload string
-		wantBoundary          BoundaryKind
-		wantModel             uint64
-		want                  bool
+func TestDecodeOpenCodeStreamFact(t *testing.T) {
+	for _, test := range []struct {
+		name, payload string
+		boundary      BoundaryKind
+		model         uint64
+		want          bool
 	}{
-		{"hook model step", "event_hook", `{"type":"message.part.updated","properties":{"part":{"type":"step-finish","sessionID":"session-a"}}}`, "", 1, true},
-		{"hook retry", "event_hook", `{"type":"message.part.updated","properties":{"part":{"type":"retry","sessionID":"session-a"}}}`, BoundaryRetry, 0, true},
-		{"hook retry status", "event_hook", `{"type":"session.status","properties":{"sessionID":"session-a","status":{"type":"retry","attempt":1}}}`, BoundaryRetry, 0, true},
-		{"hook compaction", "event_hook", `{"type":"message.part.updated","properties":{"part":{"type":"compaction","sessionID":"session-a"}}}`, BoundaryCompaction, 0, true},
-		{"hook compacted", "event_hook", `{"type":"session.compacted","properties":{"sessionID":"session-a"}}`, BoundaryCompaction, 0, true},
-		{"hook interruption", "event_hook", `{"type":"session.error","properties":{"sessionID":"session-a","error":{"name":"UnknownError"}}}`, BoundaryInterruption, 0, true},
-		{"wrapper model step", "wrapper_stream", `{"type":"step_finish","sessionID":"session-a","part":{"type":"step-finish","sessionID":"session-a"}}`, "", 1, true},
-		{"wrapper error", "wrapper_stream", `{"type":"error","sessionID":"session-a"}`, BoundaryInterruption, 0, true},
-		{"wrapper retry filtered", "wrapper_stream", `{"type":"retry","sessionID":"session-a","part":{"type":"retry","sessionID":"session-a"}}`, "", 0, false},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			got, ok := DecodeOpenCodeSequenceFact([]byte(test.payload), test.source, 7, test.wantModel)
-			if ok != test.want || ok && (got.Boundary != test.wantBoundary || got.ModelStepOrdinal != test.wantModel || got.Provenance.Source != test.source || got.Provenance.StartOrdinal != 7) {
-				t.Fatalf("fact = %#v, %v", got, ok)
-			}
-		})
+		{"model step", `{"type":"step_finish","sessionID":"session-a","part":{"type":"step-finish","sessionID":"session-a"}}`, "", 1, true},
+		{"error", `{"type":"error","sessionID":"session-a","error":{}}`, BoundaryInterruption, 0, true},
+		{"step without a session", `{"type":"step_finish","part":{"type":"step-finish"}}`, "", 0, false},
+		{"text", `{"type":"text","sessionID":"session-a","part":{"type":"text","sessionID":"session-a"}}`, "", 0, false},
+	} {
+		got, ok := DecodeOpenCodeStreamFact([]byte(test.payload), 1, 1)
+		if ok != test.want {
+			t.Errorf("%s: ok=%v, want %v", test.name, ok, test.want)
+		}
+		if ok && (got.Boundary != test.boundary || got.ModelStepOrdinal != test.model || got.SessionID != "session-a" || got.Provenance.Source != "wrapper_stream" || got.Provenance.RuntimeVersion != RequiredRuntimeVersion) {
+			t.Errorf("%s: fact=%+v", test.name, got)
+		}
 	}
 }
 
@@ -367,7 +362,7 @@ func coveredFacts(start, end uint64) []CoverageFact {
 }
 
 func provenance(start, end uint64) SequenceProvenance {
-	return SequenceProvenance{Runtime: "opencode", RuntimeVersion: "1.18.5", Source: "event_hook", StartOrdinal: start, EndOrdinal: end}
+	return SequenceProvenance{Runtime: "opencode", RuntimeVersion: RequiredRuntimeVersion, Source: "event_hook", StartOrdinal: start, EndOrdinal: end}
 }
 
 func boundaryFact(ordinal uint64, session string, boundary BoundaryKind) SequenceFact {

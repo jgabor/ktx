@@ -325,7 +325,7 @@ func printOptimizeHelp(w io.Writer) {
 	fmt.Fprintln(w, "Preview writes nothing. Apply retains private originals; retries are no-ops. Rollback refuses later byte or mode changes.")
 	fmt.Fprintln(w, "Directory leases coordinate optimize mutations; external editors must cooperate for full lost-update protection.")
 	fmt.Fprintln(w, "Rolled-back results are retired. show retains the original qualification and reports application state separately.")
-	fmt.Fprintln(w, "Live prerequisites: docker on PATH, an existing ktx-bench image with pinned OpenCode 1.18.5/collector support,")
+	fmt.Fprintln(w, "Live prerequisites: docker on PATH, an existing ktx-bench image with pinned OpenCode 2.6.7/collector support,")
 	fmt.Fprintln(w, "and OpenCode auth at $HOME/.local/share/opencode/auth.json. Missing/mismatched inputs block before model calls.")
 	fmt.Fprintln(w, "Qualification task, corpus and scoring spec are embedded; no source checkout is required and optimize never builds an image.")
 	fmt.Fprintln(w, "Exit codes:")

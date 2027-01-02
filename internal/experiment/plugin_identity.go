@@ -47,7 +47,7 @@ func validateOpenCodePluginIdentity(manifest Manifest) error {
 	if plugin == nil {
 		return errors.New("manifest opencode_plugin identity is required")
 	}
-	if plugin.Package != benchcontract.PluginPackage || !strings.HasPrefix(plugin.Spec, "file:///") {
+	if plugin.Package != benchcontract.PluginPackage || !path.IsAbs(plugin.Spec) {
 		return errors.New("manifest opencode_plugin package or spec is invalid")
 	}
 	if !validCommit(plugin.Commit) {

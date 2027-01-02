@@ -263,81 +263,28 @@ func usableEventProvenance(event SequenceFact) bool {
 		event.Provenance.StartOrdinal == event.Ordinal && event.Provenance.EndOrdinal == event.Ordinal
 }
 
-// DecodeOpenCodeSequenceFact recognizes only sequence-relevant events emitted
-// by the pinned OpenCode contract. The wrapper stream exposes model steps and
-// errors but filters retry and compaction events, so callers cannot declare
-// wrapper coverage for those classes from silence.
-func DecodeOpenCodeSequenceFact(data []byte, source string, ordinal, modelStepOrdinal uint64) (SequenceFact, bool) {
-	if ordinal == 0 || (source != "event_hook" && source != "wrapper_stream") {
-		return SequenceFact{}, false
-	}
+// DecodeOpenCodeStreamFact recognizes the sequence events in the JSON stream of
+// `opencode run`: model steps and errors. The stream leaves out retries and
+// compactions, so their absence there proves nothing.
+func DecodeOpenCodeStreamFact(data []byte, ordinal, modelStepOrdinal uint64) (SequenceFact, bool) {
 	var envelope struct {
-		Type       string                     `json:"type"`
-		SessionID  string                     `json:"sessionID"`
-		Part       map[string]json.RawMessage `json:"part"`
-		Properties map[string]json.RawMessage `json:"properties"`
+		Type      string                     `json:"type"`
+		SessionID string                     `json:"sessionID"`
+		Part      map[string]json.RawMessage `json:"part"`
 	}
-	if json.Unmarshal(data, &envelope) != nil {
+	if ordinal == 0 || json.Unmarshal(data, &envelope) != nil {
 		return SequenceFact{}, false
 	}
-	fact := SequenceFact{Ordinal: ordinal, Provenance: SequenceProvenance{Runtime: "opencode", RuntimeVersion: "1.18.5", Source: source, StartOrdinal: ordinal, EndOrdinal: ordinal}}
-	part := envelope.Part
-	if source == "event_hook" {
-		if envelope.Type == "server.instance.disposed" {
-			fact.Boundary = BoundaryInterruption
-			return fact, true
-		}
-		if envelope.Type == "session.error" {
-			fact.SessionID = jsonString(envelope.Properties["sessionID"])
-			fact.Boundary = BoundaryInterruption
-			return fact, true
-		}
-		if envelope.Type == "session.compacted" {
-			fact.SessionID = jsonString(envelope.Properties["sessionID"])
-			fact.Boundary = BoundaryCompaction
-			return fact, strings.TrimSpace(fact.SessionID) != ""
-		}
-		if envelope.Type == "session.status" {
-			var status struct {
-				Type string `json:"type"`
-			}
-			if json.Unmarshal(envelope.Properties["status"], &status) == nil && status.Type == "retry" {
-				fact.SessionID = jsonString(envelope.Properties["sessionID"])
-				fact.Boundary = BoundaryRetry
-				return fact, strings.TrimSpace(fact.SessionID) != ""
-			}
-			return SequenceFact{}, false
-		}
-		if envelope.Type != "message.part.updated" {
-			return SequenceFact{}, false
-		}
-		if json.Unmarshal(envelope.Properties["part"], &part) != nil {
-			return SequenceFact{}, false
-		}
-	} else if envelope.Type == "error" {
-		fact.SessionID = envelope.SessionID
-		fact.Boundary = BoundaryInterruption
+	fact := SequenceFact{Ordinal: ordinal, Provenance: SequenceProvenance{Runtime: RequiredRuntime, RuntimeVersion: RequiredRuntimeVersion, Source: "wrapper_stream", StartOrdinal: ordinal, EndOrdinal: ordinal}}
+	if envelope.Type == "error" {
+		fact.SessionID, fact.Boundary = envelope.SessionID, BoundaryInterruption
 		return fact, true
-	} else if envelope.Type != "step_finish" {
+	}
+	if envelope.Type != "step_finish" || jsonString(envelope.Part["type"]) != "step-finish" {
 		return SequenceFact{}, false
 	}
-	fact.SessionID = jsonString(part["sessionID"])
-	switch jsonString(part["type"]) {
-	case "step-finish":
-		fact.ModelStepOrdinal = modelStepOrdinal
-		return fact, fact.ModelStepOrdinal > 0 && strings.TrimSpace(fact.SessionID) != ""
-	case "retry":
-		if source == "event_hook" {
-			fact.Boundary = BoundaryRetry
-			return fact, strings.TrimSpace(fact.SessionID) != ""
-		}
-	case "compaction":
-		if source == "event_hook" {
-			fact.Boundary = BoundaryCompaction
-			return fact, strings.TrimSpace(fact.SessionID) != ""
-		}
-	}
-	return SequenceFact{}, false
+	fact.SessionID, fact.ModelStepOrdinal = jsonString(envelope.Part["sessionID"]), modelStepOrdinal
+	return fact, modelStepOrdinal > 0 && strings.TrimSpace(fact.SessionID) != ""
 }
 
 func jsonString(raw json.RawMessage) string {

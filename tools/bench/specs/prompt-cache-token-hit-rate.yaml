@@ -13,9 +13,9 @@ scope: |
 inputs:
   agent:
     binary: opencode
-    version: "1.18.5"
+    version: "2.6.7"
   model:
-    id: "gpt-5.6-luna"
+    id: "gpt-6-luna"
     provider: "openai"
     variant: "high"
   task:
@@ -60,13 +60,8 @@ cache_control:
     and runtime version. A raw namespace may exist only in ephemeral generated
     runtime configuration or command state.
   opencode_runtime: |
-    OpenCode config accepts arbitrary per-model options. In 1.18.5, request
-    preparation merges model options after runtime defaults, so
-    model.options.promptCacheKey can override the session-derived default.
-    provider.options.setCacheKey only sets promptCacheKey to the OpenCode session
-    id. This source-level configurability does not establish runtime-managed arm
-    separation or provider-internal isolation. No built-in OpenCode adapter is
-    currently confirmed: auto selects observed, and explicit isolated requests
+    No built-in OpenCode adapter is confirmed to separate the two sides'
+    provider caches: auto selects observed, and explicit isolated requests
     fail before an agent attempt. Historical isolated metadata remains
     validation input only and cannot enable a new run.
 
@@ -102,7 +97,7 @@ output:
   validation: |
     Regenerate byte-identically from manifest.json, attempts.jsonl, retained
     streams, and the retained pricing snapshot. Schemas 1 through 4 and
-    cache-reuse-v1 remain historical boundaries. A new OpenCode 1.18.5 summary
+    cache-reuse-v1 remain historical boundaries. A new OpenCode 2.6.7 summary
     uses schema 5 and cache-reuse-v2 only for this explicitly selected
     methodology. Validation also requires the exact setup topology per side,
     measured_warm-only target counts, and cache metadata on every role. Observed

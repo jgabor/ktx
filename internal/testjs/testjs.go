@@ -81,11 +81,12 @@ func WriteModulePackage(t testing.TB, dir string) {
 	}
 }
 
-// The server targets, relative to the module root: the OpenCode package's, and
-// the OpenCode 1 one the benchmarks load.
+// The plugin sources, relative to the module root: the OpenCode package's
+// server target, the benchmark's event collector around it, and a test host.
 var (
-	openCodeServerPath  = filepath.Join("plugins", "opencode", "server.ts")
-	openCode1ServerPath = filepath.Join("tools", "bench", "opencode-plugin", "server.ts")
+	openCodeServerPath    = filepath.Join("plugins", "opencode", "server.ts")
+	openCodeCollectorPath = filepath.Join("tools", "bench", "opencode-plugin", "collector.ts")
+	openCodeHostPath      = filepath.Join("internal", "testjs", "host.ts")
 )
 
 // OpenCodeServer returns the server target of the OpenCode package, read from
@@ -98,11 +99,15 @@ func OpenCodeServer(t testing.TB) string {
 	return readRepositoryFile(t, openCodeServerPath)
 }
 
-// OpenCode1Server returns the server target written for OpenCode 1, which the
-// benchmark image loads.
-func OpenCode1Server(t testing.TB) string {
+// WriteOpenCodePlugins writes server.ts, collector.ts, and host.ts to dir, which
+// must be an ES module package. host.ts loads either plugin for a driver script.
+func WriteOpenCodePlugins(t testing.TB, dir string) {
 	t.Helper()
-	return readRepositoryFile(t, openCode1ServerPath)
+	for _, path := range []string{openCodeServerPath, openCodeCollectorPath, openCodeHostPath} {
+		if err := os.WriteFile(filepath.Join(dir, filepath.Base(path)), []byte(readRepositoryFile(t, path)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 func readRepositoryFile(t testing.TB, path string) string {

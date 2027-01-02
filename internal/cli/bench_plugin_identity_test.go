@@ -19,7 +19,7 @@ func checkoutPluginCapabilities(t *testing.T, root string) string {
 	if err != nil {
 		t.Skipf("benchmark preflight needs a git checkout: %v", err)
 	}
-	digest, err := benchcontract.PluginFilesSHA256(filepath.Join(root, filepath.FromSlash(benchcontract.PluginSourceDir)), benchcontract.PluginFiles)
+	digest, err := benchcontract.PluginSourceSHA256(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,8 +52,8 @@ func TestReadBenchPluginIdentity(t *testing.T) {
 		if err := os.MkdirAll(filepath.Join(config, "opencode", "plugins"), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		spec := `{"plugin":["` + benchcontract.PluginSpec + `"]}`
-		for _, name := range []string{"opencode.jsonc", "tui.json"} {
+		spec := `{"plugins":["` + benchcontract.PluginSpec + `"]}`
+		for _, name := range []string{"opencode.json", "opencode.jsonc"} {
 			if err := os.WriteFile(filepath.Join(config, "opencode", name), []byte(spec), 0o644); err != nil {
 				t.Fatal(err)
 			}
@@ -147,12 +147,12 @@ func TestBenchCompareAndRankCheckTheCheckout(t *testing.T) {
 		t.Fatal(err)
 	}
 	root := t.TempDir()
-	for _, path := range []string{"tools/bench/specs", "tools/bench/pipelines", "tools/bench/tasks", "tools/bench/contracts", "tools/bench/opencode-plugin"} {
+	for _, path := range []string{"tools/bench/specs", "tools/bench/pipelines", "tools/bench/tasks", "tools/bench/contracts", "tools/bench/opencode-plugin", "plugins/opencode"} {
 		if err := os.CopyFS(filepath.Join(root, path), os.DirFS(filepath.Join(repo, path))); err != nil {
 			t.Fatal(err)
 		}
 	}
-	digest, err := benchcontract.PluginFilesSHA256(filepath.Join(root, filepath.FromSlash(benchcontract.PluginSourceDir)), benchcontract.PluginFiles)
+	digest, err := benchcontract.PluginSourceSHA256(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +166,7 @@ func TestBenchCompareAndRankCheckTheCheckout(t *testing.T) {
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	// The fake image passes preflight and fails every agent launch.
 	docker := filepath.Join(t.TempDir(), "docker")
-	capabilities := `{"ktx_version":"v1.2.3","opencode_version":"` + benchcontract.RuntimeVersion + `",` + pluginCapabilities(commit, digest) + `,"event_collector_contract":"` + benchcontract.ContractVersion + `","explicit_session_ownership":true,"serialized_callbacks":true,"complete_interval_lifecycle":true,"epoch_tracking":true,"strict_acknowledgements":true,"exact_model_step_identity":true,"retained_duplicate_callbacks":true,"accepted_model_step_projection":true,"callback_queue_continuation":true,"fail_closed_interval_validation":true,"preflight_before_auth":true,"normalized_kinds":["collector_open","model_step","retry","compaction","interruption","other"]}`
+	capabilities := `{"ktx_version":"v1.2.3","opencode_version":"` + benchcontract.RuntimeVersion + `",` + pluginCapabilities(commit, digest) + `,"event_collector_contract":"` + benchcontract.ContractVersion + `","explicit_session_ownership":true,"serialized_callbacks":true,"complete_interval_lifecycle":true,"epoch_tracking":true,"strict_acknowledgements":true,"exact_model_step_identity":true,"retained_duplicate_callbacks":true,"accepted_model_step_projection":true,"execution_end_required":true,"fail_closed_interval_validation":true,"preflight_before_auth":true,"normalized_kinds":["collector_open","model_step","retry","compaction","interruption","other"]}`
 	script := "#!/bin/sh\ncase \"$1\" in\nimage) echo sha256:" + strings.Repeat("a", 64) + ";;\nrm) exit 0;;\nrun) case \" $* \" in *' --capabilities '*) echo '" + capabilities + "';; *) exit 99;; esac;;\nesac\n"
 	if err := os.WriteFile(docker, []byte(script), 0o700); err != nil {
 		t.Fatal(err)

@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -12,23 +13,40 @@ import (
 )
 
 const (
-	// PluginPackage is the OpenCode package name the benchmark image installs.
-	PluginPackage = "@jgabor/ktx"
-	// PluginSourceDir is the benchmark's own copy of the package, relative to
-	// the repository root. It is the last version written for the OpenCode 1
-	// plugin API that the pinned benchmark runtime loads.
-	PluginSourceDir = "tools/bench/opencode-plugin"
+	// PluginPackage is the name of the OpenCode package in the benchmark image:
+	// the published ktx server plugin with the event collector around it.
+	PluginPackage = "@jgabor/ktx-bench"
 	// PluginInstallDir is where the benchmark image places the package.
 	PluginInstallDir = "/opt/ktx/opencode-plugin"
 	// PluginSpec is the only OpenCode plugin spec the benchmark image registers.
-	PluginSpec = "file://" + PluginInstallDir
+	PluginSpec = PluginInstallDir
 	// PluginCommitFile records the commit the image copied the package from.
 	PluginCommitFile = "/opt/ktx/opencode-plugin.commit"
 )
 
-// PluginFiles are the package files the benchmark image installs: the
-// manifest and the server target. A headless benchmark never starts the TUI.
-var PluginFiles = []string{"package.json", "server.ts"}
+// PluginSources maps each package file the benchmark image installs to its
+// path in the repository. The server plugin is the one users install.
+var PluginSources = map[string]string{
+	"collector.ts": "tools/bench/opencode-plugin/collector.ts",
+	"package.json": "tools/bench/opencode-plugin/package.json",
+	"server.ts":    "plugins/opencode/server.ts",
+}
+
+// PluginFiles returns the package's file names in byte order.
+func PluginFiles() []string { return slices.Sorted(maps.Keys(PluginSources)) }
+
+// PluginSourceSHA256 returns the package content hash of a checkout.
+func PluginSourceSHA256(root string) (string, error) {
+	digests := make(map[string]string, len(PluginSources))
+	for name, source := range PluginSources {
+		digest, err := pluginFileSHA256(filepath.Join(root, filepath.FromSlash(source)))
+		if err != nil {
+			return "", err
+		}
+		digests[name] = digest
+	}
+	return PluginListingSHA256(digests)
+}
 
 // PluginFilesSHA256 returns the package content hash of the named regular
 // files under root. See PluginListingSHA256 for the definition.
@@ -41,29 +59,36 @@ func PluginFilesSHA256(root string, names []string) (string, error) {
 		if err := checkPluginFileName(name); err != nil {
 			return "", err
 		}
-		path := filepath.Join(root, filepath.FromSlash(name))
-		info, err := os.Lstat(path)
+		digest, err := pluginFileSHA256(filepath.Join(root, filepath.FromSlash(name)))
 		if err != nil {
 			return "", err
 		}
-		if !info.Mode().IsRegular() {
-			return "", fmt.Errorf("plugin package file %s is not a regular file", name)
-		}
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return "", err
-		}
-		digest := sha256.Sum256(data)
-		digests[name] = hex.EncodeToString(digest[:])
+		digests[name] = digest
 	}
 	return PluginListingSHA256(digests)
+}
+
+func pluginFileSHA256(path string) (string, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return "", err
+	}
+	if !info.Mode().IsRegular() {
+		return "", fmt.Errorf("plugin package file %s is not a regular file", path)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	digest := sha256.Sum256(data)
+	return hex.EncodeToString(digest[:]), nil
 }
 
 // PluginListingSHA256 returns the package content hash from each file's
 // lowercase hex SHA-256, keyed by slash-separated relative path. The hash is
 // the SHA-256 of a sha256sum-style listing: one line per file in byte order
 // of its path, each the file digest, two spaces, the path, and a newline. It
-// equals `sha256sum package.json server.ts | sha256sum` run in the folder.
+// equals `sha256sum * | sha256sum` run in the folder.
 func PluginListingSHA256(digests map[string]string) (string, error) {
 	if len(digests) == 0 {
 		return "", errors.New("plugin package has no files")

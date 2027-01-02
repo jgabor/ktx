@@ -18,11 +18,11 @@ func coveredAttemptSequence(stepCount int) *attemptSequence {
 		ordinal := uint64((i + 1) * 10)
 		facts[i] = sequence.SequenceFact{
 			Ordinal: ordinal, ModelStepOrdinal: uint64(i + 1), SessionID: "session-a",
-			Provenance: sequence.SequenceProvenance{Runtime: "opencode", RuntimeVersion: "1.18.5", Source: "event_hook", StartOrdinal: ordinal, EndOrdinal: ordinal},
+			Provenance: sequence.SequenceProvenance{Runtime: "opencode", RuntimeVersion: "2.6.7", Source: "event_hook", StartOrdinal: ordinal, EndOrdinal: ordinal},
 		}
 	}
 	coverage := make([]sequence.CoverageFact, 0, 6)
-	provenance := sequence.SequenceProvenance{Runtime: "opencode", RuntimeVersion: "1.18.5", Source: "event_hook", StartOrdinal: facts[0].Ordinal, EndOrdinal: facts[len(facts)-1].Ordinal}
+	provenance := sequence.SequenceProvenance{Runtime: "opencode", RuntimeVersion: "2.6.7", Source: "event_hook", StartOrdinal: facts[0].Ordinal, EndOrdinal: facts[len(facts)-1].Ordinal}
 	for _, class := range []string{"order", "retry", "reset", "segment", "concurrency", "identity"} {
 		coverage = append(coverage, sequence.CoverageFact{Class: class, State: sequence.CoverageCovered, Provenance: provenance})
 	}

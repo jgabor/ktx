@@ -94,7 +94,7 @@ func (f *optimizeFakeExecutor) Run(ctx context.Context, command experiment.Comma
 		if f.wrongRuntime {
 			identity = "unsupported"
 		}
-		write(fmt.Sprintf(`{"ktx_version":%q,"opencode_version":%q,%s,"event_collector_contract":%q,"explicit_session_ownership":true,"serialized_callbacks":true,"complete_interval_lifecycle":true,"epoch_tracking":true,"strict_acknowledgements":true,"exact_model_step_identity":true,"retained_duplicate_callbacks":true,"accepted_model_step_projection":true,"callback_queue_continuation":true,"fail_closed_interval_validation":true,"preflight_before_auth":true,"normalized_kinds":["collector_open","model_step","retry","compaction","interruption","other"]}`+"\n", f.imageVersion, identity, pluginCapabilities(strings.Repeat("a", 40), f.pluginSHA256), benchcontract.ContractVersion))
+		write(fmt.Sprintf(`{"ktx_version":%q,"opencode_version":%q,%s,"event_collector_contract":%q,"explicit_session_ownership":true,"serialized_callbacks":true,"complete_interval_lifecycle":true,"epoch_tracking":true,"strict_acknowledgements":true,"exact_model_step_identity":true,"retained_duplicate_callbacks":true,"accepted_model_step_projection":true,"execution_end_required":true,"fail_closed_interval_validation":true,"preflight_before_auth":true,"normalized_kinds":["collector_open","model_step","retry","compaction","interruption","other"]}`+"\n", f.imageVersion, identity, pluginCapabilities(strings.Repeat("a", 40), f.pluginSHA256), benchcontract.ContractVersion))
 		return experiment.CommandResult{}, nil
 	}
 	if len(args) > 1 && args[1] == "run" {
@@ -650,7 +650,7 @@ func TestOptimizeLiveBinaryIdentity(t *testing.T) {
 				t.Errorf("plugin=%+v repository=%+v", manifest.OpenCodePlugin, manifest.Repository)
 			}
 			// The agent works on the three embedded task files only.
-			if _, err := os.Stat(filepath.Join(archive, "repository", filepath.FromSlash(benchcontract.PluginSourceDir))); !os.IsNotExist(err) {
+			if _, err := os.Stat(filepath.Join(archive, "repository", filepath.FromSlash(benchcontract.PluginSources["collector.ts"]))); !os.IsNotExist(err) {
 				t.Errorf("plugin source reached the agent workspace: %v", err)
 			}
 		})

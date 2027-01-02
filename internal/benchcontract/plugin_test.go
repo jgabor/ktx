@@ -43,7 +43,7 @@ func TestPluginFilesSHA256MatchesSha256sumListing(t *testing.T) {
 
 func TestPluginDirSHA256DetectsExtraFilesAndRejectsLinks(t *testing.T) {
 	dir := writePluginFiles(t, map[string]string{"package.json": "{}\n", "server.ts": "export {}\n"})
-	files, err := PluginFilesSHA256(dir, PluginFiles)
+	files, err := PluginFilesSHA256(dir, []string{"package.json", "server.ts"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,14 +74,22 @@ func TestPluginFilesSHA256RejectsInvalidNames(t *testing.T) {
 	}
 }
 
-// The benchmark's copy of the package stays as released, so archives recorded
-// before and after the copy moved carry the same content hash.
-func TestBenchmarkPluginIsFrozen(t *testing.T) {
-	got, err := PluginFilesSHA256(filepath.Join("..", "..", filepath.FromSlash(PluginSourceDir)), PluginFiles)
+// A checkout's package hash is the hash of the folder the image installs.
+func TestPluginSourceMatchesInstalledFolder(t *testing.T) {
+	root := filepath.Join("..", "..")
+	installed := map[string]string{}
+	for _, name := range PluginFiles() {
+		data, err := os.ReadFile(filepath.Join(root, PluginSources[name]))
+		if err != nil {
+			t.Fatal(err)
+		}
+		installed[name] = string(data)
+	}
+	want, err := PluginDirSHA256(writePluginFiles(t, installed))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "ac9080b1178f53a99b740f44ef8ed5b7583c09812c07dd68ff9654c24017bc74"; got != want {
-		t.Fatalf("benchmark plugin content hash = %s, want %s", got, want)
+	if got, err := PluginSourceSHA256(root); err != nil || got != want {
+		t.Fatalf("source hash = %s, %v; want %s", got, err, want)
 	}
 }

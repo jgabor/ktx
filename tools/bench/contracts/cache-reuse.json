@@ -9,7 +9,7 @@
   },
   "scope": {
     "runtime": "opencode",
-    "runtime_version": "1.18.5",
+    "runtime_version": "2.6.7",
     "evidence_kind": "runtime_reported_model_steps",
     "ranking_effect": "none"
   },

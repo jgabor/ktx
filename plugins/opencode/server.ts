@@ -442,10 +442,13 @@ const setup = async (ctx: Context): Promise<(() => Promise<void>) | void> => {
     return next.then(() => result)
   }
 
-  // `ktx run` supplies the session. It records the run's model steps, and its
-  // tool calls too unless a collection asks this plugin to compress them.
-  const wrapped = (): boolean => !!process.env.KTX_SESSION_ID
-  const wrapperOwnsCalls = (): boolean => wrapped() && !process.env.KTX_COLLECTION_ID
+  // `ktx run` and the ktx benchmark supply the session. They record its model
+  // steps, and its tool calls too unless an interval asks this plugin to
+  // compress them.
+  const ownerSession = (): string => process.env.KTX_SESSION_ID || process.env.KTX_BENCH_SESSION_ID || ""
+  const ownerInterval = (): string => process.env.KTX_COLLECTION_ID || process.env.KTX_BENCH_EVENT_INTERVAL_ID || ""
+  const wrapped = (): boolean => !!ownerSession()
+  const wrapperOwnsCalls = (): boolean => wrapped() && !ownerInterval()
 
   const identities = new Map<string, { provider: string; model: string }>()
   let ordinal = 0
@@ -523,17 +526,17 @@ const setup = async (ctx: Context): Promise<(() => Promise<void>) | void> => {
       runtime: "opencode", opencode_version: opencodeVersion, input,
       output: { output: text.output, metadata: event.result.metadata },
     })
-    const collection = process.env.KTX_COLLECTION_ID
-    if (collection) {
+    const interval = ownerInterval()
+    if (interval) {
       const envelope = await enqueue(async () =>
-        requiredEnvelope(await ktxRequiredCommand(ktxExecutable, ["hook"], payload), input, process.env.KTX_SESSION_ID || ""))
+        requiredEnvelope(await ktxRequiredCommand(ktxExecutable, ["hook"], payload), input, ownerSession()))
       event.result = { ...event.result, content: text.replace(envelope.output) }
       if (!envelope.recovery_cue) return
       const value = await ktxRequiredCommand(ktxExecutable, ["telemetry", "cue-delivered"], JSON.stringify({
         source_id: envelope.source_id, artifact_id: envelope.compressed_id, session_id: envelope.ktx_session_id,
         runtime_session_id: envelope.runtime_session_id, call_id: envelope.call_id,
       })) as Record<string, unknown>
-      if (value.ok !== true || value.collection_id !== collection || value.session_id !== envelope.ktx_session_id ||
+      if (value.ok !== true || value.collection_id !== interval || value.session_id !== envelope.ktx_session_id ||
           value.source_id !== envelope.source_id || value.artifact_id !== envelope.compressed_id) {
         throw new Error("ktx recovery cue acknowledgement mismatch")
       }

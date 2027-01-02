@@ -672,9 +672,9 @@ func (runner *Runner) preflightPrepared(ctx context.Context, options CompareOpti
 
 func validateLocalCollectorSource(root string) error {
 	checks := map[string][]string{
-		"Dockerfile.benchmark": {"ARG OPENCODE_VERSION=" + benchcontract.RuntimeVersion, "ARG KTX_COMMIT", "version.Commit=", "RUN --network=none opencode plugin --global " + benchcontract.PluginSpec + " </dev/null", `ENTRYPOINT ["/usr/local/bin/ktx", "bench", "agent"]`},
-		filepath.Join(filepath.FromSlash(benchcontract.PluginSourceDir), "server.ts"): {`["telemetry", "collector-open"]`, `["telemetry", "event-record"]`, "eventQueue.then", "next.catch(() => undefined)"},
-		filepath.Join("internal", "db", "schema.go"):                                  {"runtime_event_intervals", "runtime_events", "model_step_classification", "contradiction_count"},
+		"Dockerfile.benchmark": {"ARG OPENCODE_VERSION=" + benchcontract.RuntimeVersion, "ARG KTX_COMMIT", "version.Commit=", `{"plugins":["` + benchcontract.PluginSpec + `"]}`, `ENTRYPOINT ["/usr/local/bin/ktx", "bench", "agent"]`},
+		filepath.FromSlash(benchcontract.PluginSources["collector.ts"]): {`["telemetry", "collector-open"]`, `["telemetry", "event-record"]`, `"session.step.ended"`, `"session.execution.succeeded"`},
+		filepath.Join("internal", "db", "schema.go"):                    {"runtime_event_intervals", "runtime_events", "model_step_classification", "contradiction_count"},
 	}
 	for relative, markers := range checks {
 		data, err := os.ReadFile(filepath.Join(root, relative))
@@ -821,7 +821,7 @@ type benchmarkCapabilities struct {
 	ExactModelStepIdentity       bool     `json:"exact_model_step_identity"`
 	RetainedDuplicateCallbacks   bool     `json:"retained_duplicate_callbacks"`
 	AcceptedModelStepProjection  bool     `json:"accepted_model_step_projection"`
-	CallbackQueueContinuation    bool     `json:"callback_queue_continuation"`
+	ExecutionEndRequired         bool     `json:"execution_end_required"`
 	FailClosedIntervalValidation bool     `json:"fail_closed_interval_validation"`
 	PreflightBeforeAuth          bool     `json:"preflight_before_auth"`
 	NormalizedKinds              []string `json:"normalized_kinds"`
@@ -882,7 +882,7 @@ func validateBenchmarkCapabilities(capabilities benchmarkCapabilities) string {
 	}
 	if !capabilities.ExplicitSessionOwnership || !capabilities.SerializedCallbacks || !capabilities.CompleteIntervalLifecycle || !capabilities.EpochTracking ||
 		!capabilities.StrictAcknowledgements || !capabilities.ExactModelStepIdentity || !capabilities.RetainedDuplicateCallbacks ||
-		!capabilities.AcceptedModelStepProjection || !capabilities.CallbackQueueContinuation || !capabilities.FailClosedIntervalValidation || !capabilities.PreflightBeforeAuth {
+		!capabilities.AcceptedModelStepProjection || !capabilities.ExecutionEndRequired || !capabilities.FailClosedIntervalValidation || !capabilities.PreflightBeforeAuth {
 		return "collector_lifecycle_capability_missing"
 	}
 	want := []string{"collector_open", "model_step", "retry", "compaction", "interruption", "other"}
@@ -909,7 +909,7 @@ func (runner *Runner) localPluginSource(ctx context.Context, root string) (plugi
 	if err != nil {
 		return pluginSource{}, err
 	}
-	digest, err := benchcontract.PluginFilesSHA256(filepath.Join(root, filepath.FromSlash(benchcontract.PluginSourceDir)), benchcontract.PluginFiles)
+	digest, err := benchcontract.PluginSourceSHA256(root)
 	if err != nil {
 		return pluginSource{}, err
 	}
@@ -943,10 +943,8 @@ func retainPlugin(experimentDir string, options CompareOptions, plugin *OpenCode
 	}
 	retained := *plugin
 	retained.Path = openCodePluginArchivePath
-	retained.Files = slices.Clone(benchcontract.PluginFiles)
-	slices.Sort(retained.Files)
+	retained.Files = benchcontract.PluginFiles()
 	retained.CheckedAgainst = options.Binary.checkedAgainst()
-	source := filepath.Join(options.RepoRoot, filepath.FromSlash(benchcontract.PluginSourceDir))
 	for _, name := range retained.Files {
 		target := filepath.Join(experimentDir, retained.Path, filepath.FromSlash(name))
 		if options.Binary != nil {
@@ -956,7 +954,7 @@ func retainPlugin(experimentDir string, options CompareOptions, plugin *OpenCode
 			if err := os.WriteFile(target, options.Binary.PluginFiles[name], 0o644); err != nil {
 				return nil, err
 			}
-		} else if err := copyTreeFile(filepath.Join(source, filepath.FromSlash(name)), target); err != nil {
+		} else if err := copyTreeFile(filepath.Join(options.RepoRoot, filepath.FromSlash(benchcontract.PluginSources[name])), target); err != nil {
 			return nil, err
 		}
 	}

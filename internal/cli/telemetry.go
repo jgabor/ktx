@@ -279,54 +279,35 @@ func recordRuntimeEvent(args []string, stdin io.Reader, db *dbpkg.DB, stdout io.
 	return json.NewEncoder(stdout).Encode(runtimeEventAck{OK: true, SessionID: env.SessionID, IntervalID: env.IntervalID, EpochID: input.EpochID, EpochOrdinal: input.EpochOrdinal, Ordinal: event.Ordinal, Kind: event.Kind, Contract: env.Contract, ModelStepClassification: event.ModelStepClassification})
 }
 
+// normalizeRuntimeEvent classifies one OpenCode 2 lifecycle event.
 func normalizeRuntimeEvent(raw json.RawMessage) (dbpkg.RuntimeEventInput, *telemetry.Observation, error) {
 	var event struct {
-		Type       string `json:"type"`
-		Properties struct {
+		Type string `json:"type"`
+		Data struct {
 			SessionID string `json:"sessionID"`
-			Info      struct {
-				SessionID string `json:"sessionID"`
-			} `json:"info"`
-			Status struct {
-				Type string `json:"type"`
-			} `json:"status"`
-			Part struct {
-				Type      string `json:"type"`
-				SessionID string `json:"sessionID"`
-				MessageID string `json:"messageID"`
-				ID        string `json:"id"`
-			} `json:"part"`
-		} `json:"properties"`
+		} `json:"data"`
 	}
 	if err := json.Unmarshal(raw, &event); err != nil || strings.TrimSpace(event.Type) == "" {
 		return dbpkg.RuntimeEventInput{}, nil, errors.New("event must be an object with a non-blank type")
 	}
-	sessionID := event.Properties.Part.SessionID
-	if sessionID == "" {
-		sessionID = event.Properties.SessionID
-	}
-	if sessionID == "" {
-		sessionID = event.Properties.Info.SessionID
-	}
 	input := dbpkg.RuntimeEventInput{Kind: "other", EventType: event.Type}
-	if sessionID != "" {
-		input.SourceSessionID = &sessionID
+	if event.Data.SessionID != "" {
+		input.SourceSessionID = &event.Data.SessionID
 	}
-	partType := event.Properties.Part.Type
-	switch {
-	case event.Type == "message.part.updated" && partType == "step-finish":
-		observation, err := opencode.DecodeModelStep(raw)
+	switch event.Type {
+	case "session.step.ended":
+		observation, err := opencode.DecodeStepEnded(raw, benchcontract.RuntimeVersion)
 		if err != nil {
 			return input, nil, err
 		}
 		observation.Ordinal, observation.Source = 1, telemetry.SourceEventHook
 		input.Kind, input.SourceSessionID, input.MessageID, input.PartID = "model_step", &observation.SessionID, &observation.MessageID, &observation.PartID
 		return input, &observation, nil
-	case event.Type == "message.part.updated" && partType == "retry", event.Type == "session.status" && event.Properties.Status.Type == "retry":
+	case "session.retry.scheduled":
 		input.Kind = "retry"
-	case event.Type == "message.part.updated" && partType == "compaction", event.Type == "session.compacted":
+	case "session.compaction.started", "session.compaction.ended", "session.compaction.failed":
 		input.Kind = "compaction"
-	case event.Type == "session.error", event.Type == "server.instance.disposed":
+	case "session.step.failed", "session.execution.failed", "session.execution.interrupted":
 		input.Kind = "interruption"
 	}
 	return input, nil, nil

@@ -43,7 +43,7 @@ func TestSemanticIDOfflineExperimentFixture(t *testing.T) {
 	}
 	expected := "done"
 	task := Task{ID: "crossfile-nav", Prompt: "do work", MinimumToolCalls: 1, ExpectedOutput: &expected, WorkspaceMode: "repo"}
-	runner := &Runner{Executor: &fakeExecutor{sessions: map[string]string{}, opencodeIdentity: "1.18.5"}, Now: func() time.Time { return time.Date(2026, 8, 28, 20, 0, 0, 0, time.UTC) }, PID: 56, ResolvePrice: testPriceResolver}
+	runner := &Runner{Executor: &fakeExecutor{sessions: map[string]string{}, opencodeIdentity: "2.6.7"}, Now: func() time.Time { return time.Date(2026, 8, 28, 20, 0, 0, 0, time.UTC) }, PID: 56, ResolvePrice: testPriceResolver}
 	dir, _, code, err := runner.Compare(context.Background(), CompareOptions{
 		Model: "opencode/gpt-5.6-luna", Variant: "high", Task: task, TaskID: "crossfile-nav", TargetValid: 1, MaxAttempts: 2,
 		AttemptTimeout: time.Minute, TerminationGrace: time.Second, ExperimentID: "semantic-cutover-offline",

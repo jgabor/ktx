@@ -21,6 +21,7 @@ import (
 	"github.com/jgabor/ktx/internal/config"
 	dbpkg "github.com/jgabor/ktx/internal/db"
 	"github.com/jgabor/ktx/internal/experiment"
+	telemetryopencode "github.com/jgabor/ktx/internal/telemetry/opencode"
 	"github.com/jgabor/ktx/internal/version"
 )
 
@@ -35,7 +36,7 @@ func runBenchAgent(args []string, opts Options, stdout, stderr io.Writer) int {
 		if err != nil {
 			fmt.Fprintln(stdout, "opencode\tmissing")
 		} else {
-			fmt.Fprintf(stdout, "opencode\t%s\n", strings.TrimSpace(string(output)))
+			fmt.Fprintf(stdout, "opencode\t%s\n", telemetryopencode.VersionFromCLI(string(output)))
 		}
 		return ExitOK
 	}
@@ -111,12 +112,11 @@ func runBenchAgent(args []string, opts Options, stdout, stderr io.Writer) int {
 			return ExitUsage
 		}
 	}
-	opencodeArgs := []string{"run", "--format", format, "-m", model}
 	if variant != "" {
-		opencodeArgs = append(opencodeArgs, "--variant", variant)
+		model += "#" + variant
 	}
-	opencodeArgs = append(opencodeArgs, fs.Arg(0))
-	command := exec.Command("opencode", opencodeArgs...)
+	// A private server ends with the run, so the collector ends with it too.
+	command := exec.Command("opencode", "run", "--standalone", "--auto", "--format", format, "-m", model, "--", fs.Arg(0))
 	command.Stdin, command.Stdout, command.Stderr = os.Stdin, stdout, stderr
 	if err := command.Run(); err != nil {
 		var exitError *exec.ExitError
@@ -169,7 +169,7 @@ func printBenchAgentCapabilities(format string, stdout, stderr io.Writer) int {
 		printError(stderr, internalError("ktx bench agent capabilities: opencode --version: %v", err), format)
 		return ExitInternal
 	}
-	opencodeVersion := strings.TrimSpace(string(output))
+	opencodeVersion := telemetryopencode.VersionFromCLI(string(output))
 	plugin, err := installedBenchPluginIdentity()
 	if err != nil {
 		printError(stderr, internalError("ktx bench agent capabilities: read OpenCode plugin identity: %v", err), format)
@@ -183,12 +183,12 @@ func printBenchAgentCapabilities(format string, stdout, stderr io.Writer) int {
 		"event_collector_contract": benchcontract.ContractVersion, "explicit_session_ownership": true,
 		"serialized_callbacks": true, "complete_interval_lifecycle": true, "epoch_tracking": true,
 		"strict_acknowledgements": true, "exact_model_step_identity": true,
-		"retained_duplicate_callbacks": true, "accepted_model_step_projection": true, "callback_queue_continuation": true,
+		"retained_duplicate_callbacks": true, "accepted_model_step_projection": true, "execution_end_required": true,
 		"fail_closed_interval_validation": true, "preflight_before_auth": true,
 		"normalized_kinds": []string{"collector_open", "model_step", "retry", "compaction", "interruption", "other"},
 	}
 	if format == FormatText {
-		fmt.Fprintf(stdout, "ktx=%s opencode=%s contract=%s ktx_commit=%s ktx_commit_modified=%t opencode_plugin_commit=%s opencode_plugin_sha256=%s opencode_plugins=%s explicit_session_ownership=true serialized_callbacks=true complete_interval_lifecycle=true epoch_tracking=true strict_acknowledgements=true exact_model_step_identity=true retained_duplicate_callbacks=true accepted_model_step_projection=true callback_queue_continuation=true fail_closed_interval_validation=true preflight_before_auth=true\n", version.Version, opencodeVersion, benchcontract.ContractVersion, plugin.KTXCommit, plugin.KTXCommitModified, plugin.PluginCommit, plugin.PluginSHA256, strings.Join(plugin.Plugins, ","))
+		fmt.Fprintf(stdout, "ktx=%s opencode=%s contract=%s ktx_commit=%s ktx_commit_modified=%t opencode_plugin_commit=%s opencode_plugin_sha256=%s opencode_plugins=%s explicit_session_ownership=true serialized_callbacks=true complete_interval_lifecycle=true epoch_tracking=true strict_acknowledgements=true exact_model_step_identity=true retained_duplicate_callbacks=true accepted_model_step_projection=true execution_end_required=true fail_closed_interval_validation=true preflight_before_auth=true\n", version.Version, opencodeVersion, benchcontract.ContractVersion, plugin.KTXCommit, plugin.KTXCommitModified, plugin.PluginCommit, plugin.PluginSHA256, strings.Join(plugin.Plugins, ","))
 		return ExitOK
 	}
 	if err := json.NewEncoder(stdout).Encode(capabilities); err != nil {
@@ -229,14 +229,26 @@ func validateCompleteCollectorInterval(interval *dbpkg.RuntimeEventInterval, env
 	if err := dbpkg.ValidateRuntimeEventInterval(interval); err != nil {
 		return err
 	}
-	steps := 0
+	// The collector stops at its first failure, so a recorded end of every
+	// session that took a model step proves that no later step is missing.
+	ended := map[string]bool{}
 	for _, event := range interval.Events {
+		if event.SourceSessionID == nil {
+			continue
+		}
 		if event.Kind == "model_step" {
-			steps++
+			ended[*event.SourceSessionID] = false
+		} else if _, stepped := ended[*event.SourceSessionID]; stepped && event.EventType == "session.execution.succeeded" {
+			ended[*event.SourceSessionID] = true
 		}
 	}
-	if steps == 0 {
+	if len(ended) == 0 {
 		return errors.New("collector retained no model steps")
+	}
+	for _, done := range ended {
+		if !done {
+			return errors.New("collector retained no successful end of the run")
+		}
 	}
 	return nil
 }
@@ -254,7 +266,7 @@ func runBenchCompare(args []string, opts Options, stdout, stderr io.Writer) int 
 	var target, maxAttempts, warmup int
 	var timeout, grace time.Duration
 	var build, preflight bool
-	fs.StringVar(&model, "model", "", "model id (provider/name, e.g. openai/gpt-5.6-luna with --variant high)")
+	fs.StringVar(&model, "model", "", "model id (provider/name, e.g. openai/gpt-6-luna with --variant high)")
 	fs.StringVar(&model, "m", "", "model id (provider/name)")
 	fs.StringVar(&variant, "variant", "", "model variant (e.g. high)")
 	fs.StringVar(&taskID, "task", "", "registered task ID")
@@ -442,7 +454,7 @@ func runBenchRank(args []string, opts Options, stdout, stderr io.Writer) int {
 	var model, variant, specID, taskID, candidatesRaw, baselineID, auth, image, campaignID, format string
 	var rounds, maxAttempts int
 	var timeout, grace time.Duration
-	fs.StringVar(&model, "model", "", "model id (provider/name, e.g. openai/gpt-5.6-luna with --variant high)")
+	fs.StringVar(&model, "model", "", "model id (provider/name, e.g. openai/gpt-6-luna with --variant high)")
 	fs.StringVar(&model, "m", "", "model id (provider/name)")
 	fs.StringVar(&variant, "variant", "", "model variant (e.g. high)")
 	fs.StringVar(&specID, "spec", "", "registered benchmark spec ID")

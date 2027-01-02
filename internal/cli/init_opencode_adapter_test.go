@@ -49,34 +49,20 @@ func TestInitAndTelemetryHelpDocumentOpenCodeIntegration(t *testing.T) {
 	}
 }
 
-func TestGeneratedOpenCodeAdapterDoesNotKillCallbacks(t *testing.T) {
-	plugin := testjs.OpenCode1Server(t)
-	for _, forbidden := range []string{"proc.kill()", "ktx command timed out", "Promise.race"} {
-		if strings.Contains(plugin, forbidden) {
-			t.Errorf("OpenCode plugin contains external callback timeout mechanism %q", forbidden)
-		}
-	}
-	for _, required := range []string{
-		`const openBackedArgs = (args: string[]): string[] => args`,
-		`runOrdinaryProcess(openBackedArgs(args), payload)`,
-		`openBackedArgs(["hook"])`,
-		`openBackedArgs(["telemetry", "collector-open"])`,
-		`openBackedArgs(["telemetry", "event-record"])`,
-		`openBackedArgs(["telemetry", "cue-delivered"])`,
+func TestOpenCodePluginDoesNotKillCallbacks(t *testing.T) {
+	plugin := testjs.OpenCodeServer(t)
+	// Ordinary callbacks must also avoid binary hashing and identity subprocesses.
+	for _, forbidden := range []string{
+		"proc.kill()", "child.kill(", "ktx command timed out", "Promise.race",
+		"binary-capabilities", "createHash", "readFile(canonical)", "--expect-runtime-sha256",
 	} {
-		if !strings.Contains(plugin, required) {
-			t.Errorf("OpenCode plugin is missing pinned invocation %q", required)
-		}
-	}
-	// Ordinary callbacks must still avoid binary hashing/identity subprocesses.
-	for _, forbidden := range []string{"binary-capabilities", "createHash", "readFile(canonical)", "--expect-runtime-sha256"} {
 		if strings.Contains(plugin, forbidden) {
-			t.Errorf("OpenCode plugin performs removed identity work %q", forbidden)
+			t.Errorf("OpenCode plugin contains %q", forbidden)
 		}
 	}
 }
 
-func TestOpencodeGeneratedAdapterEventAndToolIntegration(t *testing.T) {
+func TestOpencodePluginEventAndToolIntegration(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("test fixture uses a POSIX shell executable")
 	}
@@ -84,10 +70,10 @@ func TestOpencodeGeneratedAdapterEventAndToolIntegration(t *testing.T) {
 
 	dir := t.TempDir()
 	testjs.WriteModulePackage(t, dir)
-	pluginPath := filepath.Join(dir, "ktx.ts")
-	if err := os.WriteFile(pluginPath, []byte(testjs.OpenCode1Server(t)), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	testjs.WriteOpenCodePlugins(t, dir)
+	load := `import plugin from ` + strconv.Quote(filepath.Join(dir, "server.ts")) + `
+import host from ` + strconv.Quote(filepath.Join(dir, "host.ts")) + `
+`
 	binDir := filepath.Join(dir, "bin")
 	if err := os.Mkdir(binDir, 0o755); err != nil {
 		t.Fatal(err)
@@ -138,71 +124,8 @@ if [ "$1" = "telemetry" ] && [ "$KTX_TEST_TELEMETRY_FAIL" = "1" ]; then
   exit 8
 fi
 if [ "$1 $2" = "telemetry record" ]; then
-  printf '%s' "$payload" | ` + strconv.Quote(node) + ` ` + testjs.DisableExperimentalWarning + ` --input-type=module -e 'import {text} from "node:stream/consumers"; const o=JSON.parse(await text(process.stdin)); o.provider ??= null; o.model ??= null; o.runtime="opencode"; o.runtime_version="1.18.5"; o.source="event_hook"; console.log(JSON.stringify({schema:"ktx.telemetry-ack.v1",ok:true,durable:true,observation:o}))'
+  printf '%s' "$payload" | ` + strconv.Quote(node) + ` ` + testjs.DisableExperimentalWarning + ` --input-type=module -e 'import {text} from "node:stream/consumers"; const o=JSON.parse(await text(process.stdin)); o.provider ??= null; o.model ??= null; o.runtime="opencode"; o.runtime_version=o.opencode_version; o.source="event_hook"; console.log(JSON.stringify({schema:"ktx.telemetry-ack.v1",ok:true,durable:true,observation:o}))'
   exit $?
-fi
-if [ "$1 $2" = "telemetry collector-open" ]; then
-  epoch=$(printf '%s' "$payload" | sed -n 's/.*"epoch_id":"\([^"]*\)".*/\1/p')
-  state="$KTX_TEST_LOG.ordinal"
-  current=0; [ ! -f "$state" ] || read current < "$state"
-  allocated=$((current + 1)); printf '%s\n' "$allocated" > "$state"
-  case "$KTX_TEST_BAD_RESPONSE" in
-    collector-session) session=wrongwrongwrongwr ;;
-    *) session=aaaaaaaaaaaaaaaa ;;
-  esac
-  interval=bbbbbbbbbbbbbbbb; [ "$KTX_TEST_BAD_RESPONSE" = collector-interval ] && interval=wrongwrongwrongwr
-  [ "$KTX_TEST_BAD_RESPONSE" = collector-epoch ] && epoch=wrong-epoch
-  kind=collector_open; [ "$KTX_TEST_BAD_RESPONSE" = collector-kind ] && kind=other
-  ordinal=$allocated; [ "$KTX_TEST_BAD_RESPONSE" = collector-ordinal ] && ordinal=0
-	[ "$KTX_TEST_BAD_RESPONSE" = collector-type ] && ordinal='"1"'
-	contract=opencode-event-v3; [ "$KTX_TEST_BAD_RESPONSE" = collector-contract ] && contract=wrong-contract
-  if [ "$KTX_TEST_BAD_RESPONSE" = collector-malformed ]; then printf '[]\n'
-  elif [ "$KTX_TEST_BAD_RESPONSE" = collector-missing ]; then printf '{"ok":true}\n'
-	else printf '{"ok":true,"session_id":"%s","interval_id":"%s","epoch_id":"%s","epoch_ordinal":0,"ordinal":%s,"kind":"%s","contract":"%s"}\n' "$session" "$interval" "$epoch" "$ordinal" "$kind" "$contract"
-  fi
-fi
-if [ "$1 $2" = "telemetry event-record" ]; then
-  epoch=$(printf '%s' "$payload" | sed -n 's/.*"epoch_id":"\([^"]*\)".*/\1/p')
-  epoch_ordinal=$(printf '%s' "$payload" | sed -n 's/.*"epoch_ordinal":\([0-9]*\).*/\1/p')
-  after_ordinal=$(printf '%s' "$payload" | sed -n 's/.*"after_ordinal":\([0-9]*\).*/\1/p')
-  if [ -n "$KTX_TEST_EVENT_FAIL_ORDINAL" ] && [ "$epoch_ordinal" -eq "$KTX_TEST_EVENT_FAIL_ORDINAL" ]; then
-    printf 'event callback unavailable\n' >&2
-    exit 8
-  fi
-  state="$KTX_TEST_LOG.ordinal"
-  current=0; [ ! -f "$state" ] || read current < "$state"
-  if [ -z "$after_ordinal" ] || [ "$after_ordinal" -ne "$current" ]; then
-    printf 'stale global ordinal: after=%s current=%s\n' "$after_ordinal" "$current" >&2
-    exit 9
-  fi
-  allocated=$((current + 1)); printf '%s\n' "$allocated" > "$state"
-  ordinal=$allocated
-  kind=other
-  printf '%s' "$payload" | grep -q '"type":"step-finish"' && kind=model_step
-  [ "$KTX_TEST_BAD_RESPONSE" = event-kind ] && kind=other
-  session=aaaaaaaaaaaaaaaa; [ "$KTX_TEST_BAD_RESPONSE" = event-session ] && session=wrongwrongwrongwr
-	interval=bbbbbbbbbbbbbbbb; [ "$KTX_TEST_BAD_RESPONSE" = event-interval ] && interval=wrongwrongwrongwr
-	[ "$KTX_TEST_BAD_RESPONSE" = event-epoch ] && epoch=wrong-epoch
-	case "$KTX_TEST_BAD_RESPONSE" in
-	  event-same) ordinal=1 ;;
-	  event-backward) ordinal=0 ;;
-	  event-gap-two) ordinal=3 ;;
-	  event-gap-99) ordinal=99 ;;
-	  event-large) ordinal=9007199254740992 ;;
-	  event-fractional) ordinal=2.5 ;;
-	  event-string) ordinal='"2"' ;;
-	  event-null) ordinal=null ;;
-	  event-nonfinite) ordinal=1e999 ;;
-	esac
-	contract=opencode-event-v3; [ "$KTX_TEST_BAD_RESPONSE" = event-contract ] && contract=wrong-contract
-  if [ "$KTX_TEST_BAD_RESPONSE" = event-missing ]; then printf '{"ok":true}\n'
-	else printf '{"ok":true,"session_id":"%s","interval_id":"%s","epoch_id":"%s","epoch_ordinal":%s,"ordinal":%s,"kind":"%s","contract":"%s"}\n' "$session" "$interval" "$epoch" "$epoch_ordinal" "$ordinal" "$kind" "$contract"
-  fi
-fi
-if [ "$1 $2" = "telemetry cue-delivered" ]; then
-  if [ "$KTX_TEST_BAD_RESPONSE" = cue-ack ]; then printf '{"ok":false}\n'
-  else printf '{"ok":true,"collection_id":"%s","session_id":"aaaaaaaaaaaaaaaa","source_id":"sourceabcdefghij","artifact_id":"artifactabcdefgh"}\n' "${KTX_BENCH_EVENT_INTERVAL_ID:-collectionabcdef}"
-  fi
 fi
 if [ "$1" = "hook" ]; then
   if [ -n "$KTX_TEST_ENVELOPE" ]; then printf '%s\n' "$KTX_TEST_ENVELOPE"; exit 0; fi
@@ -210,10 +133,7 @@ if [ "$1" = "hook" ]; then
     printf 'hook unavailable\n' >&2
     exit 7
   fi
-  if [ "$KTX_TEST_BAD_RESPONSE" = hook-envelope ]; then printf '{"output":7,"compressed_id":false,"source_id":""}\n'
-  elif [ "$KTX_TEST_RECOVERY_CUE" = 1 ]; then printf '{"output":"compressed tool output with cue","compressed_id":"artifactabcdefgh","source_id":"sourceabcdefghij","ktx_session_id":"aaaaaaaaaaaaaaaa","runtime_session_id":"ses_1","call_id":"call_1","recovery_cue":true}\n'
-  else printf '{"output":"compressed tool output","compressed_id":"artifactabcdefgh","source_id":"sourceabcdefghij","ktx_session_id":"aaaaaaaaaaaaaaaa","runtime_session_id":"ses_1","call_id":"call_1"}\n'
-  fi
+  printf '{"output":"compressed tool output","compressed_id":"artifactabcdefgh","source_id":"sourceabcdefghij","ktx_session_id":"aaaaaaaaaaaaaaaa","runtime_session_id":"ses_1","call_id":"call_1"}\n'
 fi
 `
 	if err := os.WriteFile(filepath.Join(binDir, "ktx"), []byte(fakeKtx), 0o755); err != nil {
@@ -221,50 +141,31 @@ fi
 	}
 
 	driverPath := filepath.Join(dir, "driver.ts")
-	driver := `import plugin from ` + strconv.Quote(pluginPath) + `
-const hooks: any = await plugin({ $: () => ({ quiet: async () => {} }) } as any)
+	driver := load + `
+const hooks = await host(plugin)
 if (process.env.KTX_TEST_PATH_AFTER_LOAD) process.env.PATH = process.env.KTX_TEST_PATH_AFTER_LOAD
 if (process.env.KTX_TEST_ENVELOPE) {
-  const output = {title:"tool",output:"original tool output",metadata:{kept:true}}
-  let rejected = false
-  try { await hooks["tool.execute.after"]({tool:"bash",sessionID:"ses_1",callID:"call_1",args:{}}, output) }
-  catch (e) { rejected = true; console.error(String(e)) }
-  console.log(JSON.stringify({...output, rejected}))
+  let output = "original tool output", rejected = false
+  try { output = await hooks.tool(output) } catch (e) { rejected = true; console.error(String(e)) }
+  console.log(JSON.stringify({output, rejected}))
   process.exit(0)
 }
-if (!hooks.event) {
-  console.log(JSON.stringify({title:"tool",output:"original tool output",metadata:{kept:true}}))
-  process.exit(0)
-}
-const identity = {type:"message.updated",properties:{info:{id:"msg_1",sessionID:"ses_1",role:"assistant",providerID:"openai",modelID:"gpt-5"}}}
-const first = {type:"message.part.updated",properties:{part:{id:"prt_1",sessionID:"ses_1",messageID:"msg_1",type:"step-finish",reason:"stop",cost:0,tokens:{input:116,output:3,reasoning:2,cache:{read:15232,write:0}}}}}
-const second = {type:"message.part.updated",properties:{part:{id:"prt_2",sessionID:"ses_1",messageID:"msg_2",type:"step-finish",reason:"stop",cost:1.25,tokens:{input:8,output:5,reasoning:0,cache:{read:0,write:4}}}}}
-const incomplete = {type:"message.part.updated",properties:{part:{id:"prt_3",sessionID:"ses_1",messageID:"msg_3",type:"step-finish",reason:"stop",cost:null,tokens:{input:0,output:"bad",cache:{read:null,write:4}}}}}
-const malformedTokens = {type:"message.part.updated",properties:{part:{id:"prt_4",sessionID:"ses_1",messageID:"msg_4",type:"step-finish",reason:"stop",cost:0,tokens:[]}}}
-const malformedCache = {type:"message.part.updated",properties:{part:{id:"prt_5",sessionID:"ses_1",messageID:"msg_5",type:"step-finish",reason:"stop",cost:0,tokens:{input:1,output:2,reasoning:3,cache:[]}}}}
-const malformedLeaves = {type:"message.part.updated",properties:{part:{id:"prt_6",sessionID:"ses_1",messageID:"msg_6",type:"step-finish",reason:"stop",cost:Number.POSITIVE_INFINITY,tokens:{input:-1,output:1.5,reasoning:0,cache:{read:"bad",write:0}}}}}
-const rejected = {type:"message.part.updated",properties:{part:{type:"step-finish"}}}
-if (process.env.KTX_TEST_INTERLEAVE === "1") {
-  const output: any = {title:"tool",output:"original tool output",metadata:{kept:true}}
-  await hooks.event({event: identity})
-  await Promise.all([
-    hooks.event({event: first}),
-    hooks["tool.execute.after"]({tool:"bash",sessionID:"ses_1",callID:"call_1",args:{}}, output),
-  ])
-  console.log(JSON.stringify(output))
-  process.exit(0)
-}
-const originalEvents = JSON.stringify([identity, first, second, incomplete, malformedTokens, malformedCache, malformedLeaves, rejected])
-await hooks.event({event: identity})
-// The plugin starts one ktx process per callback, in order, and goes on after a
-// failure. Wait for all of them: Node exits as soon as a rejection escapes, and
-// a ktx that is still running would write into a folder the test has removed.
-const settled = await Promise.allSettled([hooks.event({event: first}), hooks.event({event: first}), hooks.event({event: second}), hooks.event({event: incomplete}), hooks.event({event: malformedTokens}), hooks.event({event: malformedCache}), hooks.event({event: malformedLeaves}), hooks.event({event: rejected})])
-for (const result of settled) if (result.status === "rejected") throw result.reason
-if (JSON.stringify([identity, first, second, incomplete, malformedTokens, malformedCache, malformedLeaves, rejected]) !== originalEvents) throw new Error("event hook mutated model events")
-const output: any = {title:"tool",output:"original tool output",metadata:{kept:true}}
-await hooks["tool.execute.after"]({tool:"bash",sessionID:"ses_1",callID:"call_1",args:{}}, output)
-console.log(JSON.stringify(output))
+const ended = (n: number, measurements: object) => ({id:"evt_"+n,type:"session.step.ended",location:{directory:"/project"},data:{sessionID:"ses_1",assistantMessageID:"msg_"+n,finish:"stop",...measurements}})
+const steps = [
+  ended(1, {cost:0,tokens:{input:116,output:3,reasoning:2,cache:{read:15232,write:0}}}),
+  ended(2, {cost:1.25,tokens:{input:8,output:5,reasoning:0,cache:{read:0,write:4}}}),
+  ended(3, {cost:null,tokens:{input:0,output:"bad",cache:{read:null,write:4}}}),
+  ended(4, {cost:0,tokens:[]}),
+  ended(5, {cost:0,tokens:{input:1,output:2,reasoning:3,cache:[]}}),
+  ended(6, {cost:Number.POSITIVE_INFINITY,tokens:{input:-1,output:1.5,reasoning:0,cache:{read:"bad",write:0}}}),
+  {id:"evt_7",type:"session.step.ended",data:{}},
+]
+const before = JSON.stringify(steps)
+await hooks.emit({id:"evt_0",type:"session.step.started",data:{sessionID:"ses_1",assistantMessageID:"msg_1",model:{providerID:"openai",id:"gpt-5"}}}, ...steps)
+if (JSON.stringify(steps) !== before) throw new Error("the plugin changed the events")
+const output = await hooks.tool("original tool output")
+await hooks.cleanup()
+console.log(JSON.stringify({output}))
 `
 	if err := os.WriteFile(driverPath, []byte(driver), 0o644); err != nil {
 		t.Fatal(err)
@@ -300,7 +201,7 @@ console.log(JSON.stringify(output))
 		environment := func(t *testing.T, required bool, response string) []string {
 			t.Helper()
 			root := t.TempDir()
-			env := []string{"KTX_TEST_ENVELOPE=" + response, "KTX_SESSION_ID=", "KTX_COLLECTION_ID=", "KTX_BENCH_COLLECTOR_MODE="}
+			env := []string{"KTX_TEST_ENVELOPE=" + response, "KTX_SESSION_ID=", "KTX_COLLECTION_ID=", "KTX_BENCH_SESSION_ID=", "KTX_BENCH_EVENT_INTERVAL_ID="}
 			for _, key := range []string{"HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME", "TMPDIR"} {
 				path := filepath.Join(root, key)
 				if err := os.Mkdir(path, 0o700); err != nil {
@@ -309,7 +210,7 @@ console.log(JSON.stringify(output))
 				env = append(env, key+"="+path)
 			}
 			if required {
-				env = append(env, "KTX_BENCH_COLLECTOR_MODE=required", "KTX_BENCH_SESSION_ID=aaaaaaaaaaaaaaaa", "KTX_BENCH_EVENT_INTERVAL_ID=bbbbbbbbbbbbbbbb", "KTX_BENCH_EVENT_CONTRACT=opencode-event-v3")
+				env = append(env, "KTX_BENCH_SESSION_ID=aaaaaaaaaaaaaaaa", "KTX_BENCH_EVENT_INTERVAL_ID=bbbbbbbbbbbbbbbb")
 			}
 			return env
 		}
@@ -356,7 +257,7 @@ console.log(JSON.stringify(output))
 				t.Run(fmt.Sprintf("required=%t/%s", required, name), func(t *testing.T) {
 					env := environment(t, required, response)
 					output, calls, stderr := run(t, env...)
-					if output["output"] != "original tool output" || output["title"] != "tool" || !reflect.DeepEqual(output["metadata"], map[string]any{"kept": true}) || output["rejected"] != required || stderr == "" {
+					if output["output"] != "original tool output" || output["rejected"] != required || stderr == "" {
 						t.Fatalf("output=%#v stderr=%q", output, stderr)
 					}
 					for _, call := range calls {
@@ -382,7 +283,7 @@ console.log(JSON.stringify(output))
 						data, _ := json.Marshal(candidate)
 						env := environment(t, required, string(data))
 						output, _, stderr := run(t, env...)
-						if output["output"] != replacement || output["rejected"] != false || output["title"] != "tool" || !reflect.DeepEqual(output["metadata"], map[string]any{"kept": true}) || stderr != "" {
+						if output["output"] != replacement || output["rejected"] != false || stderr != "" {
 							t.Fatalf("output=%#v stderr=%q", output, stderr)
 						}
 					})
@@ -446,37 +347,6 @@ console.log(JSON.stringify(output))
 		}
 	})
 
-	t.Run("ordinary callbacks preserve arrival order across telemetry and hook", func(t *testing.T) {
-		output, calls, _ := run(t, "KTX_TEST_INTERLEAVE=1")
-		if output["output"] != "compressed tool output" {
-			t.Fatalf("tool output = %#v", output)
-		}
-		if len(calls) != 2 || !strings.HasPrefix(calls[0], "telemetry record --ack\t") || !strings.HasPrefix(calls[1], "hook\t") {
-			t.Fatalf("calls = %q, want telemetry then hook", calls)
-		}
-	})
-
-	t.Run("wrapper ownership disables both evidence paths", func(t *testing.T) {
-		output, calls, _ := run(t, "KTX_SESSION_ID=wrapper-session")
-		if output["output"] != "original tool output" || len(calls) != 0 {
-			t.Fatalf("output=%#v calls=%q", output, calls)
-		}
-	})
-
-	t.Run("explicit collection executes strict hook path", func(t *testing.T) {
-		output, calls, _ := run(t, "KTX_SESSION_ID=aaaaaaaaaaaaaaaa", "KTX_COLLECTION_ID=collectionabcdef")
-		if output["output"] != "compressed tool output" || len(calls) != 7 || !strings.HasPrefix(calls[6], "hook\t") {
-			t.Fatalf("output=%#v calls=%q", output, calls)
-		}
-	})
-
-	t.Run("explicit collection acknowledges applied recovery cue", func(t *testing.T) {
-		output, calls, _ := run(t, "KTX_SESSION_ID=aaaaaaaaaaaaaaaa", "KTX_COLLECTION_ID=collectionabcdef", "KTX_TEST_RECOVERY_CUE=1")
-		if output["output"] != "compressed tool output with cue" || len(calls) != 8 || !strings.HasPrefix(calls[6], "hook\t") || !strings.HasPrefix(calls[7], "telemetry cue-delivered\t") {
-			t.Fatalf("output=%#v calls=%q", output, calls)
-		}
-	})
-
 	t.Run("resolved candidate stays pinned after PATH changes", func(t *testing.T) {
 		otherBin := t.TempDir()
 		if err := os.WriteFile(filepath.Join(otherBin, "ktx"), []byte("#!/bin/sh\nprintf 'PATH drift selected\\n' >&2\nexit 99\n"), 0o755); err != nil {
@@ -489,19 +359,14 @@ console.log(JSON.stringify(output))
 	})
 
 	containmentDriverPath := filepath.Join(dir, "containment-driver.ts")
-	containmentDriver := `import plugin from ` + strconv.Quote(pluginPath) + `
+	containmentDriver := load + `
 import {writeFile} from "node:fs/promises"
-const input = {tool:"bash",sessionID:"ses_1",callID:"call_1",args:{}}
 const invoke = async (hooks: any) => {
-  const output: any = {title:"tool",output:"original tool output",metadata:{kept:true}}
-  const before = JSON.stringify(output)
-  let rejected = false
-  let rejection = ""
-  try { await hooks["tool.execute.after"](input, output) } catch (error) { rejected = true; rejection = String(error) }
-  if (JSON.stringify(output) !== before) throw new Error("ordinary output changed")
+  let output = "original tool output", rejected = false, rejection = ""
+  try { output = await hooks.tool(output) } catch (error) { rejected = true; rejection = String(error) }
   return {output, rejected, rejection}
 }
-const load = () => plugin({ $: () => ({ quiet: async () => {} }) } as any)
+const load = () => host(plugin)
 const scenario = process.env.KTX_TEST_CONTAINMENT
 const results: any[] = []
 if (scenario === "restart") {
@@ -514,9 +379,8 @@ if (scenario === "restart") {
   } else {
     results.push(await invoke(hooks))
     if (scenario === "cross-callback") {
-    const event = {type:"message.part.updated",properties:{part:{id:"prt_1",sessionID:"ses_1",messageID:"msg_1",type:"step-finish",reason:"stop",cost:0,tokens:{input:1,output:1,reasoning:0,cache:{read:0,write:0}}}}}
-    await hooks.event({event})
-    results.push({output:{title:"tool",output:"original tool output",metadata:{kept:true}},rejected:false,rejection:""})
+      await hooks.emit({id:"evt_1",type:"session.step.ended",data:{sessionID:"ses_1",assistantMessageID:"msg_1",finish:"stop",cost:0,tokens:{input:1,output:1,reasoning:0,cache:{read:0,write:0}}}})
+      await hooks.cleanup()
     } else {
       if (scenario === "distinct") {
         process.env.KTX_TEST_DB_PATH = process.env.KTX_TEST_DB_PATH_2
@@ -582,7 +446,7 @@ console.log(JSON.stringify(results))
 			{name: "database unavailable", scenario: "repeat", mode: "unavailable", wantCalls: 2, wantPathCalls: 1, wantDiagnostics: 2},
 			{name: "database unavailable surfaces", scenario: "cross-callback", mode: "unavailable", wantCalls: 2, wantPathCalls: 1, wantDiagnostics: 2},
 			{name: "non schema errors", scenario: "repeat", mode: "other", wantCalls: 2, wantPathCalls: 1, wantDiagnostics: 2},
-			{name: "required benchmark", scenario: "repeat", mode: "valid", required: true, wantCalls: 3, wantPathCalls: 0, wantDiagnostics: 2, wantRejected: true},
+			{name: "required benchmark", scenario: "repeat", mode: "valid", required: true, wantCalls: 2, wantPathCalls: 0, wantDiagnostics: 2, wantRejected: true},
 		} {
 			t.Run(test.name, func(t *testing.T) {
 				fixture := t.TempDir()
@@ -629,8 +493,6 @@ console.log(JSON.stringify(results))
 					cmd.Env = append(cmd.Env,
 						"KTX_BENCH_SESSION_ID=aaaaaaaaaaaaaaaa",
 						"KTX_BENCH_EVENT_INTERVAL_ID=bbbbbbbbbbbbbbbb",
-						"KTX_BENCH_EVENT_CONTRACT=opencode-event-v3",
-						"KTX_BENCH_COLLECTOR_MODE=required",
 					)
 				}
 				var stdout, stderr bytes.Buffer
@@ -639,15 +501,15 @@ console.log(JSON.stringify(results))
 					t.Fatalf("containment driver: %v\nstdout=%s\nstderr=%s", err, stdout.String(), stderr.String())
 				}
 				var results []struct {
-					Output    map[string]any `json:"output"`
-					Rejected  bool           `json:"rejected"`
-					Rejection string         `json:"rejection"`
+					Output    string `json:"output"`
+					Rejected  bool   `json:"rejected"`
+					Rejection string `json:"rejection"`
 				}
 				if err := json.Unmarshal(bytes.TrimSpace(stdout.Bytes()), &results); err != nil {
 					t.Fatalf("decode results: %v: %q", err, stdout.String())
 				}
 				for _, result := range results {
-					if result.Output["output"] != "original tool output" || result.Output["title"] != "tool" || result.Rejected != test.wantRejected {
+					if result.Output != "original tool output" || result.Rejected != test.wantRejected {
 						t.Fatalf("result=%#v, want original output and rejected=%v", result, test.wantRejected)
 					}
 					if test.required && (!strings.Contains(result.Rejection, "exited 5") || !strings.Contains(result.Rejection, "schema-incompatible")) {
@@ -737,14 +599,9 @@ console.log(JSON.stringify(results))
 		seedSchemaVersion(t, secondDB, dbpkg.MaxSupportedSchema()+2)
 
 		driverPath := filepath.Join(root, "actual-envelope-driver.ts")
-		driver := `import plugin from ` + strconv.Quote(pluginPath) + `
-const hooks: any = await plugin({ $: () => ({ quiet: async () => {} }) } as any)
-const input = {tool:"bash",sessionID:"ses_1",callID:"call_1",args:{}}
-const invoke = async () => {
-  const output: any = {title:"tool",output:"original tool output",metadata:{kept:true}}
-  await hooks["tool.execute.after"](input, output)
-  return output.output
-}
+		driver := load + `
+const hooks = await host(plugin)
+const invoke = () => hooks.tool("original tool output")
 const results = [await invoke(), await invoke()]
 process.env.XDG_DATA_HOME = process.env.KTX_TEST_SECOND_DATA_HOME
 results.push(await invoke())
@@ -818,18 +675,15 @@ console.log(JSON.stringify(results))
 			t.Fatal(err)
 		}
 		factoryDriverPath := filepath.Join(fixture, "factory-driver.ts")
-		factoryDriver := `import plugin from ` + strconv.Quote(pluginPath) + `
-const input = {tool:"bash",sessionID:"ses_1",callID:"call_1",args:{}}
+		factoryDriver := load + `
 const invoke = async (hooks: any) => {
-  const output: any = {title:"tool",output:"original tool output",metadata:{kept:true}}
-  await hooks["tool.execute.after"](input, output)
-  if (output.output !== "original tool output") throw new Error("schema failure changed output")
+  if (await hooks.tool("original tool output") !== "original tool output") throw new Error("schema failure changed output")
 }
 process.env.PATH = process.env.KTX_TEST_BIN_A!
-const factoryA: any = await plugin({ $: () => ({ quiet: async () => {} }) } as any)
+const factoryA = await host(plugin)
 await invoke(factoryA)
 process.env.PATH = process.env.KTX_TEST_BIN_B!
-const factoryB: any = await plugin({ $: () => ({ quiet: async () => {} }) } as any)
+const factoryB = await host(plugin)
 await invoke(factoryB)
 await invoke(factoryA)
 console.log("ok")
@@ -875,191 +729,12 @@ console.log("ok")
 		}
 	})
 
-	t.Run("required benchmark mode retains and serializes every callback", func(t *testing.T) {
-		output, calls, _ := run(t,
-			"KTX_BENCH_SESSION_ID=aaaaaaaaaaaaaaaa",
-			"KTX_BENCH_EVENT_INTERVAL_ID=bbbbbbbbbbbbbbbb",
-			"KTX_BENCH_EVENT_CONTRACT=opencode-event-v3",
-			"KTX_BENCH_COLLECTOR_MODE=required",
-		)
-		if output["output"] != "compressed tool output" || len(calls) != 11 {
-			t.Fatalf("output=%#v calls=%q", output, calls)
-		}
-		if !strings.HasPrefix(calls[0], "telemetry collector-open\t") || !strings.HasPrefix(calls[10], "hook\t") {
-			t.Fatalf("required call boundaries=%q", calls)
-		}
-		for index, call := range calls[1:10] {
-			if !strings.HasPrefix(call, "telemetry event-record\t") || !strings.Contains(call, fmt.Sprintf(`"epoch_ordinal":%d`, index+1)) {
-				t.Fatalf("required call %d=%q", index+1, call)
-			}
-		}
-	})
-
-	t.Run("required benchmark mode acknowledges applied recovery cue", func(t *testing.T) {
-		output, calls, _ := run(t,
-			"KTX_BENCH_SESSION_ID=aaaaaaaaaaaaaaaa",
-			"KTX_BENCH_EVENT_INTERVAL_ID=bbbbbbbbbbbbbbbb",
-			"KTX_BENCH_EVENT_CONTRACT=opencode-event-v3",
-			"KTX_BENCH_COLLECTOR_MODE=required",
-			"KTX_TEST_RECOVERY_CUE=1",
-		)
-		if output["output"] != "compressed tool output with cue" || len(calls) != 12 || !strings.HasPrefix(calls[10], "hook\t") || !strings.HasPrefix(calls[11], "telemetry cue-delivered\t") {
-			t.Fatalf("output=%#v calls=%q", output, calls)
-		}
-	})
-
-	queueDriverPath := filepath.Join(dir, "queue-driver.ts")
-	queueDriver := `import plugin from ` + strconv.Quote(pluginPath) + `
-const hooks: any = await plugin({ $: () => ({ quiet: async () => {} }) } as any)
-const step = (part: string, input: number) => ({type:"message.part.updated",properties:{part:{id:part,sessionID:"ses",messageID:"msg-"+part,type:"step-finish",reason:"stop",cost:0,tokens:{input,output:0,reasoning:0,cache:{read:0,write:0}}}}})
-await hooks.event({event:step("w1", 10)})
-await hooks.event({event:step("w2", 20)})
-let rejected = false
-try { await hooks.event({event:step("w2", 20)}) } catch { rejected = true }
-if (!rejected) throw new Error("injected duplicate callback failure was not returned")
-await hooks.event({event:step("w3", 30)})
-console.log("ok")
-`
-	if err := os.WriteFile(queueDriverPath, []byte(queueDriver), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	t.Run("required callback failure does not poison later queue work", func(t *testing.T) {
-		logPath := filepath.Join(t.TempDir(), "calls.log")
-		cmd := exec.Command(node, testjs.DisableExperimentalWarning, queueDriverPath)
-		cmd.Env = append(os.Environ(), "PATH="+binDir+string(os.PathListSeparator)+os.Getenv("PATH"), "KTX_TEST_LOG="+logPath,
-			"KTX_BENCH_SESSION_ID=aaaaaaaaaaaaaaaa", "KTX_BENCH_EVENT_INTERVAL_ID=bbbbbbbbbbbbbbbb",
-			"KTX_BENCH_EVENT_CONTRACT=opencode-event-v3", "KTX_BENCH_COLLECTOR_MODE=required", "KTX_TEST_EVENT_FAIL_ORDINAL=3")
-		output, err := cmd.CombinedOutput()
-		if err != nil || strings.TrimSpace(string(output)) != "ok" {
-			t.Fatalf("queue driver: %v\n%s", err, output)
-		}
-		data, err := os.ReadFile(logPath)
-		if err != nil {
-			t.Fatal(err)
-		}
-		calls := strings.Split(strings.TrimSpace(string(data)), "\n")
-		if len(calls) != 5 || !strings.Contains(calls[3], `"id":"w2"`) || !strings.Contains(calls[4], `"id":"w3"`) || !strings.Contains(calls[4], `"epoch_ordinal":4`) || !strings.Contains(calls[4], `"after_ordinal":3`) {
-			t.Fatalf("queue calls=%q", calls)
-		}
-	})
-
-	epochDriverPath := filepath.Join(dir, "epoch-driver.ts")
-	epochDriver := `import plugin from ` + strconv.Quote(pluginPath) + `
-const load = () => plugin({ $: () => ({ quiet: async () => {} }) } as any)
-const event = {type:"message.updated",properties:{info:{id:"msg",sessionID:"ses",role:"user"}}}
-const first: any = await load()
-if (process.env.KTX_TEST_EPOCH_SCENARIO === "sequential") {
-  await first.event({event})
-  const second: any = await load()
-  await second.event({event})
-} else {
-  await load()
-  let rejected = false
-  try { await first.event({event}) } catch { rejected = true }
-  if (!rejected) throw new Error("overlapping epoch callback succeeded")
-}
-console.log("ok")
-`
-	if err := os.WriteFile(epochDriverPath, []byte(epochDriver), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	runEpochDriver := func(t *testing.T, scenario string) ([]string, string) {
-		t.Helper()
-		logPath := filepath.Join(t.TempDir(), "calls.log")
-		cmd := exec.Command(node, testjs.DisableExperimentalWarning, epochDriverPath)
-		cmd.Env = append(os.Environ(), "PATH="+binDir+string(os.PathListSeparator)+os.Getenv("PATH"), "KTX_TEST_LOG="+logPath,
-			"KTX_BENCH_SESSION_ID=aaaaaaaaaaaaaaaa", "KTX_BENCH_EVENT_INTERVAL_ID=bbbbbbbbbbbbbbbb",
-			"KTX_BENCH_EVENT_CONTRACT=opencode-event-v3", "KTX_BENCH_COLLECTOR_MODE=required", "KTX_TEST_EPOCH_SCENARIO="+scenario)
-		output, err := cmd.CombinedOutput()
-		if err != nil {
-			t.Fatalf("epoch driver: %v\n%s", err, output)
-		}
-		data, err := os.ReadFile(logPath)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return strings.Split(strings.TrimSpace(string(data)), "\n"), logPath
-	}
-
-	t.Run("required second sequential epoch is a restart", func(t *testing.T) {
-		calls, _ := runEpochDriver(t, "sequential")
-		if len(calls) != 4 || !strings.HasPrefix(calls[0], "telemetry collector-open\t") ||
-			!strings.Contains(calls[1], `"after_ordinal":1`) ||
-			!strings.HasPrefix(calls[2], "telemetry collector-open\t") ||
-			!strings.Contains(calls[3], `"after_ordinal":3`) {
-			t.Fatalf("sequential epoch calls=%q", calls)
-		}
-	})
-
-	t.Run("required overlapping old epoch callback fails before allocation", func(t *testing.T) {
-		calls, logPath := runEpochDriver(t, "overlap")
-		if len(calls) != 3 || !strings.Contains(calls[2], `"after_ordinal":1`) {
-			t.Fatalf("overlapping epoch calls=%q", calls)
-		}
-		state, err := os.ReadFile(logPath + ".ordinal")
-		if err != nil || strings.TrimSpace(string(state)) != "2" {
-			t.Fatalf("ledger state=%q err=%v, want unchanged ordinal 2", state, err)
-		}
-	})
-
-	t.Run("required benchmark failure rejects plugin startup", func(t *testing.T) {
-		logPath := filepath.Join(t.TempDir(), "calls.log")
-		cmd := exec.Command(node, testjs.DisableExperimentalWarning, driverPath)
-		cmd.Env = append(os.Environ(), "PATH="+binDir+string(os.PathListSeparator)+os.Getenv("PATH"), "KTX_TEST_LOG="+logPath,
-			"KTX_BENCH_SESSION_ID=aaaaaaaaaaaaaaaa", "KTX_BENCH_EVENT_INTERVAL_ID=bbbbbbbbbbbbbbbb",
-			"KTX_BENCH_EVENT_CONTRACT=opencode-event-v3", "KTX_BENCH_COLLECTOR_MODE=required", "KTX_TEST_TELEMETRY_FAIL=1")
-		if err := cmd.Run(); err == nil {
-			t.Fatal("required collector failure did not reject plugin startup")
-		}
-	})
-
-	for _, bad := range []string{
-		"collector-session", "collector-interval", "collector-epoch", "collector-kind", "collector-ordinal", "collector-type", "collector-contract", "collector-malformed", "collector-missing",
-		"event-session", "event-interval", "event-epoch", "event-kind", "event-contract", "event-missing", "hook-envelope",
-	} {
-		t.Run("required rejects "+bad, func(t *testing.T) {
-			logPath := filepath.Join(t.TempDir(), "calls.log")
-			cmd := exec.Command(node, testjs.DisableExperimentalWarning, driverPath)
-			cmd.Env = append(os.Environ(), "PATH="+binDir+string(os.PathListSeparator)+os.Getenv("PATH"), "KTX_TEST_LOG="+logPath,
-				"KTX_BENCH_SESSION_ID=aaaaaaaaaaaaaaaa", "KTX_BENCH_EVENT_INTERVAL_ID=bbbbbbbbbbbbbbbb",
-				"KTX_BENCH_EVENT_CONTRACT=opencode-event-v3", "KTX_BENCH_COLLECTOR_MODE=required", "KTX_TEST_BAD_RESPONSE="+bad)
-			if err := cmd.Run(); err == nil {
-				t.Fatalf("required mode accepted %s", bad)
-			}
-		})
-	}
-
-	for _, test := range []struct {
-		name, response string
-	}{
-		{"same ordinal", "event-same"},
-		{"backward ordinal", "event-backward"},
-		{"gap of two", "event-gap-two"},
-		{"audit jump from one to ninety nine", "event-gap-99"},
-		{"unsafe large ordinal", "event-large"},
-		{"fractional ordinal", "event-fractional"},
-		{"string ordinal", "event-string"},
-		{"null ordinal", "event-null"},
-		{"non finite ordinal", "event-nonfinite"},
-	} {
-		t.Run("required rejects "+test.name, func(t *testing.T) {
-			logPath := filepath.Join(t.TempDir(), "calls.log")
-			cmd := exec.Command(node, testjs.DisableExperimentalWarning, driverPath)
-			cmd.Env = append(os.Environ(), "PATH="+binDir+string(os.PathListSeparator)+os.Getenv("PATH"), "KTX_TEST_LOG="+logPath,
-				"KTX_BENCH_SESSION_ID=aaaaaaaaaaaaaaaa", "KTX_BENCH_EVENT_INTERVAL_ID=bbbbbbbbbbbbbbbb",
-				"KTX_BENCH_EVENT_CONTRACT=opencode-event-v3", "KTX_BENCH_COLLECTOR_MODE=required", "KTX_TEST_BAD_RESPONSE="+test.response)
-			if err := cmd.Run(); err == nil {
-				t.Fatalf("required mode accepted %s", test.name)
-			}
-		})
-	}
-
 	t.Run("telemetry and tool failures remain fail open", func(t *testing.T) {
 		output, calls, stderr := run(t, "KTX_TEST_TELEMETRY_FAIL=1", "KTX_TEST_HOOK_FAIL=1")
 		if output["output"] != "original tool output" {
 			t.Fatalf("tool output changed on failure: %#v", output)
 		}
-		if len(calls) != 8 || !strings.Contains(stderr, "telemetry unavailable") || !strings.Contains(stderr, "hook failed") {
+		if len(calls) != 7 || !strings.Contains(stderr, "telemetry unavailable") || !strings.Contains(stderr, "hook failed") {
 			t.Fatalf("calls=%q stderr=%q", calls, stderr)
 		}
 	})

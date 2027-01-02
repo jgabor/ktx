@@ -118,7 +118,7 @@ func (fake *fakeExecutor) Run(_ context.Context, command Command) (CommandResult
 			if ktxVersion == "" {
 				ktxVersion = "test"
 			}
-			write(command.Stdout, fmt.Sprintf(`{"ktx_version":%q,"opencode_version":%q,%s,"event_collector_contract":"%s","explicit_session_ownership":true,"serialized_callbacks":true,"complete_interval_lifecycle":true,"epoch_tracking":true,"strict_acknowledgements":true,"exact_model_step_identity":true,"retained_duplicate_callbacks":true,"accepted_model_step_projection":true,"callback_queue_continuation":true,"fail_closed_interval_validation":true,"preflight_before_auth":true,"normalized_kinds":["collector_open","model_step","retry","compaction","interruption","other"]}`+"\n", ktxVersion, identity, testPluginCapabilities(commit, digest), contract))
+			write(command.Stdout, fmt.Sprintf(`{"ktx_version":%q,"opencode_version":%q,%s,"event_collector_contract":"%s","explicit_session_ownership":true,"serialized_callbacks":true,"complete_interval_lifecycle":true,"epoch_tracking":true,"strict_acknowledgements":true,"exact_model_step_identity":true,"retained_duplicate_callbacks":true,"accepted_model_step_projection":true,"execution_end_required":true,"fail_closed_interval_validation":true,"preflight_before_auth":true,"normalized_kinds":["collector_open","model_step","retry","compaction","interruption","other"]}`+"\n", ktxVersion, identity, testPluginCapabilities(commit, digest), contract))
 			return CommandResult{}, nil
 		}
 		if len(command.Args) > 1 && command.Args[1] == "run" {
@@ -238,7 +238,7 @@ func TestRunnerCacheAwarePhasesIsolationAndFallback(t *testing.T) {
 	task := writeFixture("tools/bench/tasks/task.toml", "id = \"task\"\nprompt = \"do work\"\nminimum_tool_calls = 1\n[scoring]\nkind = \"exact_match\"\nexpected_output = \"done\"\n")
 	auth := writeFixture("auth.json", "{}\n")
 
-	fake := &fakeExecutor{sessions: map[string]string{}, opencodeIdentity: "1.18.5", fullStepUsage: true}
+	fake := &fakeExecutor{sessions: map[string]string{}, opencodeIdentity: "2.6.7", fullStepUsage: true}
 	runner := &Runner{Executor: fake, Now: func() time.Time { return time.Date(2026, 7, 15, 12, 0, 0, 0, time.UTC) }, PID: 29, ResolvePrice: testPriceResolver, ResolveCacheCapability: func(CacheCapabilityRequest) CacheCapability {
 		return CacheCapability{Supported: true, Source: "provider_adapter"}
 	}}
@@ -287,7 +287,7 @@ func TestRunnerCacheAwarePhasesIsolationAndFallback(t *testing.T) {
 		if attempt.CacheControl == nil || attempt.CacheControl.Mode != "isolated" || attempt.CacheControl.Source != "provider_adapter" {
 			t.Fatalf("cache metadata = %#v", attempt.CacheControl)
 		}
-		if attempt.CacheControl.Phase != attempt.Role || attempt.CacheControl.ExecutionOrder == 0 || attempt.CacheControl.Model != "openai/test" || attempt.CacheControl.Provider != "openai" || attempt.CacheControl.Variant != "high" || attempt.CacheControl.RuntimeVersion != "1.18.5" || attempt.CacheControl.IdleGapMS != 0 {
+		if attempt.CacheControl.Phase != attempt.Role || attempt.CacheControl.ExecutionOrder == 0 || attempt.CacheControl.Model != "openai/test" || attempt.CacheControl.Provider != "openai" || attempt.CacheControl.Variant != "high" || attempt.CacheControl.RuntimeVersion != "2.6.7" || attempt.CacheControl.IdleGapMS != 0 {
 			t.Fatalf("incomplete cache metadata = %#v", attempt.CacheControl)
 		}
 		if prior := seenHashes[attempt.Side]; prior != "" && prior != attempt.CacheControl.NamespaceSHA256 {
@@ -339,7 +339,7 @@ func TestRunnerCacheAwarePhasesIsolationAndFallback(t *testing.T) {
 		t.Fatalf("headline phase = %v", summary["headline_phase"])
 	}
 	summaryCache := summary["cache_control"].(*CacheControlManifest)
-	if summaryCache.Model != "openai/test" || summaryCache.Provider != "openai" || summaryCache.Variant != "high" || summaryCache.RuntimeVersion != "1.18.5" {
+	if summaryCache.Model != "openai/test" || summaryCache.Provider != "openai" || summaryCache.Variant != "high" || summaryCache.RuntimeVersion != "2.6.7" {
 		t.Fatalf("summary cache metadata = %#v", summaryCache)
 	}
 	if summary["pipelines"].(map[string]any)[Baseline].(map[string]any)["sample_classification"] != "exploratory" {
@@ -350,7 +350,7 @@ func TestRunnerCacheAwarePhasesIsolationAndFallback(t *testing.T) {
 		t.Fatalf("validation report=%#v err=%v", report, err)
 	}
 
-	observedFake := &fakeExecutor{sessions: map[string]string{}, opencodeIdentity: "1.18.5"}
+	observedFake := &fakeExecutor{sessions: map[string]string{}, opencodeIdentity: "2.6.7"}
 	observedRunner := &Runner{Executor: observedFake, Now: runner.Now, PID: 30, ResolvePrice: testPriceResolver}
 	observedDir, _, code, err := observedRunner.Compare(context.Background(), CompareOptions{
 		Model: "openai/test", TaskFile: task, TargetValid: 1, MaxAttempts: 6, Warmup: 1, CacheControl: "auto",
@@ -366,7 +366,7 @@ func TestRunnerCacheAwarePhasesIsolationAndFallback(t *testing.T) {
 		t.Fatalf("observed metadata = %#v", observed[0].CacheControl)
 	}
 
-	timeoutFake := &fakeExecutor{sessions: map[string]string{}, opencodeIdentity: "1.18.5", timeoutFirst: true, fullStepUsage: true}
+	timeoutFake := &fakeExecutor{sessions: map[string]string{}, opencodeIdentity: "2.6.7", timeoutFirst: true, fullStepUsage: true}
 	timeoutRunner := &Runner{Executor: timeoutFake, Now: runner.Now, PID: 32, ResolvePrice: testPriceResolver}
 	_, _, code, err = timeoutRunner.Compare(context.Background(), CompareOptions{
 		Model: "openai/test", TaskFile: task, TargetValid: 1, MaxAttempts: 6, Warmup: 1, CacheControl: "auto",
@@ -431,7 +431,7 @@ func TestRunnerCompareKeepsValidRejectedCostGuardAsSuccess(t *testing.T) {
 	candidate := writeFixture("tools/bench/pipelines/candidate.toml", "[pipeline.default]\nstages = [\"head:1\"]\n")
 	task := writeFixture("tools/bench/tasks/task.toml", "id = \"task\"\nprompt = \"do work\"\nminimum_tool_calls = 1\n[scoring]\nkind = \"exact_match\"\nexpected_output = \"done\"\n")
 	auth := writeFixture("auth.json", "{}\n")
-	fake := &fakeExecutor{sessions: map[string]string{}, opencodeIdentity: "1.18.5", fullStepUsage: true, candidateInput: 100}
+	fake := &fakeExecutor{sessions: map[string]string{}, opencodeIdentity: "2.6.7", fullStepUsage: true, candidateInput: 100}
 	runner := &Runner{Executor: fake, Now: func() time.Time { return time.Date(2026, 8, 10, 12, 0, 0, 0, time.UTC) }, PID: 41, ResolvePrice: testPriceResolver}
 	directory, summary, code, err := runner.Compare(context.Background(), CompareOptions{
 		Model: "openai/test", Variant: "high", TaskFile: task, TargetValid: 1, MaxAttempts: 4, Warmup: 0, WarmupSet: true, CacheControl: "observed",
@@ -697,8 +697,8 @@ func TestValidateLocalCollectorSourceAcceptsCurrentSource(t *testing.T) {
 
 func TestBenchcontractDeclarationsIgnoreAlignmentAndNeighbors(t *testing.T) {
 	source := []byte(`const (
-	ContractVersion = "opencode-event-v3"
-	LegacyContractVersion     = "opencode-event-v1"
+	ContractVersion = "opencode-event-v4"
+	AnotherContractVersion    = "opencode-event-v1"
 	CollectorRequired	=     "required" // benchmark mode
 )
 `)
@@ -748,8 +748,8 @@ func TestPreflightLocalSourceMismatchPreventsDockerCommands(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write("Dockerfile.benchmark", "ARG OPENCODE_VERSION="+benchcontract.RuntimeVersion+"\nARG KTX_COMMIT\nRUN go build -ldflags=-X=github.com/jgabor/ktx/internal/version.Commit=x\nRUN --network=none opencode plugin --global "+benchcontract.PluginSpec+" </dev/null\nENTRYPOINT [\"/usr/local/bin/ktx\", \"bench\", \"agent\"]\n")
-	write(filepath.Join(filepath.FromSlash(benchcontract.PluginSourceDir), "server.ts"), `["telemetry", "collector-open"] ["telemetry", "event-record"] eventQueue.then next.catch(() => undefined)`)
+	write("Dockerfile.benchmark", "ARG OPENCODE_VERSION="+benchcontract.RuntimeVersion+"\nARG KTX_COMMIT\nRUN go build -ldflags=-X=github.com/jgabor/ktx/internal/version.Commit=x\nRUN echo '{\"plugins\":[\""+benchcontract.PluginSpec+"\"]}'\nENTRYPOINT [\"/usr/local/bin/ktx\", \"bench\", \"agent\"]\n")
+	write(filepath.FromSlash(benchcontract.PluginSources["collector.ts"]), `["telemetry", "collector-open"] ["telemetry", "event-record"] "session.step.ended" "session.execution.succeeded"`)
 	write(filepath.Join("internal", "db", "schema.go"), "runtime_event_intervals runtime_events model_step_classification contradiction_count")
 	write(filepath.Join("internal", "benchcontract", "contract.go"), `const (
 	ContractVersion = "wrong"

@@ -19,21 +19,19 @@ var testCommit = strings.Repeat("a", 40)
 // writeTestPluginSource gives a fixture checkout the OpenCode package files
 // the benchmark image installs and returns their content hash.
 func writeTestPluginSource(root string) (string, error) {
-	directory := filepath.Join(root, filepath.FromSlash(benchcontract.PluginSourceDir))
-	if err := os.MkdirAll(directory, 0o755); err != nil {
-		return "", err
-	}
-	files := map[string]string{"package.json": `{"name":"` + benchcontract.PluginPackage + `"}` + "\n", "server.ts": "export default async () => ({})\n"}
-	for name, content := range files {
-		path := filepath.Join(directory, name)
+	for name, source := range benchcontract.PluginSources {
+		path := filepath.Join(root, filepath.FromSlash(source))
 		if _, err := os.Stat(path); err == nil {
 			continue
 		}
-		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			return "", err
+		}
+		if err := os.WriteFile(path, []byte("// "+name+"\n"), 0o644); err != nil {
 			return "", err
 		}
 	}
-	return benchcontract.PluginFilesSHA256(directory, benchcontract.PluginFiles)
+	return benchcontract.PluginSourceSHA256(root)
 }
 
 // testPluginCapabilities renders the plugin identity fields of an image's
@@ -182,7 +180,7 @@ func TestValidateBenchmarkCapabilitiesPluginIdentity(t *testing.T) {
 		KTXCommit: testCommit, PluginCommit: testCommit, PluginPackage: benchcontract.PluginPackage, PluginSHA256: strings.Repeat("c", 64),
 		Plugins: []string{benchcontract.PluginSpec}, ExplicitSessionOwnership: true, SerializedCallbacks: true, CompleteIntervalLifecycle: true,
 		EpochTracking: true, StrictAcknowledgements: true, ExactModelStepIdentity: true, RetainedDuplicateCallbacks: true,
-		AcceptedModelStepProjection: true, CallbackQueueContinuation: true, FailClosedIntervalValidation: true, PreflightBeforeAuth: true,
+		AcceptedModelStepProjection: true, ExecutionEndRequired: true, FailClosedIntervalValidation: true, PreflightBeforeAuth: true,
 		NormalizedKinds: []string{"collector_open", "model_step", "retry", "compaction", "interruption", "other"},
 	}
 	for _, tc := range []struct {

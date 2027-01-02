@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-const currentContractSHA256 = "ae0d226d47f5fc0789070faf05f5039a7d7ef606629629c0cde75dca06b24f7d"
+const currentContractSHA256 = "7f97ded4049d7970173059b433bf4fb97d734031556708b3f6e881e590a92a5b"
 
 // The example config is a documented contract, including its routes, so every
 // change to it has to be acknowledged here.

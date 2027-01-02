@@ -2,11 +2,58 @@ package cli
 
 import (
 	"bytes"
+	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/jgabor/ktx/internal/config"
+	"github.com/jgabor/ktx/internal/pipeline"
+	"github.com/jgabor/ktx/internal/pipeline/stages"
 )
+
+// The example lists every built-in stage, and each setting it shows disabled
+// must work when a user turns it on.
+func TestExampleConfigShowsWorkingFeatures(t *testing.T) {
+	example := readDocumentationFile(t, filepath.Join(repositoryRoot(t), "ktx.example.toml"))
+	for _, name := range stages.BuiltinStageNames() {
+		if !regexp.MustCompile(`(?m)^#   ` + regexp.QuoteMeta(name) + `[ :]`).MatchString(example) {
+			t.Errorf("ktx.example.toml does not list the %s stage", name)
+		}
+	}
+
+	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	if err := os.MkdirAll(filepath.Join(dir, "ktx"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	enabled := regexp.MustCompile(`(?m)^#([^ \n])`).ReplaceAllString(example, "$1")
+	if enabled == example {
+		t.Fatal("ktx.example.toml shows no disabled settings")
+	}
+	if err := os.WriteFile(filepath.Join(dir, "ktx", "ktx.toml"), []byte(enabled), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := config.LoadLogs(); err != nil {
+		t.Fatal(err)
+	}
+	registry := pipeline.NewRegistry()
+	stages.RegisterBuiltins(registry)
+	for name, profile := range cfg.Profiles {
+		for _, token := range profile.Stages {
+			if _, ok, err := registry.Lookup(token); !ok || err != nil {
+				t.Errorf("profile %s: stage %q: found %v, error %v", name, token, ok, err)
+			}
+		}
+	}
+}
 
 func TestPipelineContractDocumentationMatchesBehavior(t *testing.T) {
 	root := repositoryRoot(t)

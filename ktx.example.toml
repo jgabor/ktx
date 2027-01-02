@@ -3,16 +3,37 @@
 # Copy to $XDG_CONFIG_HOME/ktx/ktx.toml (or ~/.config/ktx/ktx.toml) and edit.
 # Without a config file, ktx passes output through unchanged.
 #
-# Every stage, route field, and setting:
-# https://github.com/jgabor/ktx/blob/main/docs/guides/pipelines.md
+# Lines that start with "#" and no space are settings you can turn on.
+# Details: https://github.com/jgabor/ktx/blob/main/docs/guides/pipelines.md
 
-# Used when no route matches. Stages run in order. The last one is lossy: it
-# keeps the first 100 and last 50 lines.
+# Built-in stages. These keep the text:
+#
+#   unwrap-result     Take the text out of a recognized tool result envelope
+#   json-compact      Compact output that is all JSON or NDJSON
+#   json-block        Compact JSON blocks inside other text
+#   strip-ansi        Remove ANSI escape sequences
+#   dedup-blank       Collapse repeated blank lines
+#   normalize         Fix line endings and trailing whitespace
+#
+# These drop text:
+#
+#   head:N            Keep the first N lines
+#   truncate:N        Keep the first N bytes
+#   keep-ends:N:M     Keep the first N and last M lines
+#   grep:REGEX        Keep matching lines
+#   grep-v:REGEX      Drop matching lines
+#   token-budget:N    Keep about N tokens
+#   replace:REGEX::S  Replace matches with S, or remove them if S is empty
+
+# Used when no route matches. Stages run in order.
 [pipeline.default]
 stages = ["unwrap-result", "json-compact", "strip-ansi", "dedup-blank", "normalize", "keep-ends:100:50"]
 
 # Add a hint to compressed output so the agent can fetch the original.
 recover_footer = true
+
+# Time limit for the hook.
+#timeout = "2s"
 
 # Leaves output unchanged.
 [pipeline.passthrough]
@@ -23,8 +44,35 @@ stages = []
 tool = "view_image"
 profile = "passthrough"
 
-# Keep agent instruction files whole:
+# Keep agent instruction files whole.
+#[[route]]
+#command_regex = '(AGENTS|CLAUDE|SKILL)\.md'
+#profile = "passthrough"
+
+# Compact the JSON in a command that mixes it with text.
+#[pipeline.json-block]
+#stages = ["json-block"]
+#recover_footer = false
 #
-# [[route]]
-# command_regex = '(AGENTS|CLAUDE|SKILL)\.md'
-# profile = "passthrough"
+#[[route]]
+#command_prefix = "example-tool report"
+#profile = "json-block"
+
+# Show only part of successful diffs.
+#[pipeline.git-diff]
+#stages = ["strip-ansi", "keep-ends:50:10"]
+#
+#[[route]]
+#command_prefix = "git"
+#subcommand = "diff"
+#exit_status = "success"
+#profile = "git-diff"
+
+# Your own stage: a command that reads stdin and writes stdout.
+#[[plugin]]
+#name = "redact"
+#command = "/absolute/path/to/redact"
+
+# Log to a file when ktx cannot open its database.
+#[logs]
+#level = "error"

@@ -1,6 +1,6 @@
 # ktx Architecture
 
-Conceptual architecture for ktx. This document describes **what the system is for**, **how its parts relate**, and the unresolved architectural questions. Work lives in [`TODO.md`](TODO.md).
+Conceptual architecture for ktx. This document describes **what the system is for**, **how its parts relate**, and the unresolved architectural questions. Work lives in [`TODO.md`](TODO.md), and settled choices in [`docs/decisions.md`](docs/decisions.md).
 
 ---
 
@@ -14,6 +14,14 @@ The architecture serves two audiences at once:
 - **The agent-native developer** — inspectable records, reversible compression, and a benchmark number that can be cited and disputed.
 
 Compression is the demonstrator. Measurement is the contract. The benchmark is the headline. ktx wins by dispatching the right strategy, recording what happened, and proving savings and cost.
+
+### Direction
+
+Make every coding agent measurable and cheaper, by being the boring CLI any agent runtime adopts. The aim is for `ktx bench` to be the standard benchmark for agent cost, and for the benchmark to outlive the binary.
+
+The hard tension is surface against depth. A stable CLI that any runtime can adopt limits how clever one algorithm can be, so ktx will not be the best compressor in every category. It accepts that price to be the best at dispatching.
+
+ktx should earn trust rather than delight: precise, and invisible until needed. Write plainly, in short sentences, with numbers instead of adjectives and no marketing language.
 
 ---
 
@@ -123,6 +131,8 @@ The diagrams above use five nouns that build on each other. In order from outerm
 | **Stage**   | A single bytes-in → bytes-out → error-or-nil transform. Stages are the atoms a profile is built from. The runner enforces the conservative-on-failure contract around every stage; stage authors cannot violate it. Built-in Go stages and external subprocess stages share the same `Stage` interface.                                                                          | `strip-ansi` (no arg), `head:100` (arg = line count), `token-budget:2000`, `grep:^error:`                                                                         | Go package `internal/pipeline/stages`; also any command addressable via a `[[plugin]]` block |
 | **Plugin**  | A user-registered external stage: a shell command ktx spawns with input on stdin and output on stdout. Plugins are registered after built-ins, so a plugin named `head` shadows the built-in `head` (last-writer-wins); removing the block restores the built-in. A plugin is just another stage from the runner's perspective — the only difference is _how it got registered_. | `[[plugin]] name="myf", command="/usr/local/bin/myf", description="custom filter"`                                                                                | `ktx.toml` `[[plugin]]` blocks; managed via `ktx plugin add/list/remove`                     |
 
+**Raw output** means tool output exactly as the tool produced it, before any ktx compression.
+
 **Observe** — Capture what the agent (or its tools) produced: command output, tool payloads, file reads, static instructions, session history.
 
 **Classify** — Select a configured profile from supported tool-call metadata, preserving the default when no route matches. The router wins; individual algorithms are interchangeable behind it.
@@ -213,7 +223,7 @@ Evaluates ordered route rules over tool-call metadata and selects a pipeline pro
 
 Executes an ordered sequence of transformation stages—built-in, configured, or external—producing compressed output and failure semantics when a stage cannot run safely.
 
-Reusable recipes are stage-only lists that expand in place within a profile. Routes and profile settings stay in the main configuration, and the runner still sees one linear stage sequence, not nested pipelines or universal preprocessing.
+Planned recipes are reusable stage-only lists that expand in place within a profile. Routes and profile settings stay in the main configuration, and the runner will still see one linear stage sequence, not nested pipelines or universal preprocessing.
 
 ### Reversibility
 

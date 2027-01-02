@@ -20,6 +20,10 @@ and turn on compression.
 [Benchmarks](benchmarks.md) holds the measured results and the commands that
 regenerate them.
 
+## Decisions
+
+[Decisions](decisions.md) lists the choices that still apply, and why.
+
 ## Reference
 
 | Page                                                                      | What it defines                                       |

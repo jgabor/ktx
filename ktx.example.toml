@@ -1,164 +1,30 @@
-# ktx.example.toml
+# ktx configuration example
 #
 # Copy to $XDG_CONFIG_HOME/ktx/ktx.toml (or ~/.config/ktx/ktx.toml) and edit.
-# Without a config file, ktx passes output through unchanged. This example turns
-# compression on.
+# Without a config file, ktx passes output through unchanged.
 #
-# Stages run in order, each on the previous stage's output. A failing stage (such
-# as a bad regex) or an unknown one is skipped. Failed calls are never compressed.
+# Every stage, route field, and setting:
+# https://github.com/jgabor/ktx/blob/main/docs/guides/pipelines.md
 
-# ── Diagnostic logging ───────────────────────────────────────────────
-#
-# File logging is off without a [logs] section, and is separate from stderr.
-# level is required: debug, info, warn, error, or off. path must be absolute;
-# the default is $XDG_STATE_HOME/ktx/ktx.log, or ~/.local/state/ktx/ktx.log.
-#
-# Records contain sensitive paths. Writing is best-effort.
-#
-# [logs]
-# level = "error"
-# path = "/absolute/path/to/ktx.log"
-
+# Used when no route matches. Stages run in order. The last one is lossy: it
+# keeps the first 100 and last 50 lines.
 [pipeline.default]
-
-# Time limit for ktx hook. Default 2s.
-timeout = "2s"
-
-# Adds a one-line hint to compressed output so the agent can fetch the original
-# with `ktx read <source_id>`. Off by default.
-recover_footer = true
-
-# Stages. These keep the result text:
-#
-#   unwrap-result     Take the text out of recognized Kagi, Context7, and Codex
-#                     webrun JSON. Anything else passes through. Put it first.
-#   json-compact      Remove insignificant whitespace from one JSON value, or
-#                     from NDJSON with one value per line.
-#   json-block        Compact JSON objects and arrays on their own lines inside
-#                     other text.
-#   strip-ansi        Remove ANSI escape sequences.
-#   dedup-blank       Collapse consecutive blank lines to one.
-#   normalize         Use \n line endings and trim trailing whitespace; preserve leading/trailing blank lines.
-#
-# These drop content:
-#
-#   head:N            Keep the first N lines (default 10).
-#   truncate:N        Keep the first N bytes (default 4096), with a marker.
-#   keep-ends:N:M     Keep the first N and last M lines, with a marker.
-#   grep:pattern      Keep matching lines.
-#   grep-v:pattern    Drop matching lines.
-#   token-budget:N    Keep about N tokens (byte-length/4 estimate), ending at a
-#                     newline; cut mid-line if none exists. Adds a marker.
-#   replace:pat::rep  Regex replace. An empty rep removes matches.
-
 stages = ["unwrap-result", "json-compact", "strip-ansi", "dedup-blank", "normalize", "keep-ends:100:50"]
 
-# Other recipes. Use one `stages` line per profile.
-#
-# # Noise removal only:
-# stages = ["strip-ansi", "dedup-blank", "normalize"]
-#
-# # JSON or NDJSON:
-# stages = ["json-compact", "strip-ansi", "dedup-blank", "normalize"]
-#
-# # Larger savings, but the middle and end can be lost:
-# stages = ["strip-ansi", "dedup-blank", "normalize", "head:30"]
-#
-# # Narrow window with a token budget:
-# stages = ["strip-ansi", "dedup-blank", "normalize", "keep-ends:50:20", "token-budget:2000"]
-#
-# # Build logs without debug lines:
-# stages = ["strip-ansi", "dedup-blank", "normalize", "grep-v:^debug:", "keep-ends:100:50"]
-#
-# # Shorten a repeated path prefix:
-# stages = ["strip-ansi", "normalize", "replace:/home/user/project/::./", "head:50"]
+# Add a hint to compressed output so the agent can fetch the original.
+recover_footer = true
 
-# Keep image output unchanged.
+# Leaves output unchanged.
 [pipeline.passthrough]
 stages = []
-recover_footer = false
 
+# Routes send matching calls to a profile. The first match wins.
 [[route]]
 tool = "view_image"
 profile = "passthrough"
 
-# JSON profiles drop nothing, so they need no hint. Keep recover_footer on for
-# any profile that drops content or runs an external plugin.
-[pipeline.json-compact]
-stages = ["json-compact"]
-recover_footer = false
-
-# Not routed by default. Select it for commands that mix JSON and text.
-[pipeline.json-block]
-stages = ["json-block"]
-recover_footer = false
-
-[[route]]
-tool = "todowrite"
-profile = "json-compact"
-
-# ── External plugin stages ───────────────────────────────────────────
-#
-# A script that reads the stage input on stdin and writes output to stdout. A
-# non-zero exit keeps the input. Use its name in `stages`.
-#
-# [[plugin]]
-# name = "redact-secrets"
-# command = "/home/user/scripts/redact.sh"
-# description = "strip API keys and tokens from output"
-
-# ── Routes ───────────────────────────────────────────────────────────
-#
-# The first [[route]] whose fields all match wins, so put specific routes first.
-# Empty fields match anything. Without a match, ktx uses [pipeline.default].
-#
-#   tool            Exact tool name, such as "bash" or "read".
-#   command_prefix  Prefix of the command string.
-#   command_regex   Go regular expression matched anywhere in the command, such
-#                   as 'AGENTS\.md'. It does not parse shell syntax. Needs a ktx
-#                   newer than v0.3.0; older versions reject the whole file.
-#   subcommand      First non-flag token after the program, such as "log" in
-#                   "git --no-pager log".
-#   exit_status     "success", "failure", or "any" (default, includes unknown).
-#   profile         Required. An existing [pipeline.<name>].
-#
-# Outcomes: is_error=false is explicit success, is_error=true is
-# explicit failure, and anything else is unknown. exit_code is diagnostic only.
-# Sources:
-#   OpenCode 1.18.5 and 2.x: terminal error, shell exit, or completed result
-#     under ktx run; shell exit only in the hook.
-#   Codex 0.144.4: a trusted PostToolUse event is success, whatever its nested
-#     tool_response says.
-#   Claude Code 2.1.304: a trusted PostToolUse event is success, unless it was
-#     interrupted (unknown). Compressed Bash stdout returns through
-#     updatedToolOutput. Use tool = "Bash".
-#   Flat input: is_error is a caller assertion.
-#
-# Keep instruction files whole:
-#
-# [pipeline.full]
-# stages = []
+# Keep agent instruction files whole:
 #
 # [[route]]
 # command_regex = '(AGENTS|CLAUDE|SKILL)\.md'
-# profile = "full"
-#
-# Per git subcommand:
-#
-# [pipeline.git-diff]
-# stages = ["strip-ansi", "keep-ends:50:10"]
-#
-# [[route]]
-# tool = "bash"
-# command_prefix = "git"
-# subcommand = "diff"
-# profile = "git-diff"
-#
-# File reads:
-#
-# [pipeline.freads]
-# stages = ["strip-ansi", "dedup-blank", "normalize", "keep-ends:100:50"]
-#
-# [[route]]
-# tool = "read"
-# profile = "freads"
+# profile = "passthrough"

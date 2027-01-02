@@ -12,14 +12,13 @@ Related pages: [benchmarking](benchmarking.md) tests a configuration,
 
 ```toml
 [pipeline.default]
-timeout = "2s"
-recover_footer = true
 stages = ["unwrap-result", "json-compact", "strip-ansi", "dedup-blank", "normalize", "keep-ends:100:50"]
+recover_footer = true
 ```
 
 This is the configured example in [`ktx.example.toml`](../../ktx.example.toml).
-It is lossy: `keep-ends` drops the middle of long output. Omitted `timeout` is
-`2s`, and omitted `recover_footer` is `false`.
+It is lossy: `keep-ends` drops the middle of long output. `timeout` defaults to
+`2s` and `recover_footer` to `false`. Other profiles inherit both from `default`.
 
 Stages run in order, each on the previous stage's output. Unknown configuration
 keys are rejected, including misspelled selectors. An invalid `[logs]` section

@@ -16,11 +16,6 @@ func TestPipelineContractDocumentationMatchesBehavior(t *testing.T) {
 		[]string{"remove outer blank lines", "characters/4, snap to a newline"},
 	)
 	assertContractText(t,
-		readDocumentationFile(t, filepath.Join(root, "ktx.example.toml")),
-		[]string{"preserve leading/trailing blank lines", "byte-length/4 estimate", "cut mid-line if none exists"},
-		[]string{"strip leading/trailing blank lines", "no mid-line cuts"},
-	)
-	assertContractText(t,
 		readDocumentationFile(t, filepath.Join(root, "internal", "pipeline", "stages", "token_budget.go")),
 		[]string{"estimates tokens from byte length", "can cut mid-line otherwise"},
 		[]string{"four-characters-per-token", "no line is cut mid-way"},
@@ -64,7 +59,6 @@ func TestToolOutcomeContractSurfacesMatchBehavior(t *testing.T) {
 	printHookHelp(&hookHelp)
 	for name, contents := range map[string]string{
 		"help":        hookHelp.String(),
-		"example":     readDocumentationFile(t, filepath.Join(root, "ktx.example.toml")),
 		"runbook":     readDocumentationFile(t, filepath.Join(root, "docs", "guides", "pipelines.md")),
 		"agent-guide": readDocumentationFile(t, filepath.Join(root, ".agents", "skills", "ktx", "references", "pipelines.md")),
 	} {
@@ -83,11 +77,8 @@ func TestLoggingContractSurfacesMatchBehavior(t *testing.T) {
 	printHelp(&help)
 	helpText := help.String()
 	helpText = helpText[strings.Index(helpText, "Logging:"):strings.Index(helpText, "Run 'ktx")]
-	example := readDocumentationFile(t, filepath.Join(root, "ktx.example.toml"))
-	example = example[strings.Index(example, "# ── Diagnostic logging"):strings.Index(example, "[pipeline.default]")]
 	for name, contents := range map[string]string{
 		"help":    helpText,
-		"example": example,
 		"runbook": readDocumentationFile(t, filepath.Join(root, "docs", "guides", "logging.md")),
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -98,7 +89,6 @@ func TestLoggingContractSurfacesMatchBehavior(t *testing.T) {
 		})
 	}
 	assertContractText(t, helpText, []string{"XDG state", "nine typed fields", "no retry", "Unsafe targets"}, nil)
-	assertContractText(t, example, []string{"XDG_STATE_HOME"}, nil)
 
 	runbook := readDocumentationFile(t, filepath.Join(root, "docs", "guides", "logging.md"))
 	for _, field := range []string{

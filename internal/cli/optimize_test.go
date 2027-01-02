@@ -370,7 +370,7 @@ func TestOptimizeShowCannotPromoteGeneratedEvidence(t *testing.T) {
 const optimizeRoutedConfig = "[pipeline.default]\nstages = []\n[pipeline.search]\nstages = ['dedup-blank']\n[pipeline.git-status]\nstages = ['normalize']\n" +
 	"[[route]]\ntool = 'bash'\ncommand_prefix = 'rg'\nprofile = 'search'\n[[route]]\ntool = 'grep'\nprofile = 'search'\n" +
 	"[[route]]\ntool = 'bash'\ncommand_prefix = 'git'\nsubcommand = 'status'\nprofile = 'git-status'\n[[route]]\ntool = 'todowrite'\nprofile = 'search'\n" +
-	"[pipeline.json-block]\nstages = ['json-block']\n[[route]]\ntool = 'bash'\ncommand_prefix = 'npx -y agentera@next prime'\nprofile = 'json-block'\n" +
+	"[pipeline.json-block]\nstages = ['json-block']\n[[route]]\ntool = 'bash'\ncommand_prefix = 'npx -y example@next report'\nprofile = 'json-block'\n" +
 	"[[route]]\ncommand_regex = '(AGENTS|CLAUDE)\\.md'\nprofile = 'search'\n"
 
 // Unreached command, subcommand, and other-tool routes are admitted, and the
@@ -393,7 +393,7 @@ func TestOptimizeUnreachedRoutesScreenUnchanged(t *testing.T) {
 		{Tool: "grep", Input: `{"pattern":"x"}`},
 		{Tool: "bash", Input: `{"command":"git status --short"}`},
 		{Tool: "todowrite", Input: `{}`},
-		{Tool: "bash", Input: `{"command":"npx -y agentera@next prime"}`},
+		{Tool: "bash", Input: `{"command":"npx -y example@next report"}`},
 		{Tool: "bash", Input: `{"command":"cd docs && cat AGENTS.md"}`},
 	}
 	deliver := func(cfg *config.Config, call dbpkg.ToolCall) pipelineExecution {
@@ -444,7 +444,7 @@ func TestOptimizeQualificationCommandMatchesEmbeddedTask(t *testing.T) {
 func TestOptimizeStageAllowlistAppliesToReachableProfiles(t *testing.T) {
 	const routed = "[pipeline.default]\nstages = []\n[pipeline.json-block]\nstages = %s\n[[route]]\ntool = %s\ncommand_prefix = %s\nprofile = 'json-block'\n"
 	for _, tt := range []struct{ name, stages, tool, prefix, outcome, reason string }{
-		{"unreached-builtin", "['json-block', 'keep-ends:2000000:1']", "'bash'", "'npx -y agentera@next prime'", "screened", ""},
+		{"unreached-builtin", "['json-block', 'keep-ends:2000000:1']", "'bash'", "'npx -y example@next report'", "screened", ""},
 		{"unreached-unknown", "['mystery']", "'bash'", "'npx'", "blocked", "invalid_stage_in_unreached_profile"},
 		{"exercised-route", "['json-block']", "'read'", "''", "blocked", "unsupported_stage_not_executed"},
 		{"default-profile", "[]", "'bash'", "'npx'", "blocked", "unsupported_stage_not_executed"},

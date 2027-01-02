@@ -93,6 +93,8 @@ func TestSchemaReadinessContractSurfacesStayConsistent(t *testing.T) {
 		filepath.Join("docs", "guides", "opencode-telemetry.md"),
 		filepath.Join("docs", "reference", "critical-path-performance.md"),
 		filepath.Join("docs", "guides", "pipelines.md"),
+		filepath.Join("docs", "guides", "benchmarking.md"),
+		filepath.Join("docs", "reference", "stats.md"),
 	}
 	for _, relative := range surfaces {
 		contents := strings.ToLower(readDocumentationFile(t, filepath.Join(root, relative)))

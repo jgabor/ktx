@@ -3,20 +3,6 @@
 Offline tables between markers are written by `mage benchResults`, and
 `mage check` fails when they are stale. The other tables are updated by hand.
 
-## Environment
-
-For the timing tables:
-
-| Item         | Value                                             |
-| ------------ | ------------------------------------------------- |
-| CPU          | AMD Ryzen 7 9800X3D, 8 cores, 16 threads          |
-| Memory       | 30 GiB                                            |
-| OS           | Arch Linux, kernel 7.3.9-2-cachyos                |
-| Go           | 1.27.5                                            |
-| CPU governor | `powersave`                                       |
-| Load         | Other work was running, load average about 6 to 9 |
-| Measured     | January 2, 2027                                   |
-
 ## Real use
 
 One user's recorded `Bash` tool calls, 7 days to January 2, 2027.
@@ -141,17 +127,22 @@ mage benchResults
 
 Passing the screen does not show that a configuration is good on real output.
 
-## In-process cost
+## Speed
+
+The results above do not depend on your machine, but these timings do. They were
+measured on an AMD Ryzen 7 9800X3D.
+
+### In-process cost
 
 Microseconds per operation on generated plain text, median of three runs.
 
 | Component                    | 1 KiB | 64 KiB | 1 MiB |
 | ---------------------------- | ----: | -----: | ----: |
-| Parse a hook event           |   4.5 |    132 | 2,178 |
-| Load a config file           |  16.7 |    566 | 8,718 |
-| Route a call                 |   1.3 |   65.3 |   980 |
-| Run a five-stage pipeline    |   2.6 |   70.9 | 1,141 |
-| Store a call in the database | 1,871 |  2,382 | 8,369 |
+| Parse a hook event           |   4.5 |    136 | 2,233 |
+| Load a config file           |  15.9 |    525 | 8,612 |
+| Route a call                 |   1.4 |   64.4 |   975 |
+| Run a five-stage pipeline    |   2.7 |   83.6 | 1,324 |
+| Store a call in the database | 1,608 |  2,347 | 8,308 |
 
 ```bash
 mage componentBench
@@ -159,22 +150,20 @@ mage componentBench
 
 These parts do not add up to the latency of one `ktx hook` process.
 
-## Hook latency
+### Hook latency
 
 One `ktx hook` process per call with a 4 KiB output. Each round starts the given
 number of hooks at once, beside one reader. Median of three runs.
 
 | Hooks at once | p50 ms | p95 ms | Hooks per second | Failures |
 | ------------: | -----: | -----: | ---------------: | -------: |
-|             1 |   10.5 |   10.5 |               65 |       0% |
-|             2 |   15.7 |   15.7 |               98 |       0% |
-|             4 |   20.9 |   26.4 |              130 |       0% |
-|             8 |   36.7 |   51.9 |              153 |       0% |
-|            16 |   62.6 |  100.9 |              158 |       0% |
-|            32 |  103.7 |  179.7 |              170 |       0% |
+|             1 |   10.2 |   10.2 |               67 |       0% |
+|             2 |   15.6 |   15.6 |               99 |       0% |
+|             4 |   20.8 |   26.4 |              129 |       0% |
+|             8 |   31.2 |   51.8 |              154 |       0% |
+|            16 |   59.5 |   97.9 |              161 |       0% |
+|            32 |  104.0 |  178.4 |              172 |       0% |
 
 ```bash
 mage loadBench
 ```
-
-This measures one machine and does not set a latency limit.

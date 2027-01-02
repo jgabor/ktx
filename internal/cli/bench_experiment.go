@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -115,6 +116,10 @@ func runBenchAgent(args []string, opts Options, stdout, stderr io.Writer) int {
 	if variant != "" {
 		model += "#" + variant
 	}
+	if err := importBenchAuth(auth, stderr); err != nil {
+		printError(stderr, usageError("ktx bench agent: %v", err), opts.Format)
+		return ExitUsage
+	}
 	// A private server ends with the run, so the collector ends with it too.
 	command := exec.Command("opencode", "run", "--standalone", "--auto", "--format", format, "-m", model, "--", fs.Arg(0))
 	command.Stdin, command.Stdout, command.Stderr = os.Stdin, stdout, stderr
@@ -222,6 +227,24 @@ func validateBenchAgentCollector(database *dbpkg.DB, env benchcontract.Environme
 	return nil
 }
 
+// importBenchAuth loads a login file written by "opencode auth export", a JSON
+// array. OpenCode reads an auth.json, a JSON object, by itself.
+func importBenchAuth(path string, stderr io.Writer) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("read OpenCode login: %w", err)
+	}
+	if !bytes.HasPrefix(bytes.TrimSpace(data), []byte("[")) {
+		return nil
+	}
+	command := exec.Command("opencode", "auth", "import", "--standalone", path)
+	command.Stdout, command.Stderr = stderr, stderr
+	if err := command.Run(); err != nil {
+		return fmt.Errorf("opencode auth import: %w", err)
+	}
+	return nil
+}
+
 func validateCompleteCollectorInterval(interval *dbpkg.RuntimeEventInterval, env benchcontract.Environment) error {
 	if interval.SessionID != env.SessionID || interval.ID != env.IntervalID || interval.Runtime != benchcontract.Runtime || interval.RuntimeVersion != benchcontract.RuntimeVersion || interval.Source != dbpkg.RuntimeEventSource || interval.ContractVersion != env.Contract {
 		return errors.New("collector provenance mismatch")
@@ -272,7 +295,7 @@ func runBenchCompare(args []string, opts Options, stdout, stderr io.Writer) int 
 	fs.StringVar(&taskID, "task", "", "registered task ID")
 	fs.StringVar(&baseline, "baseline", "", "registered baseline pipeline ID")
 	fs.StringVar(&candidate, "candidate", "", "registered candidate pipeline ID")
-	fs.StringVar(&auth, "auth", "", "OpenCode auth.json")
+	fs.StringVar(&auth, "auth", "", "OpenCode login: auth.json, or a file from `opencode auth export`")
 	fs.StringVar(&image, "image", "ktx-bench", "Docker image")
 	fs.StringVar(&experimentID, "experiment-id", "", "experiment id")
 	fs.StringVar(&format, "format", opts.Format, "json or text")
@@ -461,7 +484,7 @@ func runBenchRank(args []string, opts Options, stdout, stderr io.Writer) int {
 	fs.StringVar(&taskID, "task", "", "registered task ID")
 	fs.StringVar(&candidatesRaw, "candidate", "sanitize,keep-ends-mid,conservative-a,conservative-a-recover,aggressive-head", "comma-separated candidate pipeline IDs")
 	fs.StringVar(&baselineID, "baseline", "passthrough", "registered baseline pipeline ID")
-	fs.StringVar(&auth, "auth", "", "OpenCode auth.json")
+	fs.StringVar(&auth, "auth", "", "OpenCode login: auth.json, or a file from `opencode auth export`")
 	fs.StringVar(&image, "image", "ktx-bench", "Docker image")
 	fs.StringVar(&campaignID, "campaign-id", "", "campaign id")
 	fs.StringVar(&format, "format", opts.Format, "json or text")

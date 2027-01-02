@@ -660,7 +660,7 @@ func TestCompareAttestsCapabilitiesBeforeAuthAndArtifacts(t *testing.T) {
 	capable := &fakeExecutor{sessions: map[string]string{}, opencodeIdentity: benchcontract.RuntimeVersion}
 	runner := &Runner{Executor: capable, ResolvePrice: testPriceResolver}
 	_, _, code, err := runner.Compare(context.Background(), options)
-	if err == nil || !strings.Contains(err.Error(), "auth file not found") || code != 2 || capable.capabilityRuns != 1 || capable.attemptRuns != 0 {
+	if err == nil || !strings.Contains(err.Error(), "login file not found") || code != 2 || capable.capabilityRuns != 1 || capable.attemptRuns != 0 {
 		t.Fatalf("capable code=%d err=%v capabilities=%d attempts=%d", code, err, capable.capabilityRuns, capable.attemptRuns)
 	}
 	if _, err := os.Stat(options.DataDir); !os.IsNotExist(err) {

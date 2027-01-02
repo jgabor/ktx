@@ -534,7 +534,7 @@ func (runner *Runner) prepareStructuralOptions(options *CompareOptions) error {
 
 func (runner *Runner) preparePaidRun(options *CompareOptions) error {
 	if _, err := os.Stat(options.AuthPath); err != nil {
-		return fmt.Errorf("OpenCode auth file not found: %s", options.AuthPath)
+		return fmt.Errorf("OpenCode login file not found: %s; OpenCode 2 writes one with `opencode auth export <provider>`", options.AuthPath)
 	}
 	return nil
 }

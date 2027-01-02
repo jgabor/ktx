@@ -131,14 +131,29 @@ The generic preflight returns before task loading. It needs no auth or model. Wi
 Docker cache. Normal runs preflight automatically before reading auth.
 
 `Dockerfile.benchmark` runs the pinned OpenCode 2 version and installs the ktx
-binary and the `@jgabor/ktx` OpenCode package from one commit. Preflight rejects an
-image that lacks collector support or whose package differs from the binary or
-your checkout. A dirty tree is allowed; the archive records it. Each run resolves
+binary and the OpenCode plugin from one commit: the published plugin with an
+event collector around it. Preflight rejects an image that lacks collector
+support or whose plugin differs from the binary or your checkout. A dirty tree is allowed; the archive records it. Each run resolves
 the image once to its `sha256:` ID and uses it for every attempt.
 
 A plain `docker build` reads the commit from the context's `.git`. Use
 `bench compare --build` in a git worktree, which passes the commit as build
 arguments.
+
+### Login
+
+Live runs need an OpenCode login file. `--auth` names it; the default is
+`~/.local/share/opencode/auth.json`, which OpenCode 1 wrote. OpenCode 2 keeps
+logins in its database, so export the one you need:
+
+```bash
+(umask 077; opencode auth export openai > login.json)
+ktx bench compare --auth login.json ...
+```
+
+The file holds secrets; delete it afterwards. Each attempt starts from the same
+file, so log in again before exporting if the access token would expire during the
+run. ktx does not copy the file into the archive.
 
 ### Options
 
@@ -159,7 +174,9 @@ requires a recorded identity. Preflight validates both.
 `--runtime-config <file.json>` may contain only `provider.openai` with
 `npm: "@ai-sdk/openai"` and the one model named by `--model`. `{env:...}` and
 `{file:...}` references, other settings, plugins, and project `opencode.json` are
-rejected, as are `wellknown` auth entries. The file is retained verbatim, so keep
+rejected, as are exported logins and `wellknown` auth entries.
+[This example](../../tools/bench/fixtures/opencode-model-registration.json) shows
+the format. The file is retained verbatim, so keep
 the archive private. It requires `--cache-control observed` for cache-aware runs.
 
 ### Trial phases and cache control

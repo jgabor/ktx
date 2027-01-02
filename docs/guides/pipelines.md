@@ -298,7 +298,8 @@ ktx optimize --live --model provider/name --format text
 # Optional: --variant name --max-attempts 14..64 --pricing-snapshot prices.json
 ```
 
-This calls a model and can cost money. It needs Docker, OpenCode auth at
+This calls a model and can cost money. It needs Docker, an OpenCode
+[login file](benchmarking.md#login) at
 `$HOME/.local/share/opencode/auth.json`, and a prebuilt `ktx-bench` image running
 the pinned OpenCode 2 version. Optimize never builds an image or picks a model.
 

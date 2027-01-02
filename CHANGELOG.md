@@ -27,6 +27,7 @@
 - **Breaking:** `ktx get`, `compress`, and `decompress` exit 1 instead of 2 when the ID exists but is the wrong kind, and the error names a command that takes it.
 - **Breaking:** `--format text` prints text or is rejected, never JSON. Commands that print only a JSON document reject it.
 - **Breaking:** benchmarks run on OpenCode 2, and archives from earlier releases no longer validate.
+- `ktx bench compare` and `ktx bench rank` accept a login file from `opencode auth export` in `--auth`.
 - Help and the bundled skill recommend `--format text` when an agent only needs to read a result.
 - `ktx config show` reports each profile's timeout and recovery footer setting, including inherited ones.
 

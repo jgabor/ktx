@@ -10,15 +10,16 @@ mage check           # the default target
 mage verify          # the same checks CI runs
 mage opencodePackage # build the OpenCode package in plugins/opencode
 mage replayFixture   # quick offline check of the retained replay fixture
+mage benchResults    # rewrite the offline tables in docs/benchmarks.md
 ```
 
 Without Mage, use `go build -o build/ktx ./cmd/ktx`. A bare
 `go build ./cmd/ktx` drops the binary in the repository root.
 
-| Target        | Runs                                                                                                                                  |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `mage check`  | build, test, schema-readiness verifier tests, generated-adapter gate, OpenCode package tests, vet (also for `GOOS=windows`), and lint |
-| `mage verify` | `mage check`, `govulncheck`, and the portable replay gate                                                                             |
+| Target        | Runs                                                                                                                                                         |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `mage check`  | build, test, schema-readiness verifier tests, generated-adapter gate, OpenCode package tests, benchmark table check, vet (also for `GOOS=windows`), and lint |
+| `mage verify` | `mage check`, `govulncheck`, and the portable replay gate                                                                                                    |
 
 CI runs `mage verify` on every push and pull request. The Windows vet only checks
 that code compiles there; ktx supports Linux only.
@@ -33,10 +34,9 @@ Mage resolves `node` and `bun` before it isolates a run. Set `KTX_TEST_NODE` or
 `KTX_TEST_BUN` to an absolute path to pick a specific executable.
 
 Tests run the OpenCode package's `plugins/opencode/server.ts` from the checkout,
-on Node and on Bun. The binary does not embed it. Benchmarks load a frozen copy,
-`tools/bench/opencode-plugin`, whose content hash is part of the benchmark
-identity. The binary embeds that copy so `ktx optimize --live` works without a
-checkout, and never installs it.
+on Node and on Bun. Benchmarks run the same file with a small event collector,
+`tools/bench/opencode-plugin`, around it. The binary embeds both so
+`ktx optimize --live` works without a checkout, and never installs them.
 
 ### Database isolation
 

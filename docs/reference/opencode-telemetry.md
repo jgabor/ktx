@@ -124,13 +124,15 @@ exit result. Success means the printed text matches the stored original.
 The benchmark image runs the pinned OpenCode 2 version. Benchmark collection is
 strict where ordinary telemetry fails open:
 
-- Every callback is serialized and gets a strictly increasing global ordinal.
-  Gaps or backwards ordinals fail the callback.
+- Events are stored one at a time, each with the next global ordinal. Gaps or
+  backwards ordinals fail.
+- An attempt is complete only when every session that took a model step recorded
+  its successful end after the last step.
 - An exact duplicate succeeds without a second measurement. A conflicting one
   keeps the first and makes the interval incomplete.
-- Missing or malformed required measurements are stored, but the callback fails.
-- Ownership, acknowledgement, and persistence failures are errors. A retry sends
-  the original payload and observation time.
+- Missing or malformed required measurements are stored, but the event fails.
+- Ownership, acknowledgement, and persistence failures are errors. Recording
+  stops at the first failure, which leaves the attempt incomplete.
 
 ## Cache observability
 

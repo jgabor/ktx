@@ -39,19 +39,17 @@ func TestOpencodeEnvelopeLocalCLI(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(config, "ktx.toml"), []byte("[pipeline.default]\nstages = [\"json-compact\"]\nrecover_footer = false\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			plugin := filepath.Join(root, "ktx.ts")
-			if err := os.WriteFile(plugin, []byte(testjs.OpenCode1Server(t)), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			testjs.WriteOpenCodePlugins(t, root)
 			want := input
 			if input != "" && input != "unchanged" {
 				want = `{"hello":"world"}`
 			}
-			driver := `import plugin from ` + strconv.Quote(plugin) + `
-const hooks: any = await plugin({} as any)
-const output = {title:"original title", metadata:{kept:true}, output:` + strconv.Quote(input) + `}
-await hooks["tool.execute.after"]({tool:"read",sessionID:"ses_local",callID:"call_local",args:{}},output)
-if (output.output !== ` + strconv.Quote(want) + ` || output.title !== "original title" || output.metadata.kept !== true) throw new Error(JSON.stringify(output))
+			driver := `import plugin from "./server.ts"
+import host from "./host.ts"
+const hooks = await host(plugin)
+const output = await hooks.tool(` + strconv.Quote(input) + `, "read")
+if (output !== ` + strconv.Quote(want) + `) throw new Error(output)
+await hooks.cleanup()
 console.log("delivery verified")
 `
 			path := filepath.Join(root, "driver.ts")

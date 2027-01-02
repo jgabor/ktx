@@ -153,7 +153,7 @@ func prepareWorkspace(repositoryRoot, workspace, mode string, corpusFiles []stri
 				return nil, fmt.Errorf("refusing to mount non-fixture corpus file: %s", name)
 			}
 			source := filepath.Join(repositoryRoot, "tools", "bench", "corpus", name)
-			if err := mountReadFixture(source, filepath.Join(destination, name), name); err != nil {
+			if err := copyTreeFile(source, filepath.Join(destination, name)); err != nil {
 				return nil, err
 			}
 			copied = append(copied, filepath.ToSlash(filepath.Join("tools", "bench", "corpus", name)))
@@ -167,7 +167,7 @@ func prepareWorkspace(repositoryRoot, workspace, mode string, corpusFiles []stri
 				return true
 			}
 			answerKeys := []string{
-				"docs/guides/pipelines.md", "tools/bench/tasks", "tools/bench/corpus/MANIFEST.json",
+				"docs/guides/benchmarking.md", "tools/bench/tasks", "tools/bench/corpus/MANIFEST.json",
 				"internal/experiment/corpus.go", "internal/experiment/experiment_test.go", "internal/experiment/testdata",
 			}
 			for _, key := range answerKeys {

@@ -1,8 +1,8 @@
 package cli
 
 import (
+	"bytes"
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -22,6 +22,7 @@ import (
 	"github.com/jgabor/ktx/internal/config"
 	dbpkg "github.com/jgabor/ktx/internal/db"
 	"github.com/jgabor/ktx/internal/experiment"
+	telemetryopencode "github.com/jgabor/ktx/internal/telemetry/opencode"
 	"github.com/jgabor/ktx/internal/version"
 )
 
@@ -36,18 +37,17 @@ func runBenchAgent(args []string, opts Options, stdout, stderr io.Writer) int {
 		if err != nil {
 			fmt.Fprintln(stdout, "opencode\tmissing")
 		} else {
-			fmt.Fprintf(stdout, "opencode\t%s\n", strings.TrimSpace(string(output)))
+			fmt.Fprintf(stdout, "opencode\t%s\n", telemetryopencode.VersionFromCLI(string(output)))
 		}
 		return ExitOK
 	}
 	fs := flag.NewFlagSet("ktx bench agent", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	var model, format, variant, followup string
+	var model, format, variant string
 	fs.StringVar(&model, "model", os.Getenv("MODEL"), "model id (provider/name)")
 	fs.StringVar(&model, "m", os.Getenv("MODEL"), "model id (provider/name)")
 	fs.StringVar(&variant, "variant", os.Getenv("MODEL_VARIANT"), "model variant (e.g. high)")
 	fs.StringVar(&format, "format", "json", "OpenCode output format")
-	fs.StringVar(&followup, "followup", "", "same-session second prompt for an owned read-description benchmark")
 	if err := fs.Parse(args); err != nil || model == "" || len(fs.Args()) != 1 {
 		if err == nil {
 			err = errors.New("usage: ktx bench agent -m <model> <prompt>")
@@ -58,11 +58,6 @@ func runBenchAgent(args []string, opts Options, stdout, stderr io.Writer) int {
 	collectorEnv, collectorPresent, err := benchcontract.ReadEnvironment()
 	if err != nil {
 		printError(stderr, usageError("ktx bench agent: %v", err), opts.Format)
-		return ExitUsage
-	}
-	readTreatment := os.Getenv(benchcontract.ReadDescriptionEnv)
-	if (followup != "" && readTreatment == "") || (readTreatment != "" && (!collectorPresent || format != "json" || model != "openai/gpt-6-luna" || variant != "high" || (readTreatment != experiment.Baseline && readTreatment != experiment.Candidate))) {
-		printError(stderr, usageError("ktx bench agent: read-description turns require the owned JSON benchmark with openai/gpt-6-luna/high"), opts.Format)
 		return ExitUsage
 	}
 	var collectorDB *dbpkg.DB
@@ -118,20 +113,17 @@ func runBenchAgent(args []string, opts Options, stdout, stderr io.Writer) int {
 			return ExitUsage
 		}
 	}
-	opencodeArgs := []string{"run", "--format", format, "-m", model}
 	if variant != "" {
-		opencodeArgs = append(opencodeArgs, "--variant", variant)
+		model += "#" + variant
 	}
-	opencodeArgs = append(opencodeArgs, fs.Arg(0))
-	command := exec.Command("opencode", opencodeArgs...)
+	if err := importBenchAuth(auth, stderr); err != nil {
+		printError(stderr, usageError("ktx bench agent: %v", err), opts.Format)
+		return ExitUsage
+	}
+	// A private server ends with the run, so the collector ends with it too.
+	command := exec.Command("opencode", "run", "--standalone", "--auto", "--format", format, "-m", model, "--", fs.Arg(0))
 	command.Stdin, command.Stdout, command.Stderr = os.Stdin, stdout, stderr
-	runErr := error(nil)
-	if readTreatment != "" {
-		runErr = runReadDescriptionTurns(opencodeArgs, followup, benchcontract.ReadDescriptionDir, stdout, stderr)
-	} else {
-		runErr = command.Run()
-	}
-	if err := runErr; err != nil {
+	if err := command.Run(); err != nil {
 		var exitError *exec.ExitError
 		if errors.As(err, &exitError) {
 			if collectorDB != nil {
@@ -182,26 +174,10 @@ func printBenchAgentCapabilities(format string, stdout, stderr io.Writer) int {
 		printError(stderr, internalError("ktx bench agent capabilities: opencode --version: %v", err), format)
 		return ExitInternal
 	}
-	opencodeVersion := strings.TrimSpace(string(output))
+	opencodeVersion := telemetryopencode.VersionFromCLI(string(output))
 	plugin, err := installedBenchPluginIdentity()
 	if err != nil {
 		printError(stderr, internalError("ktx bench agent capabilities: read OpenCode plugin identity: %v", err), format)
-		return ExitInternal
-	}
-	binaryPath, err := os.Executable()
-	if err != nil {
-		printError(stderr, internalError("ktx bench agent capabilities: %v", err), format)
-		return ExitInternal
-	}
-	binary, err := os.Open(binaryPath)
-	if err != nil {
-		printError(stderr, internalError("ktx bench agent capabilities: %v", err), format)
-		return ExitInternal
-	}
-	binaryDigest := sha256.New()
-	_, hashErr := io.Copy(binaryDigest, binary)
-	if err := errors.Join(hashErr, binary.Close()); err != nil {
-		printError(stderr, internalError("ktx bench agent capabilities: %v", err), format)
 		return ExitInternal
 	}
 	capabilities := map[string]any{
@@ -210,16 +186,14 @@ func printBenchAgentCapabilities(format string, stdout, stderr io.Writer) int {
 		"opencode_plugin_package": plugin.PluginPackage, "opencode_plugin_commit": plugin.PluginCommit,
 		"opencode_plugin_sha256": plugin.PluginSHA256, "opencode_plugins": plugin.Plugins,
 		"event_collector_contract": benchcontract.ContractVersion, "explicit_session_ownership": true,
-		"read_description_treatment": benchcontract.ReadDescriptionTreatment,
-		"ktx_binary_sha256":          fmt.Sprintf("%x", binaryDigest.Sum(nil)),
-		"serialized_callbacks":       true, "complete_interval_lifecycle": true, "epoch_tracking": true,
+		"serialized_callbacks": true, "complete_interval_lifecycle": true, "epoch_tracking": true,
 		"strict_acknowledgements": true, "exact_model_step_identity": true,
-		"retained_duplicate_callbacks": true, "accepted_model_step_projection": true, "callback_queue_continuation": true,
+		"retained_duplicate_callbacks": true, "accepted_model_step_projection": true, "execution_end_required": true,
 		"fail_closed_interval_validation": true, "preflight_before_auth": true,
 		"normalized_kinds": []string{"collector_open", "model_step", "retry", "compaction", "interruption", "other"},
 	}
 	if format == FormatText {
-		fmt.Fprintf(stdout, "ktx=%s opencode=%s contract=%s ktx_commit=%s ktx_commit_modified=%t opencode_plugin_commit=%s opencode_plugin_sha256=%s opencode_plugins=%s explicit_session_ownership=true serialized_callbacks=true complete_interval_lifecycle=true epoch_tracking=true strict_acknowledgements=true exact_model_step_identity=true retained_duplicate_callbacks=true accepted_model_step_projection=true callback_queue_continuation=true fail_closed_interval_validation=true preflight_before_auth=true\n", version.Version, opencodeVersion, benchcontract.ContractVersion, plugin.KTXCommit, plugin.KTXCommitModified, plugin.PluginCommit, plugin.PluginSHA256, strings.Join(plugin.Plugins, ","))
+		fmt.Fprintf(stdout, "ktx=%s opencode=%s contract=%s ktx_commit=%s ktx_commit_modified=%t opencode_plugin_commit=%s opencode_plugin_sha256=%s opencode_plugins=%s explicit_session_ownership=true serialized_callbacks=true complete_interval_lifecycle=true epoch_tracking=true strict_acknowledgements=true exact_model_step_identity=true retained_duplicate_callbacks=true accepted_model_step_projection=true execution_end_required=true fail_closed_interval_validation=true preflight_before_auth=true\n", version.Version, opencodeVersion, benchcontract.ContractVersion, plugin.KTXCommit, plugin.KTXCommitModified, plugin.PluginCommit, plugin.PluginSHA256, strings.Join(plugin.Plugins, ","))
 		return ExitOK
 	}
 	if err := json.NewEncoder(stdout).Encode(capabilities); err != nil {
@@ -253,6 +227,24 @@ func validateBenchAgentCollector(database *dbpkg.DB, env benchcontract.Environme
 	return nil
 }
 
+// importBenchAuth loads a login file written by "opencode auth export", a JSON
+// array. OpenCode reads an auth.json, a JSON object, by itself.
+func importBenchAuth(path string, stderr io.Writer) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("read OpenCode login: %w", err)
+	}
+	if !bytes.HasPrefix(bytes.TrimSpace(data), []byte("[")) {
+		return nil
+	}
+	command := exec.Command("opencode", "auth", "import", "--standalone", path)
+	command.Stdout, command.Stderr = stderr, stderr
+	if err := command.Run(); err != nil {
+		return fmt.Errorf("opencode auth import: %w", err)
+	}
+	return nil
+}
+
 func validateCompleteCollectorInterval(interval *dbpkg.RuntimeEventInterval, env benchcontract.Environment) error {
 	if interval.SessionID != env.SessionID || interval.ID != env.IntervalID || interval.Runtime != benchcontract.Runtime || interval.RuntimeVersion != benchcontract.RuntimeVersion || interval.Source != dbpkg.RuntimeEventSource || interval.ContractVersion != env.Contract {
 		return errors.New("collector provenance mismatch")
@@ -260,14 +252,26 @@ func validateCompleteCollectorInterval(interval *dbpkg.RuntimeEventInterval, env
 	if err := dbpkg.ValidateRuntimeEventInterval(interval); err != nil {
 		return err
 	}
-	steps := 0
+	// The collector stops at its first failure, so a recorded end of every
+	// session that took a model step proves that no later step is missing.
+	ended := map[string]bool{}
 	for _, event := range interval.Events {
+		if event.SourceSessionID == nil {
+			continue
+		}
 		if event.Kind == "model_step" {
-			steps++
+			ended[*event.SourceSessionID] = false
+		} else if _, stepped := ended[*event.SourceSessionID]; stepped && event.EventType == "session.execution.succeeded" {
+			ended[*event.SourceSessionID] = true
 		}
 	}
-	if steps == 0 {
+	if len(ended) == 0 {
 		return errors.New("collector retained no model steps")
+	}
+	for _, done := range ended {
+		if !done {
+			return errors.New("collector retained no successful end of the run")
+		}
 	}
 	return nil
 }
@@ -280,20 +284,18 @@ func runBenchCompare(args []string, opts Options, stdout, stderr io.Writer) int 
 	var model, variant, taskID string
 	var baseline, candidate, auth, image, experimentID, format, repoRoot, specID string
 	var pricingSnapshot, pricingSHA256 string
-	var runtimeConfig, readDescriptionTreatment string
-	var firstArm string
-	var estimatedCostLimit float64
+	var runtimeConfig string
 	var cacheControl string
 	var target, maxAttempts, warmup int
 	var timeout, grace time.Duration
 	var build, preflight bool
-	fs.StringVar(&model, "model", "", "model id (provider/name, e.g. openai/gpt-5.6-luna with --variant high)")
+	fs.StringVar(&model, "model", "", "model id (provider/name, e.g. openai/gpt-6-luna with --variant high)")
 	fs.StringVar(&model, "m", "", "model id (provider/name)")
 	fs.StringVar(&variant, "variant", "", "model variant (e.g. high)")
 	fs.StringVar(&taskID, "task", "", "registered task ID")
 	fs.StringVar(&baseline, "baseline", "", "registered baseline pipeline ID")
 	fs.StringVar(&candidate, "candidate", "", "registered candidate pipeline ID")
-	fs.StringVar(&auth, "auth", "", "OpenCode auth.json")
+	fs.StringVar(&auth, "auth", "", "OpenCode login: auth.json, or a file from `opencode auth export`")
 	fs.StringVar(&image, "image", "ktx-bench", "Docker image")
 	fs.StringVar(&experimentID, "experiment-id", "", "experiment id")
 	fs.StringVar(&format, "format", opts.Format, "json or text")
@@ -302,9 +304,6 @@ func runBenchCompare(args []string, opts Options, stdout, stderr io.Writer) int 
 	fs.StringVar(&pricingSnapshot, "pricing-snapshot", "", "retained pricing.json to pin before model calls")
 	fs.StringVar(&pricingSHA256, "pricing-sha256", "", "required SHA-256 identity for --pricing-snapshot")
 	fs.StringVar(&runtimeConfig, "runtime-config", "", "self-contained OpenCode model registration JSON (retained and shared by both arms)")
-	fs.StringVar(&readDescriptionTreatment, "read-description-treatment", "", "benchmark-only frozen read-three-bullets-v1 description treatment")
-	fs.StringVar(&firstArm, "first-arm", "", "first actual arm: baseline or candidate (two-attempt read-description compare only)")
-	fs.Float64Var(&estimatedCostLimit, "estimated-cost-limit", 0, "finite positive estimated API USD stop threshold (read-description compare only)")
 	fs.StringVar(&cacheControl, "cache-control", "", "cache control: auto, isolated, or observed (cache-aware methodologies v5 and v6)")
 	fs.IntVar(&warmup, "warmup", 0, "warm-up attempts per side (cache-aware methodologies v5 and v6 default 1)")
 	fs.IntVar(&target, "target-valid", 0, "valid measured attempts required per side")
@@ -323,23 +322,11 @@ func runBenchCompare(args []string, opts Options, stdout, stderr io.Writer) int 
 		return ExitUsage
 	}
 	warmupSet := false
-	var costLimit *float64
-	firstArmSet := false
 	fs.Visit(func(flag *flag.Flag) {
 		if flag.Name == "warmup" {
 			warmupSet = true
 		}
-		if flag.Name == "estimated-cost-limit" {
-			costLimit = &estimatedCostLimit
-		}
-		if flag.Name == "first-arm" {
-			firstArmSet = true
-		}
 	})
-	if firstArmSet && firstArm == "" {
-		printError(stderr, usageError("ktx bench compare: --first-arm must be baseline or candidate"), opts.Format)
-		return ExitUsage
-	}
 	if preflight {
 		if pricingSHA256 != "" && pricingSnapshot == "" {
 			printError(stderr, usageError("ktx bench compare: --pricing-sha256 requires --pricing-snapshot"), opts.Format)
@@ -352,9 +339,8 @@ func runBenchCompare(args []string, opts Options, stdout, stderr io.Writer) int 
 			AttemptTimeout: timeout, TerminationGrace: grace, Image: image, AuthPath: auth,
 			BaselineConfig: baseline, CandidateConfig: candidate, BuildImage: build, RepoRoot: repoRoot, MethodologyPath: specID,
 			CacheControl: cacheControl, Warmup: warmup, WarmupSet: warmupSet, PricingSnapshot: pricingSnapshot, PricingSHA256: pricingSHA256,
-			RuntimeConfig: runtimeConfig, ReadDescriptionTreatment: readDescriptionTreatment,
-			FirstArm: firstArm, EstimatedCostLimit: costLimit,
-			DockerBin: os.Getenv("DOCKER_BIN"), KTXBin: os.Getenv("KTX_BIN"),
+			RuntimeConfig: runtimeConfig,
+			DockerBin:     os.Getenv("DOCKER_BIN"), KTXBin: os.Getenv("KTX_BIN"),
 			RegisteredInputs: true,
 		})
 		if err != nil {
@@ -392,9 +378,8 @@ func runBenchCompare(args []string, opts Options, stdout, stderr io.Writer) int 
 		CandidateConfig: candidate, BuildImage: build, RepoRoot: repoRoot, MethodologyPath: specID,
 		CacheControl: cacheControl, Warmup: warmup, WarmupSet: warmupSet,
 		PricingSnapshot: pricingSnapshot, PricingSHA256: pricingSHA256,
-		RuntimeConfig: runtimeConfig, ReadDescriptionTreatment: readDescriptionTreatment,
-		FirstArm: firstArm, EstimatedCostLimit: costLimit,
-		DockerBin: os.Getenv("DOCKER_BIN"), KTXBin: os.Getenv("KTX_BIN"),
+		RuntimeConfig: runtimeConfig,
+		DockerBin:     os.Getenv("DOCKER_BIN"), KTXBin: os.Getenv("KTX_BIN"),
 		RegisteredInputs: true,
 	})
 	if err != nil {
@@ -492,14 +477,14 @@ func runBenchRank(args []string, opts Options, stdout, stderr io.Writer) int {
 	var model, variant, specID, taskID, candidatesRaw, baselineID, auth, image, campaignID, format string
 	var rounds, maxAttempts int
 	var timeout, grace time.Duration
-	fs.StringVar(&model, "model", "", "model id (provider/name, e.g. openai/gpt-5.6-luna with --variant high)")
+	fs.StringVar(&model, "model", "", "model id (provider/name, e.g. openai/gpt-6-luna with --variant high)")
 	fs.StringVar(&model, "m", "", "model id (provider/name)")
 	fs.StringVar(&variant, "variant", "", "model variant (e.g. high)")
 	fs.StringVar(&specID, "spec", "", "registered benchmark spec ID")
 	fs.StringVar(&taskID, "task", "", "registered task ID")
 	fs.StringVar(&candidatesRaw, "candidate", "sanitize,keep-ends-mid,conservative-a,conservative-a-recover,aggressive-head", "comma-separated candidate pipeline IDs")
 	fs.StringVar(&baselineID, "baseline", "passthrough", "registered baseline pipeline ID")
-	fs.StringVar(&auth, "auth", "", "OpenCode auth.json")
+	fs.StringVar(&auth, "auth", "", "OpenCode login: auth.json, or a file from `opencode auth export`")
 	fs.StringVar(&image, "image", "ktx-bench", "Docker image")
 	fs.StringVar(&campaignID, "campaign-id", "", "campaign id")
 	fs.StringVar(&format, "format", opts.Format, "json or text")

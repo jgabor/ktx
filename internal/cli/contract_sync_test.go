@@ -2,11 +2,58 @@ package cli
 
 import (
 	"bytes"
+	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/jgabor/ktx/internal/config"
+	"github.com/jgabor/ktx/internal/pipeline"
+	"github.com/jgabor/ktx/internal/pipeline/stages"
 )
+
+// The example lists every built-in stage, and each setting it shows disabled
+// must work when a user turns it on.
+func TestExampleConfigShowsWorkingFeatures(t *testing.T) {
+	example := readDocumentationFile(t, filepath.Join(repositoryRoot(t), "ktx.example.toml"))
+	for _, name := range stages.BuiltinStageNames() {
+		if !regexp.MustCompile(`(?m)^#   ` + regexp.QuoteMeta(name) + `[ :]`).MatchString(example) {
+			t.Errorf("ktx.example.toml does not list the %s stage", name)
+		}
+	}
+
+	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	if err := os.MkdirAll(filepath.Join(dir, "ktx"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	enabled := regexp.MustCompile(`(?m)^#([^ \n])`).ReplaceAllString(example, "$1")
+	if enabled == example {
+		t.Fatal("ktx.example.toml shows no disabled settings")
+	}
+	if err := os.WriteFile(filepath.Join(dir, "ktx", "ktx.toml"), []byte(enabled), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := config.LoadLogs(); err != nil {
+		t.Fatal(err)
+	}
+	registry := pipeline.NewRegistry()
+	stages.RegisterBuiltins(registry)
+	for name, profile := range cfg.Profiles {
+		for _, token := range profile.Stages {
+			if _, ok, err := registry.Lookup(token); !ok || err != nil {
+				t.Errorf("profile %s: stage %q: found %v, error %v", name, token, ok, err)
+			}
+		}
+	}
+}
 
 func TestPipelineContractDocumentationMatchesBehavior(t *testing.T) {
 	root := repositoryRoot(t)
@@ -14,11 +61,6 @@ func TestPipelineContractDocumentationMatchesBehavior(t *testing.T) {
 		readDocumentationFile(t, filepath.Join(root, ".agents", "skills", "ktx", "references", "pipelines.md")),
 		[]string{"preserving outer blank lines", "byte length/4", "can be cut mid-line"},
 		[]string{"remove outer blank lines", "characters/4, snap to a newline"},
-	)
-	assertContractText(t,
-		readDocumentationFile(t, filepath.Join(root, "ktx.example.toml")),
-		[]string{"preserve leading/trailing blank lines", "byte-length/4 estimate", "cut mid-line if none exists"},
-		[]string{"strip leading/trailing blank lines", "no mid-line cuts"},
 	)
 	assertContractText(t,
 		readDocumentationFile(t, filepath.Join(root, "internal", "pipeline", "stages", "token_budget.go")),
@@ -64,13 +106,12 @@ func TestToolOutcomeContractSurfacesMatchBehavior(t *testing.T) {
 	printHookHelp(&hookHelp)
 	for name, contents := range map[string]string{
 		"help":        hookHelp.String(),
-		"example":     readDocumentationFile(t, filepath.Join(root, "ktx.example.toml")),
 		"runbook":     readDocumentationFile(t, filepath.Join(root, "docs", "guides", "pipelines.md")),
 		"agent-guide": readDocumentationFile(t, filepath.Join(root, ".agents", "skills", "ktx", "references", "pipelines.md")),
 	} {
 		t.Run(name, func(t *testing.T) {
 			assertContractText(t, contents,
-				[]string{"is_error=false", "is_error=true", "explicit success", "explicit failure", "unknown", "exit_code", "OpenCode 1.18.5", "Codex 0.144.4", "Claude Code 2.1.304", "PostToolUse", "updatedToolOutput", "tool_response", "caller assertion"},
+				[]string{"is_error=false", "is_error=true", "explicit success", "explicit failure", "unknown", "exit_code", "Codex 0.144.4", "Claude Code 2.1.304", "PostToolUse", "updatedToolOutput", "tool_response", "caller assertion"},
 				[]string{"success route can also match an unknown", "missing is_error matches success"},
 			)
 		})
@@ -83,11 +124,8 @@ func TestLoggingContractSurfacesMatchBehavior(t *testing.T) {
 	printHelp(&help)
 	helpText := help.String()
 	helpText = helpText[strings.Index(helpText, "Logging:"):strings.Index(helpText, "Run 'ktx")]
-	example := readDocumentationFile(t, filepath.Join(root, "ktx.example.toml"))
-	example = example[strings.Index(example, "# ── Diagnostic logging"):strings.Index(example, "[pipeline.default]")]
 	for name, contents := range map[string]string{
 		"help":    helpText,
-		"example": example,
 		"runbook": readDocumentationFile(t, filepath.Join(root, "docs", "guides", "logging.md")),
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -98,8 +136,6 @@ func TestLoggingContractSurfacesMatchBehavior(t *testing.T) {
 		})
 	}
 	assertContractText(t, helpText, []string{"XDG state", "nine typed fields", "no retry", "Unsafe targets"}, nil)
-	assertContractText(t, example,
-		[]string{"XDG_STATE_HOME", "timestamp", "elapsed_wait_nanoseconds", "no retry", "unsafe targets"}, nil)
 
 	runbook := readDocumentationFile(t, filepath.Join(root, "docs", "guides", "logging.md"))
 	for _, field := range []string{
@@ -130,7 +166,7 @@ func TestOutcomeReportContractsPublishCurrentSchemasAndDenominators(t *testing.T
 		[]string{"report schema 3", "population is all tool calls", "error rate is error/known", "coverage is known/total", "round to 2 decimals"}, nil)
 
 	for _, relative := range []string{
-		filepath.Join("docs", "guides", "pipelines.md"),
+		filepath.Join("docs", "reference", "stats.md"),
 		filepath.Join(".agents", "skills", "ktx", "references", "database-telemetry.md"),
 	} {
 		contents := readDocumentationFile(t, filepath.Join(root, relative))
@@ -165,7 +201,7 @@ func TestBenchPreflightContractSurfacesMatchBehavior(t *testing.T) {
 	for name, contents := range map[string]string{
 		"help":        help.String(),
 		"development": readDocumentationFile(t, filepath.Join(root, "docs", "development.md")),
-		"runbook":     readDocumentationFile(t, filepath.Join(root, "docs", "guides", "pipelines.md")),
+		"runbook":     readDocumentationFile(t, filepath.Join(root, "docs", "guides", "benchmarking.md")),
 		"agent-guide": readDocumentationFile(t, filepath.Join(root, ".agents", "skills", "ktx", "references", "benchmarks-development.md")),
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -184,7 +220,7 @@ func TestCurrentCacheAwareBenchmarkEntryPointsMatchHelp(t *testing.T) {
 	for name, contents := range map[string]string{
 		"help":            help.String(),
 		"development":     readDocumentationFile(t, filepath.Join(root, "docs", "development.md")),
-		"runbook":         readDocumentationFile(t, filepath.Join(root, "docs", "guides", "pipelines.md")),
+		"runbook":         readDocumentationFile(t, filepath.Join(root, "docs", "guides", "benchmarking.md")),
 		"agent-guide":     readDocumentationFile(t, filepath.Join(root, "AGENTS.md")),
 		"skill-reference": readDocumentationFile(t, filepath.Join(root, ".agents", "skills", "ktx", "references", "benchmarks-development.md")),
 	} {
@@ -197,7 +233,7 @@ func TestCurrentCacheAwareBenchmarkEntryPointsMatchHelp(t *testing.T) {
 	for name, contents := range map[string]string{
 		"help":            help.String(),
 		"development":     readDocumentationFile(t, filepath.Join(root, "docs", "development.md")),
-		"runbook":         readDocumentationFile(t, filepath.Join(root, "docs", "guides", "pipelines.md")),
+		"runbook":         readDocumentationFile(t, filepath.Join(root, "docs", "guides", "benchmarking.md")),
 		"agent-guide":     readDocumentationFile(t, filepath.Join(root, "AGENTS.md")),
 		"skill-reference": readDocumentationFile(t, filepath.Join(root, ".agents", "skills", "ktx", "references", "benchmarks-development.md")),
 	} {
@@ -215,34 +251,9 @@ func TestCurrentCacheAwareBenchmarkEntryPointsMatchHelp(t *testing.T) {
 		[]string{"Future collection, derivation, and\nrendering work must implement that versioned contract"})
 }
 
-func TestCurrentPromptCacheTerminologyKeepsChangelogAndTODOAligned(t *testing.T) {
-	root := repositoryRoot(t)
-	assertContractText(t, readDocumentationFile(t, filepath.Join(root, "CHANGELOG.md")),
+func TestCurrentPromptCacheTerminologyAppearsInChangelog(t *testing.T) {
+	assertContractText(t, readDocumentationFile(t, filepath.Join(repositoryRoot(t), "CHANGELOG.md")),
 		[]string{"methodology v6", "summary schema 5", "cache-reuse-v2"}, nil)
-	assertContractText(t, readDocumentationFile(t, filepath.Join(root, "TODO.md")),
-		[]string{"Live latency coverage"}, []string{"Live cost and latency coverage"})
-}
-
-func TestLiveLatencyTerminologyIgnoresMarkdownDelimiters(t *testing.T) {
-	for _, tc := range []struct {
-		text  string
-		valid bool
-	}{
-		{"**Live latency coverage**", true},
-		{"Live latency coverage", true},
-		{"**Live cost and latency coverage**", false},
-		{"Live cost and latency coverage", false},
-		{"Live latency coverage\n**Live cost and latency coverage**", false},
-		{"**Live latency coverage**\nLive cost and latency coverage", false},
-		{"unrelated wording", false},
-	} {
-		t.Run(tc.text, func(t *testing.T) {
-			issues := contractTextIssues(tc.text, []string{"Live latency coverage"}, []string{"Live cost and latency coverage"})
-			if (len(issues) == 0) != tc.valid {
-				t.Fatalf("valid=%v issues=%v", tc.valid, issues)
-			}
-		})
-	}
 }
 
 func assertContractText(t *testing.T, contents string, required, forbidden []string) {

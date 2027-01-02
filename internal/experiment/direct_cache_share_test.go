@@ -15,10 +15,10 @@ import (
 func directShareManifest() Manifest {
 	manifest := cacheAwareManifest()
 	manifest.Model = "openai/test"
-	manifest.Identities = map[string]string{"opencode": "1.18.5"}
+	manifest.Identities = map[string]string{"opencode": "2.6.7"}
 	manifest.CacheControl = &CacheControlManifest{
 		Mode: "observed", Source: "unavailable", Model: "openai/test",
-		Provider: "openai", Variant: "high", RuntimeVersion: "1.18.5",
+		Provider: "openai", Variant: "high", RuntimeVersion: "2.6.7",
 	}
 	return manifest
 }
@@ -29,7 +29,7 @@ func directShareAttempt(id string, steps ...SourceEvent) Attempt {
 		Artifacts: map[string]string{"stream": "artifacts/" + id + "/stream.jsonl"},
 		CacheControl: &CacheControlMetadata{
 			Mode: "observed", Source: "unavailable", Phase: MeasuredWarm,
-			Model: "openai/test", Provider: "openai", Variant: "high", RuntimeVersion: "1.18.5",
+			Model: "openai/test", Provider: "openai", Variant: "high", RuntimeVersion: "2.6.7",
 		},
 		Metrics: Metrics{ModelSteps: steps},
 	}
@@ -83,7 +83,7 @@ func TestDirectCachedInputShareUsesRetainedStepSums(t *testing.T) {
 		t.Fatalf("identity provenance = %#v", identity)
 	}
 	runtime := identity["runtime"].(map[string]any)
-	if runtime["required_runtime_version"] != "1.18.5" {
+	if runtime["required_runtime_version"] != "2.6.7" {
 		t.Fatalf("runtime provenance = %#v", runtime)
 	}
 	if _, misleading := runtime["required_contract_version"]; misleading {
@@ -190,7 +190,7 @@ func TestDirectCachedInputShareIsVersionGatedAndRendered(t *testing.T) {
 	for _, fragment := range []string{
 		"prompt_cache_token_hit_rate attempt=rendered", "cache_read=5", "logical_input=15",
 		"formula=cache_read / (uncached_input + cache_read + cache_write)", "kind=token_weighted", "source=artifacts/rendered/stream.jsonl",
-		"runtime=opencode/1.18.5", "configured_identity=openai/test variant=high", "source_event_identities=",
+		"runtime=opencode/2.6.7", "configured_identity=openai/test variant=high", "source_event_identities=",
 	} {
 		if !strings.Contains(text, fragment) {
 			t.Errorf("rendered summary missing %q:\n%s", fragment, text)

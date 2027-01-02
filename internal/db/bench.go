@@ -80,6 +80,9 @@ type BenchRun struct {
 	Reasoning            *int64   `json:"reasoning"`
 	EstimatedAPICost     *float64 `json:"estimated_api_cost"`
 	SkipEstimatedAPICost bool     `json:"-"`
+	// Requests holds the token counts of each model request, when known. The
+	// estimate prices them one by one and otherwise uses the totals.
+	Requests []EstimatedCostInputs `json:"-"`
 }
 
 func (d *DB) deriveBenchEstimatedCost(b *BenchRun) {
@@ -103,7 +106,11 @@ func (d *DB) deriveBenchEstimatedCost(b *BenchRun) {
 	if !ok {
 		return
 	}
-	b.EstimatedAPICost = EstimateAPICost(EstimatedCostInputs{UncachedInput: b.TokensIn, Output: b.TokensOut, Reasoning: b.Reasoning, CacheRead: b.CacheRead, CacheWrite: b.CacheWrite}, price)
+	requests := b.Requests
+	if len(requests) == 0 {
+		requests = []EstimatedCostInputs{{UncachedInput: b.TokensIn, Output: b.TokensOut, Reasoning: b.Reasoning, CacheRead: b.CacheRead, CacheWrite: b.CacheWrite}}
+	}
+	b.EstimatedAPICost = EstimateAPICost(price, requests...)
 }
 
 // InsertBenchRun persists a single bench_runs row.

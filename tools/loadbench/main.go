@@ -1477,6 +1477,27 @@ func runScenarios(root string, runner processRunner, payload fixture) ([]scenari
 	return results, nil
 }
 
+// startWithOwnedStdout starts command with its stdout on a pipe that only the
+// caller closes. Unlike StdoutPipe, command.Wait can then run while the caller
+// is still reading.
+func startWithOwnedStdout(command *exec.Cmd) (*os.File, error) {
+	read, write, err := os.Pipe()
+	if err != nil {
+		return nil, fmt.Errorf("open stdout pipe: %w", err)
+	}
+	command.Stdout = write
+	startErr := command.Start()
+	// The child holds its own copy; keeping ours open would hide end of file.
+	closeErr := write.Close()
+	if startErr != nil {
+		return nil, errors.Join(startErr, read.Close())
+	}
+	if closeErr != nil {
+		return nil, errors.Join(closeErr, command.Process.Kill(), command.Wait(), read.Close())
+	}
+	return read, nil
+}
+
 func runBlockedReaderTarget(root string, runner processRunner, hookFixture, readerFixture fixture) (blockedReaderTarget, error) {
 	environment, err := newRoundEnvironment(root, "blocked-reader-target")
 	if err != nil {
@@ -1492,15 +1513,13 @@ func runBlockedReaderTarget(root string, runner processRunner, hookFixture, read
 	defer cancel()
 	reader := exec.CommandContext(context, runner.binary, "read", readerSourceID)
 	reader.Env = environment.env
-	readerStdout, err := reader.StdoutPipe()
-	if err != nil {
-		return blockedReaderTarget{}, fmt.Errorf("open blocked-reader stdout: %w", err)
-	}
 	var readerStderr bytes.Buffer
 	reader.Stderr = &readerStderr
-	if err := reader.Start(); err != nil {
+	readerStdout, err := startWithOwnedStdout(reader)
+	if err != nil {
 		return blockedReaderTarget{}, fmt.Errorf("start blocked reader: %w", err)
 	}
+	defer func() { _ = readerStdout.Close() }()
 	readerDone := make(chan error, 1)
 	go func() { readerDone <- reader.Wait() }()
 	readerFinished := false
@@ -1597,15 +1616,13 @@ func runBlockedDecompressionTarget(root string, runner processRunner, hookFixtur
 	defer cancel()
 	command := exec.CommandContext(ctx, runner.binary, "decompress", artifactID)
 	command.Env = environment.env
-	stdout, err := command.StdoutPipe()
-	if err != nil {
-		return blockedDecompressionTarget{}, err
-	}
 	var stderr bytes.Buffer
 	command.Stderr = &stderr
-	if err := command.Start(); err != nil {
-		return blockedDecompressionTarget{}, err
+	stdout, err := startWithOwnedStdout(command)
+	if err != nil {
+		return blockedDecompressionTarget{}, fmt.Errorf("start blocked decompression: %w", err)
 	}
+	defer func() { _ = stdout.Close() }()
 	done := make(chan error, 1)
 	go func() { done <- command.Wait() }()
 	finished := false

@@ -49,18 +49,6 @@ func TestDatabaseSafetyDocumentationMatchesCommandContract(t *testing.T) {
 			t.Errorf("%s does not link to the canonical database safety contract", relative)
 		}
 	}
-
-	routing := readDocumentationFile(t, filepath.Join(root, "docs", "reports", "routing-candidate-characterization.md"))
-	for _, forbidden := range []string{"build/ktx db path", `sqlite3 -readonly "$("`} {
-		if strings.Contains(routing, forbidden) {
-			t.Errorf("routing characterization retains unsafe active procedure %q", forbidden)
-		}
-	}
-	for _, required := range []string{"non-live", "mktemp -d", "ktx_verify go test ./internal/router", "ktx_verify mage check"} {
-		if !strings.Contains(routing, required) {
-			t.Errorf("routing characterization is missing safe procedure %q", required)
-		}
-	}
 }
 
 func TestSchemaReadinessContractSurfacesStayConsistent(t *testing.T) {
@@ -68,8 +56,6 @@ func TestSchemaReadinessContractSurfacesStayConsistent(t *testing.T) {
 	canonical := strings.ToLower(readDocumentationFile(t, filepath.Join(root, "docs", "reference", "schema-readiness.md")))
 	for _, required := range []string{
 		"preparation is automatic for every supported older schema",
-		"former rule",
-		"schema-migration-required",
 		"evidence/schema-readiness/schema-readiness-baseline.json",
 		"tools/schema_readiness_evidence.py",
 		"runtime-startup-timeout",
@@ -105,6 +91,8 @@ func TestSchemaReadinessContractSurfacesStayConsistent(t *testing.T) {
 		filepath.Join("docs", "guides", "opencode-telemetry.md"),
 		filepath.Join("docs", "reference", "critical-path-performance.md"),
 		filepath.Join("docs", "guides", "pipelines.md"),
+		filepath.Join("docs", "guides", "benchmarking.md"),
+		filepath.Join("docs", "reference", "stats.md"),
 	}
 	for _, relative := range surfaces {
 		contents := strings.ToLower(readDocumentationFile(t, filepath.Join(root, relative)))
@@ -251,7 +239,6 @@ func TestSchemaReleaseGateIsDiscoverable(t *testing.T) {
 		filepath.Join("docs", "development.md"),
 		"AGENTS.md",
 		filepath.Join("docs", "reference", "schema-readiness.md"),
-		filepath.Join(".agents", "skills", "ktx", "references", "benchmarks-development.md"),
 	} {
 		contents := readDocumentationFile(t, filepath.Join(root, relative))
 		for _, required := range []string{

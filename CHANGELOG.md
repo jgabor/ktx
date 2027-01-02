@@ -2,39 +2,56 @@
 
 ## [Unreleased]
 
+### Before you upgrade
+
+- `ktx read` prints raw output. Use `ktx get` for JSON.
+- Exit codes changed, and 6 means "the answer is no".
+- `ktx prices` and `ktx db` need a subcommand.
+- `--json` is gone. Use `--format json`.
+- Run `ktx init opencode` again.
+- Rebuild the `ktx-bench` image before `ktx optimize --live`.
+- Upgrade every machine before using `command_regex`.
+
 ### Added
 
-- `ktx stats refetch` estimates how much cut output agents fetched again, with any command, and what the savings are after that. For each compressed call it looks for the cut lines in the next 15 recorded outputs of the same session and reports gross savings, re-fetched text, and estimated net savings in total, by profile, and by command, as text or JSON (schema 1). Calls it cannot check are reported apart, never as zero. It works on past data. The figures are estimates and real net savings are probably lower: on Claude Code, text read again with the Read tool is not seen, and extra model turns are not counted. The [pipeline guide](docs/guides/pipelines.md#re-fetched-output-and-net-savings) describes the method and its limits.
-- `[[route]]` rules accept `command_regex`, a Go regular expression matched anywhere in the command, so a route can cover commands like `cd x && cat AGENTS.md`. It combines with the other route fields, and an invalid pattern rejects the configuration. Use it for passthrough routes first, for example to keep instruction files whole. ktx v0.3.0 and older reject a configuration that contains this key, so upgrade ktx on every machine before you add it. The [pipelines guide](docs/guides/pipelines.md#matching-anywhere-in-a-command) has an example.
+- `ktx stats refetch` estimates how much cut output agents fetched again and the net savings after that, likely on the high side ([limits](docs/reference/stats.md)).
+- `[[route]]` rules accept `command_regex`, matched anywhere in the command. ktx v0.3.0 and older reject a config that contains it.
 
 ### Changed
 
-- **Breaking:** `ktx read <tool-call-id>` prints the stored original output verbatim instead of the record as JSON, so an agent that follows the recovery hint needs no parser. `ktx read <session-id>` is now a usage error (exit 1) that names `ktx get <id>`. Scripts that parse the JSON should call `ktx get <id>`, which still prints the same record. `ktx decompress` and the hint are unchanged. The OpenCode recovery-attempt check now compares the printed text with the stored original.
-- **Breaking:** exit codes and arguments follow one rule on every command. An unknown experiment or campaign ID exits 2 instead of 1 in `ktx bench show`, `validate`, `summarize`, and `rank --current-cost`. `ktx write` and flat `ktx hook` input with an ID that is already stored exit 3 instead of 4 and keep the first record. `ktx write` and flat `ktx hook` input reject an `id` that is not 16 lowercase letters, which `ktx doctor` already reported as invalid; omit `id` in `ktx hook` input to have one generated. Records already stored under other IDs stay readable. `ktx bench compare`, `rank`, `run`, and `report` exit 1 for a bad option, 2 for an unknown spec, task, or pipeline ID, 3 for an experiment or campaign ID already in use, and 4 when Docker, the image, or the auth file is missing or fails; `compare` used to call all of these usage errors and exit 2. `ktx prices`, `ktx config show`, `ktx bench compare`, and `ktx hook` reject extra arguments they used to ignore; a stray word after `ktx bench compare` could start a paid run.
-- **Breaking:** exit code 6 now means that a command did its job and the answer is no. `ktx bench validate`, `compare`, `rank`, and `compare --preflight` exited 1 for this, `ktx stats live-validation` 3, `ktx doctor` and a failed `ktx bench run --replay` or `--replay-file` 4, and `ktx optimize` with a `blocked` or `incomplete` outcome 0. Each now also prints one line on stderr that says the check completed, the result is negative, and why; for `--replay-file` it replaces the JSON error with `failure_class=replay-fixture-verification-failed`. Reports on stdout are unchanged. Scripts should treat 6 as an answer and other nonzero codes as errors. `ktx --help` lists every exit code.
-- **Breaking:** a command group without a subcommand does nothing: it prints its help on stderr and exits 1. Use `ktx prices update` instead of `ktx prices`, which fetched and rewrote the price file, and `ktx db path` instead of `ktx db`. `ktx` alone and `ktx bench` also printed help but exited 0. `--help` still exits 0.
-- **Breaking:** `ktx config show` and `ktx plugin list` no longer accept `--json`; use `--format json`, which is the default. Commands that print a raw value, stored bytes, or an ID (`read`, `decompress`, `compress`, `write`, `hook`, `run`, `db path`, and `prices path`) reject `--format` before the command name too, where most ignored it, and `db path` and `prices path` also reject it after. Leave the flag out. Arguments after `ktx run` still belong to the wrapped command.
-- **Breaking:** `ktx get`, `compress`, and `decompress` exit 1 instead of 2 when the ID exists but is the wrong kind. The error says whether it is a tool call, session, or compressed ID and names a command that takes it. An ID that does not exist still exits 2.
-- Help and the bundled skill recommend `--format text` for `stats`, `breakdown`, `refetch`, `doctor`, `config show`, and `plugin list` when an agent only needs to read the result. JSON stays the default.
-- `--format text` prints text or is rejected, never JSON. `ktx plugin add`, `list`, and `remove` and `ktx bench list` now print text. `ktx db report`, `ktx bench export`, `ktx bench show` without `--current-cost`, and `ktx telemetry` input commands reject it, because they print only a JSON document.
-- `ktx config show` also reports each profile's timeout and recovery footer setting, including inherited ones.
+- **Breaking:** `ktx read <tool-call-id>` prints the stored original output instead of the record as JSON. A session ID is now a usage error (exit 1); use `ktx get <id>` for JSON.
+- **Breaking:** exit codes and arguments follow one rule on every command, so several `ktx bench` codes changed: bad options exit 1, unknown IDs 2, used IDs 3, and Docker, image, or auth failures 4. `ktx write` and `ktx hook` reject IDs that are not 16 lowercase letters, and `ktx prices`, `ktx config show`, `ktx bench compare`, and `ktx hook` reject extra arguments.
+- **Breaking:** exit code 6 means a command finished and the answer is no, for example a failed `ktx doctor` or a blocked `ktx optimize`, with the reason on stderr. Treat other nonzero codes as errors; `ktx --help` lists them all.
+- **Breaking:** a command group without a subcommand prints help on stderr and exits 1. Use `ktx prices update` and `ktx db path` instead of `ktx prices` and `ktx db`.
+- **Breaking:** `ktx config show` and `ktx plugin list` no longer accept `--json`. Commands that print a raw value, stored bytes, or an ID now reject `--format`.
+- **Breaking:** `ktx get`, `compress`, and `decompress` exit 1 instead of 2 when the ID exists but is the wrong kind, and the error names a command that takes it.
+- **Breaking:** `--format text` prints text or is rejected, never JSON. Commands that print only a JSON document reject it.
+- **Breaking:** benchmarks run on OpenCode 2, and archives from earlier releases no longer validate.
+- `ktx bench compare` and `ktx bench rank` accept a login file from `opencode auth export` in `--auth`.
+- Help and the bundled skill recommend `--format text` when an agent only needs to read a result.
+- `ktx config show` reports each profile's timeout and recovery footer setting, including inherited ones.
+
+### Removed
+
+- **Breaking:** the read-description experiment is removed, with its `--read-description-treatment`, `--first-arm`, and `--estimated-cost-limit` flags and its `read-*` tasks.
 
 ### Fixed
 
-- `ktx config show` now prints each route's `subcommand`. Text output, which left routes out, lists them in match order with every match field.
-- `ktx hook` no longer compresses recovery output. On OpenCode, Claude Code, Codex, and flat input, a shell call whose whole command is `ktx read <id>`, `ktx get <id>`, or `ktx decompress <id>`, optionally followed by `2>&1`, skips the pipeline and is recorded as intentional passthrough. Pipes, command lists, other redirections, and substitutions compress as before.
-- `ktx optimize`, `ktx bench run --replay`, and `ktx bench screen` treat direct recovery calls as passthrough too, so they no longer count savings `ktx hook` does not make. `compression.pipeline_runs` leaves these calls out because they select no profile. Portable fixtures (`ktx bench run --replay-file`) and retained archives are unchanged.
-- A failed benchmark preflight now says why. `ktx bench compare` and `ktx bench rank` add the cause to reason codes such as `plugin_source_unavailable`, `image_capability_unavailable`, and `runtime_config_invalid`, for example the git or Docker error or the file at fault. `ktx bench compare --preflight` prints it on stderr, and `ktx optimize --live` prints the benchmark or evidence error there when its result is blocked. Reason codes, exit codes, and JSON output are unchanged. The added text is limited to 4 KiB, is not stored in results, and never quotes a runtime configuration file.
-- `ktx run` returns the command's own exit code when SIGINT or SIGTERM stops the command while ktx is still storing its output. On a slow disk it exited 4 with `collection failed closed`, although the command had stopped in time. The command still has 1 second to stop. ktx then has 10 seconds to store what is left, and exits 4 if it cannot. A stuck disk could keep `ktx run` alive without limit; it now gives up 30 seconds after the signal and exits 4.
-- `ktx optimize` prints the error behind a blocked or incomplete result on stderr, such as the line of an invalid config or the name of an unsupported stage, and the exit 6 line points to it. It named `ktx optimize show`, which has only the reason code.
-- `ktx optimize --live` gets past preflight again. Since v0.2.0 it always stopped there, because it looked for ktx source files that are not in your project. It now compares the `ktx-bench` image with the `ktx` you run: the same release version, or the same commit for a build from a clean checkout, and the same OpenCode plugin files. Build a new image [from the release tag](docs/guides/pipelines.md#explicit-controlled-live-qualification); older ones report no version and are refused. Manifests of these runs record which identity was checked in `opencode_plugin.checked_against`. `ktx bench compare` and `ktx bench rank` still compare the image with the checkout, and existing archives validate as before.
-- ktx compiles for Windows, which failed in every earlier release. This fixes the build only: ktx still supports Linux only, and the Windows build has not been tested on Windows. `ktx bench compare` and `ktx bench rank` return an error there, because they need Unix process groups to stop a timed-out command.
-- `--help` prints help anywhere in a command and does nothing else. `ktx prices update --help` fetched and rewrote the price file, `ktx prices path --help` and `ktx config show --help` ran the command, and `ktx telemetry list --help` and `ktx get <id> --help` failed.
-- Help points to `ktx db path`. It named `ktx db --path`, which fails without a value.
-- `ktx stats`, its `summary` and `breakdown` views, `ktx list` and `ktx db report` no longer block hooks. They held the database until they were done, so on a large database hooks waited for seconds or failed at their time limit, and those tool calls were neither compressed nor recorded. The commands now read in short turns of about 25 ms, plus the time one very large output takes, and leave the database free for as long between turns. Their output is unchanged, and each report still describes one state of the database. If a command cannot get its next turn for 30 seconds, it fails with an error instead of printing partial figures. `ktx db report` is much faster on a large database; the other commands take somewhat longer than before.
-- `ktx stats` and its `summary`, `breakdown` and `refetch` views count all text of an output that contains a NUL character. They stopped at the first one, so an output of 4,005 characters could count as 1 token. Figures for such outputs go up, also for calls recorded by earlier versions; all other figures stay the same.
-- Hooks that run in parallel no longer fail while another hook saves its call. On a busy or slow disk, `ktx hook` could give up after 2 seconds with `database-unavailable`, and the call was neither compressed nor recorded. It now waits its turn instead. A very slow disk can still delay a hook.
-- Errors in `ktx.toml` no longer point at line 0. They name the line when ktx knows it, and otherwise only the file and the setting or route. A value of the wrong type in one of several `[[route]]` or `[[plugin]]` blocks could name a line in another block; it now names no line.
+- `ktx config show` prints each route's `subcommand`, and text output lists routes in match order.
+- `ktx hook` no longer compresses a call that only runs `ktx read`, `get`, or `decompress` on an ID.
+- `ktx optimize` and `ktx bench` replay and screening also treat those recovery calls as passthrough, so they no longer count savings `ktx hook` does not make.
+- A failed benchmark preflight now says why.
+- `ktx run` returns the command's own exit code when a signal stops it while ktx is still storing output, and no longer hangs on a stuck disk.
+- `ktx optimize` prints the error behind a blocked or incomplete result on stderr.
+- `ktx optimize --live` gets past preflight again. It now compares the `ktx-bench` image with the `ktx` you run, so older images are refused.
+- ktx compiles for Windows (unsupported).
+- `--help` anywhere in a command prints help and does nothing else.
+- Help points to `ktx db path` instead of `ktx db --path`.
+- `ktx stats`, `ktx list`, and `ktx db report` no longer block hooks on a large database. A command that cannot get a turn for 30 seconds fails instead of printing partial figures.
+- Estimated API cost in benchmarks uses each model request's own price tier. It used the run's total input, which could double the estimate for models with a long-context price.
+- `ktx stats` counts all text in an output that contains a NUL character, so figures for such outputs go up.
+- Parallel hooks no longer fail with `database-unavailable` while another hook saves its call.
+- Errors in `ktx.toml` no longer point at line 0.
 
 ## [0.3.0] - 2026-12-28
 

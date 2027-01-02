@@ -317,6 +317,7 @@ func runBenchRun(args []string, opts Options, stdout, stderr io.Writer) int {
 	if streamMetrics.hasData && !streamMetrics.completeTokens() {
 		br.SkipEstimatedAPICost = true
 	}
+	br.Requests = streamMetrics.requests()
 	// streamMetrics carries cache telemetry as nullable pointers
 	// (absent stays nil; emitted zero is non-nil). The bench_runs
 	// row replicates them verbatim — no fall-through to tool_calls
@@ -563,6 +564,25 @@ type streamMetrics struct {
 
 func (sm streamMetrics) completeTokens() bool {
 	return sm.tokensIn != nil && sm.tokensOut != nil && sm.reasoning != nil && sm.cacheRead != nil && sm.cacheWrite != nil
+}
+
+// requests returns the token counts of each model step for the cost estimate.
+// It is used only with completeTokens, so every count is present.
+func (sm streamMetrics) requests() []dbpkg.EstimatedCostInputs {
+	if !sm.completeTokens() {
+		return nil
+	}
+	requests := make([]dbpkg.EstimatedCostInputs, 0, len(sm.modelSteps))
+	for _, step := range sm.modelSteps {
+		if step.UncachedInput.Value == nil || step.Output.Value == nil {
+			return nil
+		}
+		requests = append(requests, dbpkg.EstimatedCostInputs{
+			UncachedInput: *step.UncachedInput.Value, Output: *step.Output.Value,
+			Reasoning: step.Reasoning.Value, CacheRead: step.CacheRead.Value, CacheWrite: step.CacheWrite.Value,
+		})
+	}
+	return requests
 }
 
 func (sm streamMetrics) completeReportedCost() bool {

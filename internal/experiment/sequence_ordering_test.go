@@ -22,7 +22,7 @@ func manyPairAttempt() Attempt {
 	for ordinal := uint64(1); ordinal <= steps*10+10; ordinal++ {
 		attempt.sequence.Events = append(attempt.sequence.Events, sequence.SequenceFact{
 			Ordinal: ordinal, SessionID: "session-a",
-			Provenance: sequence.SequenceProvenance{Runtime: "opencode", RuntimeVersion: "1.18.5", Source: "event_hook", StartOrdinal: ordinal, EndOrdinal: ordinal},
+			Provenance: sequence.SequenceProvenance{Runtime: "opencode", RuntimeVersion: "2.6.7", Source: "event_hook", StartOrdinal: ordinal, EndOrdinal: ordinal},
 		})
 	}
 	rand.New(rand.NewSource(73)).Shuffle(len(attempt.sequence.Events), func(i, j int) {
@@ -45,7 +45,7 @@ func TestManyPairSequenceResultBytes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if digest := fmt.Sprintf("%x", sha256.Sum256(want)); digest != "e00b2fa98b2f11902c68dcf275829cc49fa4c5f7b5c83c61605eadcc23560363" {
+	if digest := fmt.Sprintf("%x", sha256.Sum256(want)); digest != "e24c7f12e3006c3bca256326acf7578a33f9b9047992d556ce42acceb252b113" {
 		t.Fatalf("secondary result bytes changed: %s", digest)
 	}
 	var workers sync.WaitGroup

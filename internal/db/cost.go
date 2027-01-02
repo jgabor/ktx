@@ -53,15 +53,35 @@ type EstimatedCostInputs struct {
 
 // EstimateAPICost derives an API-equivalent estimate independently of reported
 // cost. Complete reasoning and cache counts are required; rates are selected
-// from supported context tiers using all prompt-side tokens.
-func EstimateAPICost(in EstimatedCostInputs, price Price) *float64 {
-	return EstimateAPICostDetails(in, price).Value
+// from supported context tiers using all prompt-side tokens of a request.
+func EstimateAPICost(price Price, requests ...EstimatedCostInputs) *float64 {
+	return EstimateAPICostDetails(price, requests...).Value
 }
 
 // EstimateAPICostDetails derives an API-equivalent estimate and retains every
 // deterministic reason it could not do so. Zero token counts and zero prices
-// are valid measured inputs.
-func EstimateAPICostDetails(in EstimatedCostInputs, price Price) EstimatedCostResult {
+// are valid measured inputs. Providers choose the context tier per request, so
+// each request is priced on its own; totals over several requests can select a
+// tier that none of them reached.
+func EstimateAPICostDetails(price Price, requests ...EstimatedCostInputs) EstimatedCostResult {
+	total := 0.0
+	for _, request := range requests {
+		raw, reasons := requestCost(request, price)
+		if len(reasons) > 0 {
+			return EstimatedCostResult{AvailabilityReasons: reasons}
+		}
+		total += raw
+	}
+	value := roundCost(total / 1_000_000)
+	if value == nil {
+		return EstimatedCostResult{AvailabilityReasons: []string{"estimated_api_cost_nonfinite"}}
+	}
+	return EstimatedCostResult{Value: value}
+}
+
+// requestCost returns one request's cost in millionths of a dollar, or why it
+// has none.
+func requestCost(in EstimatedCostInputs, price Price) (float64, []string) {
 	reasons := []string{}
 	if in.UncachedInput < 0 || in.Output < 0 {
 		reasons = append(reasons, "token_count_invalid")
@@ -82,30 +102,30 @@ func EstimateAPICostDetails(in EstimatedCostInputs, price Price) EstimatedCostRe
 		reasons = append(reasons, "cache_write_invalid")
 	}
 	if len(reasons) > 0 {
-		return EstimatedCostResult{AvailabilityReasons: reasons}
+		return 0, reasons
 	}
 	contextTokens := in.UncachedInput + *in.CacheRead + *in.CacheWrite
 	rates := price.SelectRates(contextTokens)
 	if !rates.hasOrdinaryPrices() {
-		return EstimatedCostResult{AvailabilityReasons: []string{"pricing_input_or_output_unavailable"}}
+		return 0, []string{"pricing_input_or_output_unavailable"}
 	}
 	if !validEstimatedCostRate(rates.Input) || !validEstimatedCostRate(rates.Output) {
-		return EstimatedCostResult{AvailabilityReasons: []string{estimatedCostRateReason("pricing_input_or_output", rates.Input, rates.Output)}}
+		return 0, []string{estimatedCostRateReason("pricing_input_or_output", rates.Input, rates.Output)}
 	}
 	if *in.CacheRead != 0 {
 		if rates.CacheRead == nil {
-			return EstimatedCostResult{AvailabilityReasons: []string{"pricing_cache_read_unavailable"}}
+			return 0, []string{"pricing_cache_read_unavailable"}
 		}
 		if !validEstimatedCostRate(*rates.CacheRead) {
-			return EstimatedCostResult{AvailabilityReasons: []string{estimatedCostRateReason("pricing_cache_read", *rates.CacheRead)}}
+			return 0, []string{estimatedCostRateReason("pricing_cache_read", *rates.CacheRead)}
 		}
 	}
 	if *in.CacheWrite != 0 {
 		if rates.CacheWrite == nil {
-			return EstimatedCostResult{AvailabilityReasons: []string{"pricing_cache_write_unavailable"}}
+			return 0, []string{"pricing_cache_write_unavailable"}
 		}
 		if !validEstimatedCostRate(*rates.CacheWrite) {
-			return EstimatedCostResult{AvailabilityReasons: []string{estimatedCostRateReason("pricing_cache_write", *rates.CacheWrite)}}
+			return 0, []string{estimatedCostRateReason("pricing_cache_write", *rates.CacheWrite)}
 		}
 	}
 	cacheReadPrice, cacheWritePrice := 0.0, 0.0
@@ -118,17 +138,12 @@ func EstimateAPICostDetails(in EstimatedCostInputs, price Price) EstimatedCostRe
 	reasoningPrice := rates.Output
 	if rates.Reasoning != nil {
 		if !validEstimatedCostRate(*rates.Reasoning) {
-			return EstimatedCostResult{AvailabilityReasons: []string{estimatedCostRateReason("pricing_reasoning", *rates.Reasoning)}}
+			return 0, []string{estimatedCostRateReason("pricing_reasoning", *rates.Reasoning)}
 		}
 		reasoningPrice = *rates.Reasoning
 	}
-	raw := float64(in.UncachedInput)*rates.Input + float64(*in.CacheRead)*cacheReadPrice +
-		float64(*in.CacheWrite)*cacheWritePrice + float64(in.Output)*rates.Output + float64(*in.Reasoning)*reasoningPrice
-	value := roundCost(raw / 1_000_000)
-	if value == nil {
-		return EstimatedCostResult{AvailabilityReasons: []string{"estimated_api_cost_nonfinite"}}
-	}
-	return EstimatedCostResult{Value: value}
+	return float64(in.UncachedInput)*rates.Input + float64(*in.CacheRead)*cacheReadPrice +
+		float64(*in.CacheWrite)*cacheWritePrice + float64(in.Output)*rates.Output + float64(*in.Reasoning)*reasoningPrice, nil
 }
 
 func validEstimatedCostRate(value float64) bool {

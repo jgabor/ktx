@@ -169,11 +169,12 @@ func TestSchema3RetainedContractVersionControlsLedgerInterpretation(t *testing.T
 		classified bool
 		wantReason string
 	}{
-		{name: "unmigrated schema 7 v1", contract: benchcontract.LegacyContractVersion, wantReason: "schema 3 runtime event interval is unreadable"},
-		{name: "schema 8 migrated v1", contract: benchcontract.LegacyContractVersion, classified: true, wantReason: "schema 3 runtime event interval has unsupported contract version"},
-		{name: "unknown contract", contract: "opencode-event-v4", classified: true, wantReason: "schema 3 runtime event interval has unsupported contract version"},
-		{name: "v2 without classifications", contract: benchcontract.PriorContractVersion, wantReason: "schema 3 runtime event interval is unreadable"},
-		{name: "v3 without classifications", contract: benchcontract.ContractVersion, wantReason: "schema 3 runtime event interval is unreadable"},
+		{name: "unmigrated schema 7 v1", contract: "opencode-event-v1", wantReason: "schema 3 runtime event interval is unreadable"},
+		{name: "schema 8 migrated v1", contract: "opencode-event-v1", classified: true, wantReason: "schema 3 runtime event interval has unsupported contract version"},
+		{name: "unknown contract", contract: "opencode-event-v5", classified: true, wantReason: "schema 3 runtime event interval has unsupported contract version"},
+		{name: "earlier v3", contract: "opencode-event-v3", classified: true, wantReason: "schema 3 runtime event interval has unsupported contract version"},
+		{name: "v2 without classifications", contract: "opencode-event-v2", wantReason: "schema 3 runtime event interval is unreadable"},
+		{name: "v4 without classifications", contract: benchcontract.ContractVersion, wantReason: "schema 3 runtime event interval is unreadable"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -271,7 +272,7 @@ func TestSchema3LegacyLedgerWithMissingDuplicateOccurrenceRemainsInvalid(t *test
 	if _, err := database.DB().Exec(`UPDATE sessions SET ended_at = 'closed' WHERE id = ?`, interval.SessionID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := database.DB().Exec(`INSERT INTO runtime_event_intervals VALUES (?,?,'attempt',?,?,'event_hook',?,'open','closed','complete',1,3,3,1,NULL)`, interval.ID, interval.SessionID, benchcontract.Runtime, benchcontract.RuntimeVersion, benchcontract.LegacyContractVersion); err != nil {
+	if _, err := database.DB().Exec(`INSERT INTO runtime_event_intervals VALUES (?,?,'attempt',?,?,'event_hook',?,'open','closed','complete',1,3,3,1,NULL)`, interval.ID, interval.SessionID, benchcontract.Runtime, benchcontract.RuntimeVersion, "opencode-event-v1"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := database.DB().Exec(`INSERT INTO runtime_events VALUES

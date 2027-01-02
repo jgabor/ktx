@@ -27,8 +27,8 @@ type benchPluginIdentity struct {
 // readBenchPluginIdentity takes the commit and change state stamped into the
 // binary at build time, and reads the installed package's name, commit and
 // content hash from benchcontract.PluginInstallDir. Plugins lists every
-// plugin OpenCode would load from the global configuration: specs from the
-// server and TUI config files and files in the global plugin folders. Missing
+// plugin OpenCode would load from the global configuration: the specs in its
+// config files and the files in the global plugin folders. Missing
 // identity values stay empty so the caller can name them; unreadable
 // configuration is an error.
 func readBenchPluginIdentity(commit, commitModified, configHome, installDir, commitFile string) (benchPluginIdentity, error) {
@@ -49,7 +49,7 @@ func readBenchPluginIdentity(commit, commitModified, configHome, installDir, com
 	}
 	directory := filepath.Join(configHome, "opencode")
 	seen := map[string]bool{}
-	for _, name := range []string{"config.json", "opencode.json", "opencode.jsonc", "tui.json", "tui.jsonc"} {
+	for _, name := range []string{"config.json", "opencode.json", "opencode.jsonc"} {
 		data, err := os.ReadFile(filepath.Join(directory, name))
 		if errors.Is(err, os.ErrNotExist) {
 			continue
@@ -58,12 +58,12 @@ func readBenchPluginIdentity(commit, commitModified, configHome, installDir, com
 			return identity, err
 		}
 		var config struct {
-			Plugin []string `json:"plugin"`
+			Plugins []string `json:"plugins"`
 		}
 		if err := json.Unmarshal(data, &config); err != nil {
 			return identity, fmt.Errorf("read OpenCode plugin list from %s: %w", name, err)
 		}
-		for _, spec := range config.Plugin {
+		for _, spec := range config.Plugins {
 			seen[spec] = true
 		}
 	}
@@ -85,10 +85,6 @@ func readBenchPluginIdentity(commit, commitModified, configHome, installDir, com
 	slices.Sort(identity.Plugins)
 	return identity, nil
 }
-
-// readInstalledBenchPlugin reads the identity of the running image. Tests
-// replace it to simulate an image.
-var readInstalledBenchPlugin = installedBenchPluginIdentity
 
 // installedBenchPluginIdentity reads the identity of the running image.
 func installedBenchPluginIdentity() (benchPluginIdentity, error) {

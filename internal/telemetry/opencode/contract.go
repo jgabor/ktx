@@ -83,26 +83,13 @@ var (
 	ErrDuplicate   = errors.New("duplicate OpenCode telemetry event")
 )
 
-type messageKey struct {
-	SessionID string
-	MessageID string
-}
-
-// Identity is optional provider and model metadata correlated from an earlier
-// assistant message.updated event.
-type Identity struct {
-	Provider string
-	Model    string
-}
-
 // Collector retains first observations until persistence acknowledges them.
 // Calls, including persistence, are serialized; retries require redelivery.
 type Collector struct {
-	version    string
-	mu         sync.Mutex
-	identities map[messageKey]Identity
-	observed   map[telemetry.Key]*delivery
-	next       uint64
+	version  string
+	mu       sync.Mutex
+	observed map[telemetry.Key]*delivery
+	next     uint64
 }
 
 type delivery struct {
@@ -116,47 +103,15 @@ type delivery struct {
 // OpenCode version that produces them.
 func NewCollector(version string) *Collector {
 	return &Collector{
-		version:    version,
-		identities: make(map[messageKey]Identity),
-		observed:   make(map[telemetry.Key]*delivery),
+		version:  version,
+		observed: make(map[telemetry.Key]*delivery),
 	}
 }
 
-// Collect correlates an identity or persists one model step. A nil persistence
-// error acknowledges durable acceptance, including an exact database duplicate.
-// Failed or uncertain writes retain the first payload and observation time.
-// The callback must not reenter the collector.
-func (c *Collector) Collect(data []byte, persist func(*telemetry.Observation, string) error) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	eventType, err := envelopeType(data)
-	if err != nil {
-		return err
-	}
-	switch eventType {
-	case "message.updated":
-		key, identity, err := DecodeMessageIdentity(data)
-		if err != nil {
-			return err
-		}
-		if prior, ok := c.identities[key]; ok && prior != identity {
-			return fmt.Errorf("%w: conflicting assistant identity", ErrInvalid)
-		}
-		c.identities[key] = identity
-		return nil
-	case "message.part.updated":
-		observation, err := DecodeModelStep(data)
-		if err != nil {
-			return err
-		}
-		observation.Source = telemetry.SourceEventHook
-		return c.accept(observation, persist)
-	default:
-		return fmt.Errorf("%w: type %q", ErrUnsupported, eventType)
-	}
-}
-
-// CollectStream persists one OpenCode JSONL step_finish record from the wrapper.
+// CollectStream persists one OpenCode JSONL step_finish record from the
+// wrapper. A nil persistence error acknowledges durable acceptance, including an
+// exact database duplicate. Failed or uncertain writes retain the first payload
+// and observation time. The callback must not reenter the collector.
 func (c *Collector) CollectStream(data []byte, persist func(*telemetry.Observation, string) error) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -183,12 +138,6 @@ func (c *Collector) accept(observation telemetry.Observation, persist func(*tele
 			return ErrDuplicate
 		}
 	} else {
-		if observation.Source == telemetry.SourceEventHook {
-			if identity, ok := c.identities[messageKey{SessionID: observation.SessionID, MessageID: observation.MessageID}]; ok {
-				observation.Provider = stringPtr(identity.Provider)
-				observation.Model = stringPtr(identity.Model)
-			}
-		}
 		c.next++
 		observation.Ordinal = c.next
 		payload, err := json.Marshal(observation)
@@ -210,74 +159,34 @@ func (c *Collector) accept(observation telemetry.Observation, persist func(*tele
 	return nil
 }
 
-// DecodeMessageIdentity validates the assistant message shape used only for
-// provider/model correlation.
-func DecodeMessageIdentity(data []byte) (messageKey, Identity, error) {
+// DecodeStepEnded validates one OpenCode 2 session.step.ended event. Its part ID
+// is the one `opencode run --format json` prints for the same step.
+func DecodeStepEnded(data []byte, version string) (telemetry.Observation, error) {
 	var event struct {
-		Type       string          `json:"type"`
-		Properties json.RawMessage `json:"properties"`
-	}
-	if err := json.Unmarshal(data, &event); err != nil {
-		return messageKey{}, Identity{}, invalid("malformed JSON")
-	}
-	if event.Type != "message.updated" {
-		return messageKey{}, Identity{}, fmt.Errorf("%w: type %q", ErrUnsupported, event.Type)
-	}
-	properties, err := object(event.Properties, "properties")
-	if err != nil {
-		return messageKey{}, Identity{}, err
-	}
-	info, err := object(properties["info"], "properties.info")
-	if err != nil {
-		return messageKey{}, Identity{}, err
-	}
-	role, err := requiredString(info["role"], "properties.info.role")
-	if err != nil {
-		return messageKey{}, Identity{}, err
-	}
-	if role != "assistant" {
-		return messageKey{}, Identity{}, fmt.Errorf("%w: message role %q", ErrUnsupported, role)
-	}
-	sessionID, err := requiredString(info["sessionID"], "properties.info.sessionID")
-	if err != nil {
-		return messageKey{}, Identity{}, err
-	}
-	messageID, err := requiredString(info["id"], "properties.info.id")
-	if err != nil {
-		return messageKey{}, Identity{}, err
-	}
-	provider, err := requiredString(info["providerID"], "properties.info.providerID")
-	if err != nil {
-		return messageKey{}, Identity{}, err
-	}
-	model, err := requiredString(info["modelID"], "properties.info.modelID")
-	if err != nil {
-		return messageKey{}, Identity{}, err
-	}
-	return messageKey{SessionID: sessionID, MessageID: messageID}, Identity{Provider: provider, Model: model}, nil
-}
-
-// DecodeModelStep validates one message.part.updated step-finish event.
-func DecodeModelStep(data []byte) (telemetry.Observation, error) {
-	var event struct {
-		Type       string          `json:"type"`
-		Properties json.RawMessage `json:"properties"`
+		ID   string          `json:"id"`
+		Type string          `json:"type"`
+		Data json.RawMessage `json:"data"`
 	}
 	if err := json.Unmarshal(data, &event); err != nil {
 		return telemetry.Observation{}, invalid("malformed JSON")
 	}
-	if event.Type != "message.part.updated" {
+	if event.Type != "session.step.ended" {
 		return telemetry.Observation{}, fmt.Errorf("%w: type %q", ErrUnsupported, event.Type)
 	}
-	properties, err := object(event.Properties, "properties")
+	suffix, ok := strings.CutPrefix(event.ID, "evt_")
+	if !ok || suffix == "" {
+		return telemetry.Observation{}, invalid("id must be an event ID")
+	}
+	step, err := object(event.Data, "data")
 	if err != nil {
 		return telemetry.Observation{}, err
 	}
-	part, err := object(properties["part"], "properties.part")
+	observation, err := normalizeStep(step, "data", "assistantMessageID", "finish")
 	if err != nil {
 		return telemetry.Observation{}, err
 	}
-	return normalizePart(part, "properties.part")
+	observation.PartID, observation.RuntimeVersion = "prt_"+suffix, version
+	return observation, nil
 }
 
 // DecodeStreamModelStep normalizes the wrapper's OpenCode JSONL envelope.
@@ -317,22 +226,34 @@ func normalizePart(part map[string]json.RawMessage, path string) (telemetry.Obse
 	if partType != "step-finish" {
 		return telemetry.Observation{}, fmt.Errorf("%w: part type %q", ErrUnsupported, partType)
 	}
+	observation, err := normalizeStep(part, path, "messageID", "reason")
+	if err != nil {
+		return telemetry.Observation{}, err
+	}
+	observation.PartID, err = requiredString(part["id"], path+".id")
+	if err != nil {
+		return telemetry.Observation{}, err
+	}
+	return observation, nil
+}
+
+// normalizeStep reads the fields both step shapes share. OpenCode names the
+// message and the finish reason differently in each.
+func normalizeStep(step map[string]json.RawMessage, path, messageField, reasonField string) (telemetry.Observation, error) {
 	observation := telemetry.Observation{Runtime: Runtime, RuntimeVersion: RuntimeVersion}
-	if observation.SessionID, err = requiredString(part["sessionID"], path+".sessionID"); err != nil {
+	var err error
+	if observation.SessionID, err = requiredString(step["sessionID"], path+".sessionID"); err != nil {
 		return telemetry.Observation{}, err
 	}
-	if observation.MessageID, err = requiredString(part["messageID"], path+".messageID"); err != nil {
+	if observation.MessageID, err = requiredString(step[messageField], path+"."+messageField); err != nil {
 		return telemetry.Observation{}, err
 	}
-	if observation.PartID, err = requiredString(part["id"], path+".id"); err != nil {
+	if observation.Reason, err = requiredString(step[reasonField], path+"."+reasonField); err != nil {
 		return telemetry.Observation{}, err
 	}
-	if observation.Reason, err = requiredString(part["reason"], path+".reason"); err != nil {
-		return telemetry.Observation{}, err
-	}
-	tokens, tokensState := objectState(part["tokens"])
+	tokens, tokensState := objectState(step["tokens"])
 	cache, cacheState := childObjectState(tokens, tokensState, "cache")
-	observation.Cost = telemetry.DecodeCostMeasurement(part["cost"], telemetry.MeasurementMeasured)
+	observation.Cost = telemetry.DecodeCostMeasurement(step["cost"], telemetry.MeasurementMeasured)
 	observation.Tokens = telemetry.Tokens{
 		Input:      telemetry.DecodeIntegerMeasurement(tokens["input"], tokensState),
 		Output:     telemetry.DecodeIntegerMeasurement(tokens["output"], tokensState),
@@ -341,19 +262,6 @@ func normalizePart(part map[string]json.RawMessage, path string) (telemetry.Obse
 		CacheWrite: telemetry.DecodeIntegerMeasurement(cache["write"], cacheState),
 	}
 	return observation, nil
-}
-
-func envelopeType(data []byte) (string, error) {
-	var event struct {
-		Type string `json:"type"`
-	}
-	if err := json.Unmarshal(data, &event); err != nil {
-		return "", invalid("malformed JSON")
-	}
-	if strings.TrimSpace(event.Type) == "" {
-		return "", invalid("missing type")
-	}
-	return event.Type, nil
 }
 
 func object(raw json.RawMessage, name string) (map[string]json.RawMessage, error) {

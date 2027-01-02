@@ -27,41 +27,38 @@ import (
 )
 
 type CompareOptions struct {
-	Model                    string
-	Variant                  string
-	TaskFile                 string
-	Task                     Task
-	TargetValid              int
-	MaxAttempts              int
-	AttemptTimeout           time.Duration
-	TerminationGrace         time.Duration
-	ExperimentID             string
-	DataDir                  string
-	Image                    string
-	AuthPath                 string
-	RepoRoot                 string
-	MethodologyPath          string
-	BaselineConfig           string
-	CandidateConfig          string
-	KTXBin                   string
-	DockerBin                string
-	BuildImage               bool
-	CacheControl             string
-	PricingSnapshot          string
-	PricingSHA256            string
-	RuntimeConfig            string
-	ReadDescriptionTreatment string
-	FirstArm                 string
-	EstimatedCostLimit       *float64
-	Warmup                   int
-	WarmupSet                bool
-	RegisteredInputs         bool
-	SpecID                   string
-	TaskID                   string
-	BaselineID               string
-	CandidateID              string
-	ContractID               string
-	ContractPath             string
+	Model            string
+	Variant          string
+	TaskFile         string
+	Task             Task
+	TargetValid      int
+	MaxAttempts      int
+	AttemptTimeout   time.Duration
+	TerminationGrace time.Duration
+	ExperimentID     string
+	DataDir          string
+	Image            string
+	AuthPath         string
+	RepoRoot         string
+	MethodologyPath  string
+	BaselineConfig   string
+	CandidateConfig  string
+	KTXBin           string
+	DockerBin        string
+	BuildImage       bool
+	CacheControl     string
+	PricingSnapshot  string
+	PricingSHA256    string
+	RuntimeConfig    string
+	Warmup           int
+	WarmupSet        bool
+	RegisteredInputs bool
+	SpecID           string
+	TaskID           string
+	BaselineID       string
+	CandidateID      string
+	ContractID       string
+	ContractPath     string
 	// AdmitAttempt runs immediately before a model-bearing container launch.
 	// A nil callback preserves the public benchmark admission policy.
 	AdmitAttempt         func(context.Context, AttemptAdmission) error
@@ -294,23 +291,11 @@ func (runner *Runner) Compare(ctx context.Context, options CompareOptions) (stri
 	if err != nil {
 		return experimentDir, nil, 2, err
 	}
-	manifest.ReadDescription, err = captureReadDescription(experimentDir, options)
-	if err != nil {
-		return experimentDir, nil, 2, err
-	}
-	if manifest.ReadDescription != nil {
-		manifest.Inputs = append(manifest.Inputs, manifest.ReadDescription.Original, manifest.ReadDescription.Candidate)
-	}
 	if cacheAwareMethodology(options.methodologyVersion) {
 		manifest.CacheControl = &CacheControlManifest{Mode: cacheControl.mode, Source: cacheControl.source, NamespaceSHA256: cacheControl.hashes, WarmupCount: options.Warmup, IdleGapMS: 0, Model: options.Model, Provider: provider, Variant: options.Variant, RuntimeVersion: manifest.Identities["opencode"], TTFTAvailable: false, TTFTUnavailableReason: "retained OpenCode stream timestamps do not provide a reliable request start"}
 	}
 	if err := WriteJSON(filepath.Join(experimentDir, "manifest.json"), manifest); err != nil {
 		return "", nil, 2, err
-	}
-	if options.EstimatedCostLimit != nil {
-		if _, err := runner.costCheckpoint(experimentDir, manifest, 0); err != nil {
-			return experimentDir, nil, 2, err
-		}
 	}
 	attempts := []Attempt{}
 	ordinals := map[string]int{Baseline: 0, Candidate: 0}
@@ -330,15 +315,13 @@ func (runner *Runner) Compare(ctx context.Context, options CompareOptions) (stri
 			attempts = append(attempts, attempt)
 		}
 	}
-	var executionStop *ExecutionStop
-measured:
 	for cycle := 1; len(attempts) < options.MaxAttempts; cycle++ {
 		valid := CountValidForMethodology(attempts, options.Task.MinimumToolCalls, options.methodologyVersion)
 		if valid[Baseline] >= options.TargetValid && valid[Candidate] >= options.TargetValid && completeAttemptPairs(attempts, options) >= options.MinimumCompletePairs {
 			break
 		}
 		order := Sides
-		if (cycle%2 == 0) != (options.FirstArm == Candidate) {
+		if cycle%2 == 0 {
 			order = []string{Candidate, Baseline}
 		}
 		for _, side := range order {
@@ -356,24 +339,9 @@ measured:
 			}
 			attempt, err := runner.runAttempt(ctx, options, manifest, experimentDir, side, role, cycle, ordinals[side], executionOrder, cacheControl)
 			if err != nil {
-				if options.EstimatedCostLimit != nil {
-					stopErr := retainExecutionStop(experimentDir, &ExecutionStop{Reason: "evidence_invalid", Detail: err.Error(), AfterAttemptID: fmt.Sprintf("%s-%03d", side, ordinals[side])})
-					if stopErr != nil {
-						return experimentDir, nil, 2, errors.Join(err, stopErr)
-					}
-				}
 				return experimentDir, nil, 2, err
 			}
 			attempts = append(attempts, attempt)
-			if options.EstimatedCostLimit != nil {
-				executionStop, err = runner.costCheckpoint(experimentDir, manifest, len(attempts))
-				if err != nil {
-					return experimentDir, nil, 2, err
-				}
-				if executionStop != nil {
-					break measured
-				}
-			}
 			valid = CountValidForMethodology(attempts, options.Task.MinimumToolCalls, options.methodologyVersion)
 		}
 	}
@@ -391,16 +359,13 @@ measured:
 		return experimentDir, nil, 2, err
 	}
 	valid := CountValidForMethodology(attempts, options.Task.MinimumToolCalls, options.methodologyVersion)
-	if valid[Baseline] >= options.TargetValid && valid[Candidate] >= options.TargetValid && completeAttemptPairs(attempts, options) >= options.MinimumCompletePairs && (executionStop == nil || executionStop.Reason == "estimated_cost_limit_reached") {
+	if valid[Baseline] >= options.TargetValid && valid[Candidate] >= options.TargetValid && completeAttemptPairs(attempts, options) >= options.MinimumCompletePairs {
 		return experimentDir, summary, 0, nil
 	}
 	return experimentDir, summary, 1, nil
 }
 
 func (runner *Runner) prepareStructuralOptions(options *CompareOptions) error {
-	if err := validateExecutionControlOptions(*options); err != nil {
-		return asInputError(err)
-	}
 	if options.RepoRoot == "" {
 		cwd, err := os.Getwd()
 		if err != nil {
@@ -519,7 +484,7 @@ func (runner *Runner) prepareStructuralOptions(options *CompareOptions) error {
 		return err
 	}
 	cacheAware := cacheAwareMethodology(methodology.Version)
-	if !cacheAware && (options.CacheControl != "" || options.WarmupSet || options.Warmup != 0) && options.ReadDescriptionTreatment == "" {
+	if !cacheAware && (options.CacheControl != "" || options.WarmupSet || options.Warmup != 0) {
 		return inputErrorf("--cache-control and --warmup require a cache-aware methodology")
 	}
 	if options.TargetValid <= 0 {
@@ -564,12 +529,12 @@ func (runner *Runner) prepareStructuralOptions(options *CompareOptions) error {
 			return err
 		}
 	}
-	return validateReadDescriptionOptions(*options)
+	return nil
 }
 
 func (runner *Runner) preparePaidRun(options *CompareOptions) error {
 	if _, err := os.Stat(options.AuthPath); err != nil {
-		return fmt.Errorf("OpenCode auth file not found: %s", options.AuthPath)
+		return fmt.Errorf("OpenCode login file not found: %s; OpenCode 2 writes one with `opencode auth export <provider>`", options.AuthPath)
 	}
 	return nil
 }
@@ -700,10 +665,6 @@ func (runner *Runner) preflightPrepared(ctx context.Context, options CompareOpti
 		report.Reasons = append(report.Reasons, reasons...)
 		return report, runtime, nil
 	}
-	if options.ReadDescriptionTreatment != "" && (capabilities.ReadDescriptionTreatment != options.ReadDescriptionTreatment || !validSHA256(capabilities.BinarySHA256)) {
-		report.Reasons = append(report.Reasons, "read_description_hook_unavailable")
-		return report, runtime, nil
-	}
 	runtime.Pricing = pinned
 	report.Eligible, report.DirectEvidence, report.ControlledComparison, report.SecondaryEvidence = true, true, true, true
 	return report, runtime, nil
@@ -711,9 +672,9 @@ func (runner *Runner) preflightPrepared(ctx context.Context, options CompareOpti
 
 func validateLocalCollectorSource(root string) error {
 	checks := map[string][]string{
-		"Dockerfile.benchmark": {"ARG OPENCODE_VERSION=" + benchcontract.RuntimeVersion, "ARG KTX_COMMIT", "version.Commit=", "RUN --network=none opencode plugin --global " + benchcontract.PluginSpec + " </dev/null", `ENTRYPOINT ["/usr/local/bin/ktx", "bench", "agent"]`},
-		filepath.Join(filepath.FromSlash(benchcontract.PluginSourceDir), "server.ts"): {`["telemetry", "collector-open"]`, `["telemetry", "event-record"]`, "eventQueue.then", "next.catch(() => undefined)"},
-		filepath.Join("internal", "db", "schema.go"):                                  {"runtime_event_intervals", "runtime_events", "model_step_classification", "contradiction_count"},
+		"Dockerfile.benchmark": {"ARG OPENCODE_VERSION=" + benchcontract.RuntimeVersion, "ARG KTX_COMMIT", "version.Commit=", `{"plugins":["` + benchcontract.PluginSpec + `"]}`, `ENTRYPOINT ["/usr/local/bin/ktx", "bench", "agent"]`},
+		filepath.FromSlash(benchcontract.PluginSources["collector.ts"]): {`["telemetry", "collector-open"]`, `["telemetry", "event-record"]`, `"session.step.ended"`, `"session.execution.succeeded"`},
+		filepath.Join("internal", "db", "schema.go"):                    {"runtime_event_intervals", "runtime_events", "model_step_classification", "contradiction_count"},
 	}
 	for relative, markers := range checks {
 		data, err := os.ReadFile(filepath.Join(root, relative))
@@ -843,8 +804,6 @@ type benchmarkRuntime struct {
 }
 
 type benchmarkCapabilities struct {
-	BinarySHA256                 string   `json:"ktx_binary_sha256"`
-	ReadDescriptionTreatment     string   `json:"read_description_treatment"`
 	KTXVersion                   string   `json:"ktx_version"`
 	OpenCodeVersion              string   `json:"opencode_version"`
 	KTXCommit                    string   `json:"ktx_commit"`
@@ -862,7 +821,7 @@ type benchmarkCapabilities struct {
 	ExactModelStepIdentity       bool     `json:"exact_model_step_identity"`
 	RetainedDuplicateCallbacks   bool     `json:"retained_duplicate_callbacks"`
 	AcceptedModelStepProjection  bool     `json:"accepted_model_step_projection"`
-	CallbackQueueContinuation    bool     `json:"callback_queue_continuation"`
+	ExecutionEndRequired         bool     `json:"execution_end_required"`
 	FailClosedIntervalValidation bool     `json:"fail_closed_interval_validation"`
 	PreflightBeforeAuth          bool     `json:"preflight_before_auth"`
 	NormalizedKinds              []string `json:"normalized_kinds"`
@@ -904,9 +863,6 @@ func (runner *Runner) inspectBenchmarkRuntime(ctx context.Context, options Compa
 		return benchmarkRuntime{}, benchmarkCapabilities{}, fmt.Errorf("decode benchmark capabilities: %w", err)
 	}
 	identities := normalizeRuntimeIdentities(map[string]string{"ktx": capabilities.KTXVersion, "opencode": capabilities.OpenCodeVersion})
-	if options.ReadDescriptionTreatment != "" {
-		identities["ktx_binary_sha256"] = capabilities.BinarySHA256
-	}
 	plugin := &OpenCodePluginMetadata{Package: capabilities.PluginPackage, Spec: benchcontract.PluginSpec, Commit: capabilities.KTXCommit, Modified: capabilities.KTXCommitModified, SHA256: capabilities.PluginSHA256}
 	return benchmarkRuntime{ImageID: identity, Identities: identities, Plugin: plugin}, capabilities, nil
 }
@@ -926,7 +882,7 @@ func validateBenchmarkCapabilities(capabilities benchmarkCapabilities) string {
 	}
 	if !capabilities.ExplicitSessionOwnership || !capabilities.SerializedCallbacks || !capabilities.CompleteIntervalLifecycle || !capabilities.EpochTracking ||
 		!capabilities.StrictAcknowledgements || !capabilities.ExactModelStepIdentity || !capabilities.RetainedDuplicateCallbacks ||
-		!capabilities.AcceptedModelStepProjection || !capabilities.CallbackQueueContinuation || !capabilities.FailClosedIntervalValidation || !capabilities.PreflightBeforeAuth {
+		!capabilities.AcceptedModelStepProjection || !capabilities.ExecutionEndRequired || !capabilities.FailClosedIntervalValidation || !capabilities.PreflightBeforeAuth {
 		return "collector_lifecycle_capability_missing"
 	}
 	want := []string{"collector_open", "model_step", "retry", "compaction", "interruption", "other"}
@@ -953,7 +909,7 @@ func (runner *Runner) localPluginSource(ctx context.Context, root string) (plugi
 	if err != nil {
 		return pluginSource{}, err
 	}
-	digest, err := benchcontract.PluginFilesSHA256(filepath.Join(root, filepath.FromSlash(benchcontract.PluginSourceDir)), benchcontract.PluginFiles)
+	digest, err := benchcontract.PluginSourceSHA256(root)
 	if err != nil {
 		return pluginSource{}, err
 	}
@@ -987,10 +943,8 @@ func retainPlugin(experimentDir string, options CompareOptions, plugin *OpenCode
 	}
 	retained := *plugin
 	retained.Path = openCodePluginArchivePath
-	retained.Files = slices.Clone(benchcontract.PluginFiles)
-	slices.Sort(retained.Files)
+	retained.Files = benchcontract.PluginFiles()
 	retained.CheckedAgainst = options.Binary.checkedAgainst()
-	source := filepath.Join(options.RepoRoot, filepath.FromSlash(benchcontract.PluginSourceDir))
 	for _, name := range retained.Files {
 		target := filepath.Join(experimentDir, retained.Path, filepath.FromSlash(name))
 		if options.Binary != nil {
@@ -1000,7 +954,7 @@ func retainPlugin(experimentDir string, options CompareOptions, plugin *OpenCode
 			if err := os.WriteFile(target, options.Binary.PluginFiles[name], 0o644); err != nil {
 				return nil, err
 			}
-		} else if err := copyTreeFile(filepath.Join(source, filepath.FromSlash(name)), target); err != nil {
+		} else if err := copyTreeFile(filepath.Join(options.RepoRoot, filepath.FromSlash(benchcontract.PluginSources[name])), target); err != nil {
 			return nil, err
 		}
 	}
@@ -1046,16 +1000,6 @@ func (runner *Runner) createManifest(ctx context.Context, options CompareOptions
 		PipelineExecutionPolicy: map[string]any{"kind": "alternating_by_cycle", "first_cycle": []string{Baseline, Candidate}, "second_cycle": []string{Candidate, Baseline}},
 		Repository:              repository, Image: map[string]string{"name": options.Image, "id": runtime.ImageID},
 		Identities: runtime.Identities, Pipelines: configs, Methodology: methodology,
-	}
-	if options.FirstArm != "" || options.EstimatedCostLimit != nil {
-		manifest.FirstArm = options.FirstArm
-		if manifest.FirstArm == "" {
-			manifest.FirstArm = Baseline
-		}
-		manifest.EstimatedCostLimit = options.EstimatedCostLimit
-		first, second := pairOrder(manifest.FirstArm)
-		manifest.PipelineExecutionPolicy["first_cycle"] = first
-		manifest.PipelineExecutionPolicy["second_cycle"] = second
 	}
 	return manifest, nil
 }
@@ -1212,13 +1156,6 @@ func (runner *Runner) runAttempt(ctx context.Context, options CompareOptions, ma
 		"-e", benchcontract.ContractEnv + "=" + benchcontract.ContractVersion,
 		"-e", benchcontract.CollectorModeEnv + "=" + benchcontract.CollectorRequired,
 	}
-	if manifest.ReadDescription != nil {
-		mounts, err := prepareReadDescriptionAttempt(experimentDir, attemptDir, side, manifest)
-		if err != nil {
-			return Attempt{}, err
-		}
-		command = append(command, mounts...)
-	}
 	if manifest.RuntimeConfig != nil {
 		config, err := runtimeConfigInput(manifest)
 		if err != nil {
@@ -1252,15 +1189,7 @@ func (runner *Runner) runAttempt(ctx context.Context, options CompareOptions, ma
 	if options.Variant != "" {
 		command = append(command, "--variant", options.Variant)
 	}
-	if manifest.Task.FollowupPrompt != "" {
-		command = append(command, "--followup", manifest.Task.FollowupPrompt)
-	}
 	command = append(command, manifest.Task.Prompt)
-	if manifest.ReadDescription != nil {
-		if err := WriteJSON(filepath.Join(attemptDir, "launch.json"), command); err != nil {
-			return Attempt{}, err
-		}
-	}
 	if options.AdmitAttempt != nil {
 		if err := options.AdmitAttempt(ctx, AttemptAdmission{experimentDir, manifest, attemptID, side, role, cycle}); err != nil {
 			return Attempt{}, errors.Join(err, stream.Close(), stderr.Close())
@@ -1291,7 +1220,7 @@ func (runner *Runner) runAttempt(ctx context.Context, options CompareOptions, ma
 		return Attempt{}, err
 	}
 	completionErr := validateAttemptDatabase(database, attemptID, interval.SessionID, interval.ID)
-	if completionErr != nil && manifest.ReadDescription == nil {
+	if completionErr != nil {
 		return Attempt{}, completionErr
 	}
 	newIDs := []string{interval.SessionID}
@@ -1307,9 +1236,6 @@ func (runner *Runner) runAttempt(ctx context.Context, options CompareOptions, ma
 	estimated := estimateAttempts([]Attempt{{Metrics: metrics}}, pricing)
 	metrics.EstimatedAPICost = estimated[0].EstimatedAPICost
 	status := AttemptStatus(result.ExitCode, newIDs, metrics)
-	if completionErr != nil && status == "completed" {
-		status = "invalid"
-	}
 	sessionID := &interval.SessionID
 	links := []RecordedStreamLink{}
 	if sessionID != nil {
@@ -1354,41 +1280,8 @@ func (runner *Runner) runAttempt(ctx context.Context, options CompareOptions, ma
 		}
 		attempt.ContentHashes["database"] = hash
 	}
-	if manifest.FirstArm != "" {
-		attempt.FirstArm, attempt.ExecutionOrder = manifest.FirstArm, executionOrder
-	}
 	if manifest.RuntimeConfig != nil {
 		attempt.RuntimeConfigSHA256 = manifest.RuntimeConfig.SHA256
-	}
-	if manifest.ReadDescription != nil {
-		attempt.ReadDescriptionTreatment = manifest.ReadDescription.Version
-		for name, relative := range map[string]string{"read_description": "read-description/hooks.jsonl", "launch": "launch.json", "turn_1": "read-description/turn-1.jsonl"} {
-			path := filepath.Join(attemptDir, relative)
-			attempt.Artifacts[name] = relativePath(experimentDir, path)
-			// Keep a failed attempt even when its required evidence is absent.
-			if hash, err := fileSHA256(path); err == nil {
-				attempt.ContentHashes[name] = hash
-			}
-		}
-		if manifest.Task.FollowupPrompt != "" {
-			path := filepath.Join(attemptDir, "read-description/turn-2.jsonl")
-			attempt.Artifacts["turn_2"] = relativePath(experimentDir, path)
-			if hash, err := fileSHA256(path); err == nil {
-				attempt.ContentHashes["turn_2"] = hash
-			}
-		}
-		if manifest.Task.ScoringKind == "read_preservation" {
-			// The retained ledger is a projection; regeneration independently
-			// recomputes this score from turn streams and persisted tool calls.
-			scored, scoreErr := scoreLocalReadAttempt(manifest.Task, interval.SessionID, attemptDir)
-			if scoreErr != nil {
-				return Attempt{}, scoreErr
-			}
-			attempt.Score = scored
-			if status != "completed" || result.ExitCode != 0 || !metrics.StreamComplete {
-				attempt.FullPass, attempt.Score.Score = false, 0
-			}
-		}
 	}
 	if role != "" {
 		provider, _, _ := splitModel(options.Model)
@@ -1401,20 +1294,6 @@ func (runner *Runner) runAttempt(ctx context.Context, options CompareOptions, ma
 		return Attempt{}, err
 	}
 	appended = true
-	if manifest.ReadDescription != nil {
-		// Retain the attempt before rejecting its evidence; never start another
-		// paid arm after an unproven application or incomplete follow-up.
-		if completionErr != nil {
-			return Attempt{}, completionErr
-		}
-		materialized, err := materializeAttempt(experimentDir, manifest, attempt)
-		if err != nil {
-			return Attempt{}, err
-		}
-		if len(materialized.validationReasons) > 0 {
-			return Attempt{}, fmt.Errorf("attempt %q evidence invalid: %s", attemptID, strings.Join(materialized.validationReasons, "; "))
-		}
-	}
 	return attempt, nil
 }
 

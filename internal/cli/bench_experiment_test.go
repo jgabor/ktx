@@ -21,7 +21,7 @@ func TestBenchComparePreflightIsDBFreeAndKeepsMachineOutputSeparated(t *testing.
 	}
 	bin := t.TempDir()
 	docker := filepath.Join(bin, "docker")
-	capabilities := `{"ktx_version":"test","opencode_version":"` + benchcontract.RuntimeVersion + `",` + checkoutPluginCapabilities(t, root) + `,"event_collector_contract":"` + benchcontract.ContractVersion + `","explicit_session_ownership":true,"serialized_callbacks":true,"complete_interval_lifecycle":true,"epoch_tracking":true,"strict_acknowledgements":true,"exact_model_step_identity":true,"retained_duplicate_callbacks":true,"accepted_model_step_projection":true,"callback_queue_continuation":true,"fail_closed_interval_validation":true,"preflight_before_auth":true,"normalized_kinds":["collector_open","model_step","retry","compaction","interruption","other"]}`
+	capabilities := `{"ktx_version":"test","opencode_version":"` + benchcontract.RuntimeVersion + `",` + checkoutPluginCapabilities(t, root) + `,"event_collector_contract":"` + benchcontract.ContractVersion + `","explicit_session_ownership":true,"serialized_callbacks":true,"complete_interval_lifecycle":true,"epoch_tracking":true,"strict_acknowledgements":true,"exact_model_step_identity":true,"retained_duplicate_callbacks":true,"accepted_model_step_projection":true,"execution_end_required":true,"fail_closed_interval_validation":true,"preflight_before_auth":true,"normalized_kinds":["collector_open","model_step","retry","compaction","interruption","other"]}`
 	script := "#!/bin/sh\nset -eu\ncase \"$1\" in\n" +
 		"build) printf '%s\\n' '#0 building image'; printf '%s\\n' '#21 DONE 0.0s' >&2 ;;\n" +
 		"image) if [ \"${KTX_TEST_IMAGE_INSPECT_FAIL:-}\" = 1 ]; then printf '%s\\n' 'image unavailable' >&2; exit 1; fi; printf '%s\\n' 'sha256:" + strings.Repeat("a", 64) + "' ;;\n" +
@@ -287,5 +287,49 @@ profile = "logs"
 	}
 	if len(cfg.Routes) != 1 {
 		t.Errorf("Routes = %v, want 1 rule (route rules must not break stage resolution)", cfg.Routes)
+	}
+}
+
+// OpenCode loads an auth.json by itself. A file from "opencode auth export" is
+// imported before the run, and a failed import stops the run.
+func TestBenchAgentImportsAnExportedLogin(t *testing.T) {
+	run := "run --standalone --auto --format json -m openai/test#high -- do work\n"
+	for name, test := range map[string]struct {
+		login, exit, want string
+		code              int
+	}{
+		"auth.json":       {`{"openai":{"type":"api","key":"secret"}}`, "0", run, ExitOK},
+		"exported":        {"\n" + `[{"integrationID":"openai","value":{"type":"key","key":"secret"}}]`, "0", "auth import --standalone LOGIN\n" + run, ExitOK},
+		"rejected import": {`[]`, "3", "auth import --standalone LOGIN\n", ExitUsage},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			login, log := filepath.Join(root, "login.json"), filepath.Join(root, "log")
+			for path, content := range map[string]string{
+				login:                                  test.login,
+				filepath.Join(root, "ktx", "ktx.toml"): "[pipeline.default]\nstages = []\n",
+				filepath.Join(root, "opencode"):        "#!/bin/sh\necho \"$*\" >> \"$LOG\"\n[ \"$1\" != auth ] || exit " + test.exit + "\n",
+			} {
+				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte(content), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			t.Setenv("XDG_CONFIG_HOME", root)
+			t.Setenv("OPENCODE_AUTH_PATH", login)
+			t.Setenv("LOG", log)
+			t.Setenv("PATH", root)
+			var stdout, stderr bytes.Buffer
+			code := runBenchAgent([]string{"-m", "openai/test", "--variant", "high", "do work"}, Options{Format: FormatJSON}, &stdout, &stderr)
+			calls, _ := os.ReadFile(log)
+			if want := strings.ReplaceAll(test.want, "LOGIN", login); code != test.code || string(calls) != want {
+				t.Fatalf("code=%d calls=%q want=%q stderr=%s", code, calls, want, stderr.String())
+			}
+			if strings.Contains(stdout.String()+stderr.String(), "secret") {
+				t.Fatal("the login was printed")
+			}
+		})
 	}
 }

@@ -1,5 +1,5 @@
 // Package benchdata embeds the published benchmark methodologies and the
-// benchmark's frozen OpenCode plugin copy in the ktx binary while keeping
+// OpenCode plugin files of the benchmark image in the ktx binary while keeping
 // their source files available to external tooling.
 package benchdata
 
@@ -8,7 +8,7 @@ import (
 	"errors"
 	"io/fs"
 
-	"github.com/jgabor/ktx/internal/benchcontract"
+	"github.com/jgabor/ktx/plugins/opencode"
 )
 
 //go:embed specs/*.yaml
@@ -17,15 +17,15 @@ var methodologies embed.FS
 //go:embed optimize/*
 var optimization embed.FS
 
-//go:embed opencode-plugin/package.json opencode-plugin/server.ts
-var openCodePlugin embed.FS
+//go:embed opencode-plugin/package.json opencode-plugin/collector.ts
+var benchmarkPlugin embed.FS
 
 // OpenCodePlugin returns the package files the benchmark image installs, by
 // name. They are evidence to compare and retain; ktx never installs them.
 func OpenCodePlugin() (map[string][]byte, error) {
-	files := make(map[string][]byte, len(benchcontract.PluginFiles))
-	for _, name := range benchcontract.PluginFiles {
-		data, err := openCodePlugin.ReadFile("opencode-plugin/" + name)
+	files := map[string][]byte{"server.ts": opencode.ServerPlugin}
+	for _, name := range []string{"collector.ts", "package.json"} {
+		data, err := benchmarkPlugin.ReadFile("opencode-plugin/" + name)
 		if err != nil {
 			return nil, err
 		}

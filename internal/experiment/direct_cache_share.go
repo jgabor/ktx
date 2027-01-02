@@ -9,7 +9,7 @@ const (
 	promptCacheTokenHitRateMethodologyVersion = "v6-prompt-cache-token-hit-rate"
 	recoveryAwareMethodologyVersion           = "v7-recovery-aware-comparison"
 	directCacheRuntime                        = "opencode"
-	directCacheRuntimeVersion                 = "1.18.5"
+	directCacheRuntimeVersion                 = "2.6.7"
 )
 
 func cacheAwareMethodology(version string) bool {

@@ -16,7 +16,7 @@ import (
 // testBinary returns a binary and a fake image built from the same source.
 func testBinary(t *testing.T, source version.Source) (*BinarySource, *fakeExecutor) {
 	t.Helper()
-	binary := &BinarySource{Source: source, PluginFiles: map[string][]byte{"package.json": []byte("{}\n"), "server.ts": []byte("export {}\n")}}
+	binary := &BinarySource{Source: source, PluginFiles: map[string][]byte{"collector.ts": []byte("export {}\n"), "package.json": []byte("{}\n"), "server.ts": []byte("export {}\n")}}
 	digests := map[string]string{}
 	for name, data := range binary.PluginFiles {
 		digests[name] = sha256Bytes(data)

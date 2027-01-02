@@ -256,7 +256,7 @@ func validateSkillFactualContracts(files map[string]string) map[string][]string 
 	}{
 		{
 			name:      "authority",
-			required:  []string{"derived task summaries", "Project memory owns intent", "Implementation and tests establish current behavior"},
+			required:  []string{"derived task summaries", "Implementation and tests establish current behavior"},
 			forbidden: []string{"references are canonical", "focused references are canonical"},
 		},
 		{
@@ -276,7 +276,7 @@ func validateSkillFactualContracts(files map[string]string) map[string][]string 
 		},
 		{
 			name:      "database ownership",
-			required:  []string{"KTX_OWNED_DB", "KTX_READONLY_DB", "preconfirmed", "existing risk-bearing example", "not a generally safe starting point", "or a policy change"},
+			required:  []string{"KTX_OWNED_DB", "KTX_READONLY_DB", "preconfirmed", "This example is lossy", "product default is passthrough"},
 			forbidden: []string{`sqlite3 -readonly "$(ktx db path)"`, "## Recommended Starting Point"},
 		},
 	}
@@ -351,10 +351,11 @@ func validateDocumentedCLIExamples(files map[string]string) []string {
 	}, []string{"pipelines/passthrough.toml"})...)
 	issues = append(issues, contractTextIssues(cliDoc, []string{
 		"ktx stats summary --window 30m --format json",
-		"- `0`: success.",
-		"- `1`: usage or input contract error.",
-		"- `2`: not found where applicable.",
-		"- `4`: internal, integrity, verification, or hard health failure.",
+		"| `0`  |",
+		"| `1`  |",
+		"| `2`  |",
+		"| `4`  |",
+		"| `6`  |",
 	}, nil)...)
 
 	for _, check := range []struct {

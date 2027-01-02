@@ -14,33 +14,30 @@ import (
 	dbpkg "github.com/jgabor/ktx/internal/db"
 )
 
-func TestNormalizeRuntimeEventKindsAndIdentityPrecedence(t *testing.T) {
+func TestNormalizeRuntimeEventKinds(t *testing.T) {
 	tests := []struct {
-		name, raw, kind, session string
-		model                    bool
+		raw, kind string
 	}{
-		{"model", `{"type":"message.part.updated","properties":{"sessionID":"property","info":{"sessionID":"info"},"part":{"type":"step-finish","sessionID":"part","messageID":"message","id":"part-id","reason":"stop","cost":0,"tokens":{"input":0,"output":0,"reasoning":0,"cache":{"read":0,"write":0}}}}}`, "model_step", "part", true},
-		{"retry-part", `{"type":"message.part.updated","properties":{"part":{"type":"retry","sessionID":"part"}}}`, "retry", "part", false},
-		{"retry-status", `{"type":"session.status","properties":{"sessionID":"property","status":{"type":"retry"}}}`, "retry", "property", false},
-		{"compaction-part", `{"type":"message.part.updated","properties":{"part":{"type":"compaction","sessionID":"part"}}}`, "compaction", "part", false},
-		{"compacted", `{"type":"session.compacted","properties":{"sessionID":"property"}}`, "compaction", "property", false},
-		{"error", `{"type":"session.error","properties":{"sessionID":"property","error":"secret body"}}`, "interruption", "property", false},
-		{"disposed", `{"type":"server.instance.disposed","properties":{}}`, "interruption", "", false},
-		{"other-info", `{"type":"message.updated","properties":{"info":{"sessionID":"info","content":"prompt"}}}`, "other", "info", false},
+		{`{"id":"evt_1","type":"session.step.ended","data":{"sessionID":"ses","assistantMessageID":"message","finish":"stop","cost":0,"tokens":{"input":0,"output":0,"reasoning":0,"cache":{"read":0,"write":0}}}}`, "model_step"},
+		{`{"id":"evt_1","type":"session.retry.scheduled","data":{"sessionID":"ses"}}`, "retry"},
+		{`{"id":"evt_1","type":"session.compaction.started","data":{"sessionID":"ses"}}`, "compaction"},
+		{`{"id":"evt_1","type":"session.compaction.ended","data":{"sessionID":"ses"}}`, "compaction"},
+		{`{"id":"evt_1","type":"session.step.failed","data":{"sessionID":"ses","error":"secret body"}}`, "interruption"},
+		{`{"id":"evt_1","type":"session.execution.interrupted","data":{"sessionID":"ses"}}`, "interruption"},
+		{`{"id":"evt_1","type":"session.execution.failed","data":{"sessionID":"ses"}}`, "interruption"},
+		{`{"id":"evt_1","type":"session.execution.succeeded","data":{"sessionID":"ses"}}`, "other"},
 	}
 	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			input, observation, err := normalizeRuntimeEvent(json.RawMessage(test.raw))
-			if err != nil || input.Kind != test.kind {
-				t.Fatalf("input=%#v observation=%#v err=%v", input, observation, err)
-			}
-			if test.session == "" && input.SourceSessionID != nil || test.session != "" && (input.SourceSessionID == nil || *input.SourceSessionID != test.session) {
-				t.Fatalf("source session=%v", input.SourceSessionID)
-			}
-			if test.model != (observation != nil) {
-				t.Fatalf("model observation=%#v", observation)
-			}
-		})
+		input, observation, err := normalizeRuntimeEvent(json.RawMessage(test.raw))
+		if err != nil || input.Kind != test.kind || input.SourceSessionID == nil || *input.SourceSessionID != "ses" {
+			t.Fatalf("%s: input=%#v err=%v", test.raw, input, err)
+		}
+		if (test.kind == "model_step") != (observation != nil) {
+			t.Fatalf("%s: observation=%#v", test.raw, observation)
+		}
+		if observation != nil && (observation.PartID != "prt_1" || observation.RuntimeVersion != benchcontract.RuntimeVersion) {
+			t.Fatalf("observation=%#v", observation)
+		}
 	}
 }
 
@@ -70,7 +67,7 @@ func TestRequiredCollectorCommandsUseExactPrecreatedOwner(t *testing.T) {
 		t.Fatalf("ack=%#v err=%v", openAck, err)
 	}
 	stdout.Reset()
-	payload := `{"epoch_id":"epoch","epoch_ordinal":1,"after_ordinal":1,"event":{"type":"message.part.updated","properties":{"part":{"type":"step-finish","sessionID":"runtime","messageID":"message","id":"part","reason":"stop","cost":0,"tokens":{"input":0,"output":0,"reasoning":0,"cache":{"read":0,"write":0}}}}}}`
+	payload := `{"epoch_id":"epoch","epoch_ordinal":1,"after_ordinal":1,"event":{"id":"evt_part","type":"session.step.ended","data":{"sessionID":"runtime","assistantMessageID":"message","finish":"stop","cost":0,"tokens":{"input":0,"output":0,"reasoning":0,"cache":{"read":0,"write":0}}}}}`
 	if _, err := telemetryLogic([]string{"event-record"}, FormatJSON, strings.NewReader(payload), database, &stdout, &stderr); err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +76,7 @@ func TestRequiredCollectorCommandsUseExactPrecreatedOwner(t *testing.T) {
 		t.Fatalf("interval=%#v err=%v", loaded, err)
 	}
 	stdout.Reset()
-	stale := `{"epoch_id":"epoch","epoch_ordinal":2,"after_ordinal":1,"event":{"type":"session.status","properties":{"status":{"type":"retry"}}}}`
+	stale := `{"epoch_id":"epoch","epoch_ordinal":2,"after_ordinal":1,"event":{"id":"evt_2","type":"session.retry.scheduled","data":{}}}`
 	if _, err := telemetryLogic([]string{"event-record"}, FormatJSON, strings.NewReader(stale), database, &stdout, &stderr); err == nil {
 		t.Fatal("event-record accepted a stale global ordinal")
 	}
@@ -183,7 +180,7 @@ func TestRequiredCollectorAcknowledgesExactDuplicateAndContinues(t *testing.T) {
 	step := func(epoch, after int, part string, input int) runtimeEventAck {
 		t.Helper()
 		stdout.Reset()
-		payload := fmt.Sprintf(`{"epoch_id":"epoch","epoch_ordinal":%d,"after_ordinal":%d,"event":{"type":"message.part.updated","properties":{"part":{"type":"step-finish","sessionID":"runtime","messageID":"message-%s","id":"%s","reason":"stop","cost":0,"tokens":{"input":%d,"output":0,"reasoning":0,"cache":{"read":0,"write":0}}}}}}`, epoch, after, part, part, input)
+		payload := fmt.Sprintf(`{"epoch_id":"epoch","epoch_ordinal":%d,"after_ordinal":%d,"event":{"id":"evt_%s","type":"session.step.ended","data":{"sessionID":"runtime","assistantMessageID":"message-%s","finish":"stop","cost":0,"tokens":{"input":%d,"output":0,"reasoning":0,"cache":{"read":0,"write":0}}}}}`, epoch, after, part, part, input)
 		if _, err := telemetryLogic([]string{"event-record"}, FormatJSON, strings.NewReader(payload), database, &stdout, &stderr); err != nil {
 			t.Fatalf("event %d: %v", epoch, err)
 		}
@@ -208,7 +205,7 @@ func TestRequiredCollectorAcknowledgesExactDuplicateAndContinues(t *testing.T) {
 		t.Fatalf("interval=%#v err=%v", loaded, err)
 	}
 	observations, err := database.ListSessionTelemetry(interval.SessionID, 10)
-	if err != nil || len(observations) != 3 || observations[0].PartID != "w1" || observations[1].PartID != "w2" || observations[2].PartID != "w3" {
+	if err != nil || len(observations) != 3 || observations[0].PartID != "prt_w1" || observations[1].PartID != "prt_w2" || observations[2].PartID != "prt_w3" {
 		t.Fatalf("accepted observations=%#v err=%v", observations, err)
 	}
 }
@@ -233,7 +230,7 @@ func TestRequiredCollectorConflictingDuplicateFailsAfterCommit(t *testing.T) {
 	}
 	record := func(epoch, after, input int) error {
 		stdout.Reset()
-		payload := fmt.Sprintf(`{"epoch_id":"epoch","epoch_ordinal":%d,"after_ordinal":%d,"event":{"type":"message.part.updated","properties":{"part":{"type":"step-finish","sessionID":"runtime","messageID":"message","id":"part","reason":"stop","cost":0,"tokens":{"input":%d,"output":0,"reasoning":0,"cache":{"read":0,"write":0}}}}}}`, epoch, after, input)
+		payload := fmt.Sprintf(`{"epoch_id":"epoch","epoch_ordinal":%d,"after_ordinal":%d,"event":{"id":"evt_part","type":"session.step.ended","data":{"sessionID":"runtime","assistantMessageID":"message","finish":"stop","cost":0,"tokens":{"input":%d,"output":0,"reasoning":0,"cache":{"read":0,"write":0}}}}}`, epoch, after, input)
 		_, err := telemetryLogic([]string{"event-record"}, FormatJSON, strings.NewReader(payload), database, &stdout, &stderr)
 		return err
 	}
@@ -250,5 +247,64 @@ func TestRequiredCollectorConflictingDuplicateFailsAfterCommit(t *testing.T) {
 	observations, err := database.ListSessionTelemetry(interval.SessionID, 10)
 	if err != nil || len(observations) != 1 || observations[0].UncachedInput.Value == nil || *observations[0].UncachedInput.Value != 10 {
 		t.Fatalf("first telemetry=%#v err=%v", observations, err)
+	}
+}
+
+// A run counts as complete only when every session that took a model step also
+// recorded its successful end after the last step.
+func TestCollectorIntervalRequiresTheEndOfEverySession(t *testing.T) {
+	const ended, stepped = "session.execution.succeeded", "session.step.ended"
+	for name, test := range map[string]struct {
+		events [][2]string // session and event type
+		want   string
+	}{
+		"no events":              {nil, "missing events"},
+		"no model step":          {[][2]string{{"a", ended}}, "no model steps"},
+		"ended":                  {[][2]string{{"a", stepped}, {"a", stepped}, {"a", ended}}, ""},
+		"stopped after a step":   {[][2]string{{"a", stepped}}, "no successful end"},
+		"failed":                 {[][2]string{{"a", stepped}, {"a", "session.execution.failed"}}, "no successful end"},
+		"step after the end":     {[][2]string{{"a", stepped}, {"a", ended}, {"a", stepped}}, "no successful end"},
+		"two sessions ended":     {[][2]string{{"a", stepped}, {"b", stepped}, {"b", ended}, {"a", ended}}, ""},
+		"one of two never ended": {[][2]string{{"a", stepped}, {"b", stepped}, {"a", ended}}, "no successful end"},
+		"ended without a step":   {[][2]string{{"a", stepped}, {"a", ended}, {"b", ended}}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			database, err := dbpkg.OpenMemory()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer database.Close()
+			interval, err := database.CreateBenchmarkEventInterval("attempt", benchcontract.Runtime, benchcontract.RuntimeVersion, benchcontract.ContractVersion, "open")
+			if err != nil {
+				t.Fatal(err)
+			}
+			env := benchcontract.Environment{SessionID: interval.SessionID, IntervalID: interval.ID, Contract: benchcontract.ContractVersion, Mode: benchcontract.CollectorRequired}
+			t.Setenv(benchcontract.SessionEnv, env.SessionID)
+			t.Setenv(benchcontract.IntervalEnv, env.IntervalID)
+			t.Setenv(benchcontract.ContractEnv, env.Contract)
+			t.Setenv(benchcontract.CollectorModeEnv, env.Mode)
+			record := func(command, payload string) {
+				t.Helper()
+				var stdout, stderr bytes.Buffer
+				if _, err := telemetryLogic([]string{command}, FormatJSON, strings.NewReader(payload), database, &stdout, &stderr); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if test.events != nil {
+				record("collector-open", `{"epoch_id":"epoch"}`)
+			}
+			for index, event := range test.events {
+				record("event-record", fmt.Sprintf(`{"epoch_id":"epoch","epoch_ordinal":%d,"after_ordinal":%d,"event":{"id":"evt_%d","type":%q,"data":{"sessionID":%q,"assistantMessageID":"message-%d","finish":"stop","cost":0,"tokens":{"input":1,"output":1,"reasoning":0,"cache":{"read":0,"write":0}}}}}`,
+					index+1, index+1, index, event[1], event[0], index))
+			}
+			loaded, err := database.LoadRuntimeEventInterval(interval.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = validateCompleteCollectorInterval(loaded, env)
+			if test.want == "" && err != nil || test.want != "" && (err == nil || !strings.Contains(err.Error(), test.want)) {
+				t.Fatalf("err=%v want %q", err, test.want)
+			}
+		})
 	}
 }

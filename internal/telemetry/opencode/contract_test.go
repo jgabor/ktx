@@ -5,10 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"reflect"
-	"strings"
 	"sync"
 	"testing"
 
@@ -22,7 +20,6 @@ func TestContractFixtures(t *testing.T) {
 	}
 	var cases []struct {
 		Name     string   `json:"name"`
-		Decoder  string   `json:"decoder"`
 		Accepted bool     `json:"accepted"`
 		Rules    []string `json:"rules"`
 		Payload  string   `json:"payload"`
@@ -37,15 +34,7 @@ func TestContractFixtures(t *testing.T) {
 			if len(test.Rules) == 0 {
 				t.Fatal("fixture does not identify a contract rule")
 			}
-			var err error
-			switch test.Decoder {
-			case "step":
-				_, err = DecodeModelStep([]byte(test.Payload))
-			case "message":
-				_, _, err = DecodeMessageIdentity([]byte(test.Payload))
-			default:
-				t.Fatalf("unknown decoder %q", test.Decoder)
-			}
+			_, err := DecodeStepEnded([]byte(test.Payload), "2.6.7")
 			if test.Accepted && err != nil {
 				t.Fatalf("accepted fixture rejected: %v", err)
 			}
@@ -61,9 +50,9 @@ func TestContractFixtures(t *testing.T) {
 		})
 	}
 	for rule, state := range covered {
-		if strings.HasPrefix(rule, "step.") && measurementRule(rule) {
+		if measurementRule(rule) {
 			if !state.accepted {
-				t.Errorf("measurement rule %q has no accepted model-step case", rule)
+				t.Errorf("measurement rule %q has no accepted case", rule)
 			}
 			continue
 		}
@@ -79,7 +68,7 @@ func TestCollectorDurableRetryAndOverlappingCallbacks(t *testing.T) {
 	failure := errors.New("uncertain persistence")
 	var first []byte
 	var capturedAt string
-	err := c.Collect(event, func(observation *telemetry.Observation, at string) error {
+	err := c.CollectStream(event, func(observation *telemetry.Observation, at string) error {
 		first, _ = json.Marshal(observation)
 		capturedAt = at
 		// A callback does not own the retained first observation.
@@ -89,18 +78,14 @@ func TestCollectorDurableRetryAndOverlappingCallbacks(t *testing.T) {
 	if !errors.Is(err, failure) {
 		t.Fatal(err)
 	}
-	identity := []byte(`{"type":"message.updated","properties":{"info":{"id":"msg_1","sessionID":"ses_1","role":"assistant","providerID":"late","modelID":"late"}}}`)
-	if err := c.Collect(identity, nil); err != nil {
-		t.Fatal(err)
-	}
-	if err := c.Collect(modelStep("prt_1", "msg_1", 9, 9), nil); !errors.Is(err, ErrInvalid) {
+	if err := c.CollectStream(modelStep("prt_1", "msg_1", 9, 9), nil); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("conflict = %v", err)
 	}
 	var wg sync.WaitGroup
 	var calls int
 	for range 16 {
 		wg.Go(func() {
-			err := c.Collect(event, func(observation *telemetry.Observation, at string) error {
+			err := c.CollectStream(event, func(observation *telemetry.Observation, at string) error {
 				calls++ // Callback serialization is part of the collector contract.
 				data, _ := json.Marshal(observation)
 				if !bytes.Equal(data, first) || at != capturedAt {
@@ -119,97 +104,34 @@ func TestCollectorDurableRetryAndOverlappingCallbacks(t *testing.T) {
 	}
 }
 
-func TestCollectorRetainsLateAssociationAndPendingRetry(t *testing.T) {
-	c := NewCollector(RuntimeVersion)
-	for n := range 256 {
-		id := fmt.Sprintf("message-%d", n)
-		identity, _ := json.Marshal(map[string]any{"type": "message.updated", "properties": map[string]any{"info": map[string]any{"id": id, "sessionID": "ses_1", "role": "assistant", "providerID": "first", "modelID": "first"}}})
-		if err := c.Collect(identity, nil); err != nil {
-			t.Fatal(err)
-		}
-		err := c.Collect(modelStep(id, id, 1, 2), func(*telemetry.Observation, string) error { return io.ErrClosedPipe })
-		if !errors.Is(err, io.ErrClosedPipe) {
-			t.Fatal(err)
-		}
-	}
-	if err := c.Collect(modelStep("message-0", "message-0", 1, 2), func(o *telemetry.Observation, _ string) error {
-		if o.Provider == nil || *o.Provider != "first" || o.Ordinal != 1 {
-			t.Fatalf("late retry=%+v", o)
-		}
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
-	var retainedBytes int
-	for _, d := range c.observed {
-		retainedBytes += len(d.evidence) + len(d.payload) + len(d.capturedAt)
-	}
-	t.Logf("256 distinct messages/steps retain %d identities and %d deliveries (%d evidence/payload/time bytes); no safe retirement boundary asserted", len(c.identities), len(c.observed), retainedBytes)
-}
-
 func measurementRule(rule string) bool {
 	switch rule {
-	case "step.cost", "step.tokens", "step.input", "step.output", "step.reasoning", "step.cache", "step.cache_read", "step.cache_write":
+	case "cost", "tokens", "input", "output", "reasoning", "cache", "cache_read", "cache_write":
 		return true
 	default:
 		return false
 	}
 }
 
-func TestCollectorCorrelatesDeduplicatesAndOrders(t *testing.T) {
+func TestCollectorDeduplicatesAndOrders(t *testing.T) {
 	collector := &testCollector{NewCollector(RuntimeVersion)}
-	identity := []byte(`{"type":"message.updated","properties":{"info":{"id":"msg_1","sessionID":"ses_1","role":"assistant","providerID":"openai","modelID":"gpt-5"}}}`)
-	if observation, err := collector.Add(identity); err != nil || observation != nil {
-		t.Fatalf("identity result = %#v, %v", observation, err)
-	}
-	first := modelStep("prt_1", "msg_1", 0, 0)
+	first := modelStep("prt_1", "msg_1", 1, 2)
 	observation, err := collector.Add(first)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if observation.Ordinal != 1 || observation.Provider == nil || *observation.Provider != "openai" || observation.Model == nil || *observation.Model != "gpt-5" {
-		t.Fatalf("first observation = %#v", observation)
+	if err != nil || observation.Ordinal != 1 || observation.Provider != nil || observation.Model != nil {
+		t.Fatalf("first observation = %#v, %v", observation, err)
 	}
 	if _, err := collector.Add(first); !errors.Is(err, ErrDuplicate) {
 		t.Fatalf("duplicate error = %v, want ErrDuplicate", err)
 	}
-	second, err := collector.Add(modelStep("prt_2", "msg_2", 12, 3))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if second.Ordinal != 2 || second.Provider != nil || second.Model != nil {
-		t.Fatalf("second observation = %#v", second)
-	}
-	if _, err := collector.Add([]byte(`{"type":"session.idle","properties":{"sessionID":"ses_1"}}`)); !errors.Is(err, ErrUnsupported) {
-		t.Fatalf("unsupported error = %v, want ErrUnsupported", err)
-	}
-	third, err := collector.Add(modelStep("prt_3", "msg_3", 1, 2))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if third.Ordinal != 3 {
-		t.Fatalf("third ordinal = %d, want 3", third.Ordinal)
-	}
-}
-
-func TestCollectorKeepsFirstObservationAuthoritative(t *testing.T) {
-	collector := &testCollector{NewCollector(RuntimeVersion)}
-	first, err := collector.Add(modelStep("prt_1", "msg_1", 1, 2))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if first.Provider != nil || first.Model != nil {
-		t.Fatalf("uncorrelated identity was synthesized: %#v", first)
-	}
-	identity := []byte(`{"type":"message.updated","properties":{"info":{"id":"msg_1","sessionID":"ses_1","role":"assistant","providerID":"openai","modelID":"gpt-5"}}}`)
-	if _, err := collector.Add(identity); err != nil {
-		t.Fatal(err)
-	}
 	if _, err := collector.Add(modelStep("prt_1", "msg_1", 9, 9)); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("changed duplicate error = %v, want ErrInvalid", err)
 	}
-	if first.Provider != nil || first.Model != nil || first.Tokens.CacheRead.Value == nil || *first.Tokens.CacheRead.Value != 1 || first.Tokens.CacheWrite.Value == nil || *first.Tokens.CacheWrite.Value != 2 {
-		t.Fatalf("first observation changed: %#v", first)
+	if _, err := collector.Add([]byte(`{"type":"text","part":{}}`)); !errors.Is(err, ErrUnsupported) {
+		t.Fatalf("unsupported error = %v, want ErrUnsupported", err)
+	}
+	second, err := collector.Add(modelStep("prt_2", "msg_2", 12, 3))
+	if err != nil || second.Ordinal != 2 {
+		t.Fatalf("second observation = %#v, %v", second, err)
 	}
 }
 
@@ -218,69 +140,40 @@ type testCollector struct{ *Collector }
 
 func (c *testCollector) Add(data []byte) (*telemetry.Observation, error) {
 	var result *telemetry.Observation
-	err := c.Collect(data, func(observation *telemetry.Observation, _ string) error {
+	err := c.CollectStream(data, func(observation *telemetry.Observation, _ string) error {
 		result = observation
 		return nil
 	})
 	return result, err
 }
 
-func TestHookAndWrapperModelStepsNormalizeWithParity(t *testing.T) {
-	hook := modelStep("prt_1", "msg_1", 0, 7)
-	wrapper := []byte(`{"type":"step_finish","sessionID":"ses_1","part":{"id":"prt_1","sessionID":"ses_1","messageID":"msg_1","type":"step-finish","reason":"stop","cost":0,"tokens":{"input":1,"output":1,"reasoning":0,"cache":{"read":0,"write":7}}}}`)
-	hookObservation, err := DecodeModelStep(hook)
-	if err != nil {
-		t.Fatal(err)
-	}
-	wrapperObservation, err := DecodeStreamModelStep(wrapper)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if hookObservation.Key != wrapperObservation.Key || !reflect.DeepEqual(hookObservation.Tokens, wrapperObservation.Tokens) || !reflect.DeepEqual(hookObservation.Cost, wrapperObservation.Cost) {
-		t.Fatalf("normalization differs:\n hook %#v\nwrapper %#v", hookObservation, wrapperObservation)
-	}
-
-	incompleteHook := []byte(`{"type":"message.part.updated","properties":{"part":{"id":"prt_2","sessionID":"ses_1","messageID":"msg_2","type":"step-finish","reason":"stop","cost":null,"tokens":{"input":0,"output":"bad","cache":{"read":null,"write":4}}}}}`)
-	incompleteWrapper := []byte(`{"type":"step_finish","part":{"id":"prt_2","sessionID":"ses_1","messageID":"msg_2","type":"step-finish","reason":"stop","cost":null,"tokens":{"input":0,"output":"bad","cache":{"read":null,"write":4}}}}`)
-	hookObservation, err = DecodeModelStep(incompleteHook)
-	if err != nil {
-		t.Fatal(err)
-	}
-	wrapperObservation, err = DecodeStreamModelStep(incompleteWrapper)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !reflect.DeepEqual(hookObservation.Tokens, wrapperObservation.Tokens) || !reflect.DeepEqual(hookObservation.Cost, wrapperObservation.Cost) {
-		t.Fatalf("field states differ:\n hook %#v\nwrapper %#v", hookObservation, wrapperObservation)
-	}
-	if hookObservation.Tokens.Input.State != telemetry.MeasurementMeasured || hookObservation.Tokens.Output.State != telemetry.MeasurementMalformed || hookObservation.Tokens.Reasoning.State != telemetry.MeasurementUnknown || hookObservation.Tokens.CacheRead.State != telemetry.MeasurementUnknown {
-		t.Fatalf("unexpected field states: %#v", hookObservation.Tokens)
-	}
-
-	for _, payload := range [][]byte{[]byte(`{"type":"message.part.updated","properties":{"part":{"type":"step-finish"}}}`), []byte(`{"type":"step_finish","part":{"type":"step-finish"}}`)} {
-		var decodeErr error
-		if bytes.Contains(payload, []byte("message.part.updated")) {
-			_, decodeErr = DecodeModelStep(payload)
-		} else {
-			_, decodeErr = DecodeStreamModelStep(payload)
+// One OpenCode 2 step reaches ktx as a plugin event and as a line of the JSON
+// stream. Both must give the same record.
+func TestEventAndStreamStepsNormalizeWithParity(t *testing.T) {
+	for name, measurements := range map[string]string{
+		"measured":   `"cost":0.25,"tokens":{"input":10,"output":5,"reasoning":0,"cache":{"read":2,"write":7}}`,
+		"incomplete": `"cost":null,"tokens":{"input":0,"output":"bad","cache":{"read":null,"write":4}}`,
+		"absent":     `"cost":-1`,
+	} {
+		event, err := DecodeStepEnded([]byte(`{"id":"evt_1","type":"session.step.ended","data":{"sessionID":"ses_1","assistantMessageID":"msg_1","finish":"stop",`+measurements+`}}`), RuntimeVersion)
+		if err != nil {
+			t.Fatal(err)
 		}
-		if !errors.Is(decodeErr, ErrInvalid) {
-			t.Fatalf("structurally invalid payload error = %v, want ErrInvalid", decodeErr)
+		stream, err := DecodeStreamModelStep([]byte(`{"type":"step_finish","part":{"id":"prt_1","sessionID":"ses_1","messageID":"msg_1","type":"step-finish","reason":"stop",` + measurements + `}}`))
+		if err != nil {
+			t.Fatal(err)
 		}
+		if !reflect.DeepEqual(event, stream) {
+			t.Errorf("%s step differs:\n event %#v\nstream %#v", name, event, stream)
+		}
+	}
+	if _, err := DecodeStreamModelStep([]byte(`{"type":"step_finish","part":{"type":"step-finish"}}`)); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("incomplete stream step error = %v, want ErrInvalid", err)
 	}
 }
 
 func modelStep(partID, messageID string, read, write int64) []byte {
-	payload := map[string]any{
-		"type": "message.part.updated",
-		"properties": map[string]any{"part": map[string]any{
-			"id": partID, "sessionID": "ses_1", "messageID": messageID,
-			"type": "step-finish", "reason": "stop", "cost": 0,
-			"tokens": map[string]any{"input": 1, "output": 1, "reasoning": 0, "cache": map[string]any{"read": read, "write": write}},
-		}},
-	}
-	data, _ := json.Marshal(payload)
-	return data
+	return fmt.Appendf(nil, `{"type":"step_finish","part":{"id":%q,"sessionID":"ses_1","messageID":%q,"type":"step-finish","reason":"stop","cost":0,"tokens":{"input":1,"output":1,"reasoning":0,"cache":{"read":%d,"write":%d}}}}`, partID, messageID, read, write)
 }
 
 func TestSupportedVersion(t *testing.T) {

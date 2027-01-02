@@ -40,12 +40,13 @@ func TestGeneratedPluginMarkers(t *testing.T) {
 		path string
 		want bool
 	}{
-		"the OpenCode 1 plugin":      {filepath.Join("..", "..", "tools", "bench", "opencode-plugin", "server.ts"), true},
+		"the last generated plugin":  {filepath.Join(dir, "last.ts"), true},
 		"the first generated plugin": {filepath.Join(dir, "first.ts"), true},
 		"someone else's ktx.ts":      {filepath.Join(dir, "user.ts"), false},
 		"absent":                     {filepath.Join(dir, "absent.ts"), false},
 	}
 	writeFile(t, cases["the first generated plugin"].path, legacyPlugin)
+	writeFile(t, cases["the last generated plugin"].path, "const KtxPlugin: Plugin = async () => {\n  const wrapped = !!process.env.KTX_SESSION_ID\n  return { \"tool.execute.after\": async (input, output) => {} }\n}\n")
 	writeFile(t, cases["someone else's ktx.ts"].path, "export default async () => ({})\n")
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
